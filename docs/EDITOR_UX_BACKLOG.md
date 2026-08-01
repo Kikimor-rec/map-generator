@@ -152,9 +152,11 @@ binding с preview. Explicit Attach/Detach/Reattach actions, affected-count и
 
 ### P0.4 Dirty incremental reroute
 
-**Статус:** ⚠️ Частично — room drag/commit перестраивает только attached
-legacy/roomPort corridors вокруг комнат; `noPath` откатывает комнату и все её
-затронутые routes. Envelope/voids, locked waypoints и dependency index ещё не готовы.
+**Статус:** ⚠️ Частично — eligible canonical room move/resize перестраивает
+только dirty attached routes, включая spans через internal locked points;
+`noPath` возвращает exact failed span и атомарно откатывает room/routes. Shared
+budget равен 4 096 live expansions. Envelope/void completeness, dependency index
+и `corridorPoint` reconciliation ещё не готовы.
 
 **Задачи:**
 
@@ -175,6 +177,17 @@ legacy/roomPort corridors вокруг комнат; `noPath` откатывае
 - Locked waypoint остаётся byte-identical.
 - Connectivity и endpoint anchors сохраняются после reroute.
 - `noPath` возвращает last valid route и actionable diagnostic.
+
+**Evidence (2026-08-01):** pinned ship/station/outpost generation/import/apply
+journeys сохраняют locked point byte-identical, включая collinear points,
+показывают изменённый auto path в preview, коммитят exact preview, не меняют
+unrelated route JSON, добавляют один history entry и exact Undo. Pinned blocked
+station span возвращает `corridor-edge-0 / blocked-stub` с exact endpoints без
+document/history mutation. Focused suite: 1 file / 15 tests; full Node 22 gate:
+45 files / 583 tests, 0 lint errors / 126 pre-existing warnings, typecheck,
+2 production entry points и build 637 modules. Browser checks passed at
+`1440x900` and `390x844`; machine evidence is under
+`/tmp/opencode/maptool-locked-waypoint-visual/`.
 
 ### P0.5 Atomic interaction transactions
 
@@ -229,6 +242,11 @@ editor. Perpendicular segment drag и schema-level validator/reject ещё не 
 Этот epic отделён от room/corridor manipulation. Hull/background не должны
 маскировать отсутствие topology attachments или вычисляться как случайный union
 комнат.
+
+Research reference for the next separate design:
+`docs/research/FACILITY_COMPOSER_REFERENCE_MATRIX.md`. It preserves observed vs
+inferred evidence from Lazarus, Station Blueprint Designer, Mothership and NEWT;
+it does not mean the composer subsystem is implemented.
 
 **Задачи:**
 

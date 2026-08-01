@@ -84,6 +84,12 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-83fa7d9b'),
     delta: { x: 0, y: -512 },
     dirtyRouteIds: [stableId('corridor-edge-12')],
+    lockedPoint: {
+      id: stableId('task4-ship-courier-locked-point'),
+      position: { x: 8192, y: 29184 },
+      locked: false,
+    },
+    insertedSegmentId: stableId('task4-ship-courier-segment'),
   },
   {
     fixtureId: 'station-research-xs',
@@ -91,6 +97,12 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-1189384'),
     delta: { x: 512, y: 0 },
     dirtyRouteIds: [stableId('corridor-edge-0')],
+    lockedPoint: {
+      id: stableId('task4-station-research-locked-point'),
+      position: { x: 12800, y: 7168 },
+      locked: false,
+    },
+    insertedSegmentId: stableId('task4-station-research-segment'),
   },
   {
     fixtureId: 'outpost-mining-xs',
@@ -98,6 +110,11 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-eecb6a29'),
     delta: { x: 0, y: -512 },
     dirtyRouteIds: [stableId('corridor-edge-40')],
+    lockedPoint: {
+      id: stableId('path-point-corridor-edge-40-1'),
+      position: { x: 11776, y: 13824 },
+      locked: false,
+    },
   },
 ] as const
 
@@ -122,6 +139,43 @@ function appliedCorpusStore(fixtureId: string) {
   expect(normalizedDocumentJson(store.getState().document!))
     .toBe(normalizedDocumentJson(imported.document))
   return store
+}
+
+function appliedLockedCorpusStore(pin: (typeof pinnedMoveJourneys)[number]) {
+  const fixture = GENERATION_CORPUS.find(candidate => candidate.id === pin.fixtureId)
+  if (!fixture) throw new Error(`Unknown generation fixture ${pin.fixtureId}`)
+  const generated = generateMap(fixture.request)
+  if (!generated.success || !generated.map) throw new Error(`Generation fixture ${pin.fixtureId} failed`)
+  const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
+  if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+  const lockedPoint = { ...pin.lockedPoint, locked: true }
+  const lockedDocument = createMapDocumentV2({
+    ...imported.document,
+    decks: imported.document.decks.map(deck => deck.id !== pin.deckId ? deck : {
+      ...deck,
+      routes: deck.routes.map(route => {
+        if (route.id !== pin.dirtyRouteIds[0]) return route
+        const pointIndex = route.path.points.findIndex(point => point.id === lockedPoint.id)
+        return {
+          ...route,
+          path: pointIndex >= 0 ? {
+            ...route.path,
+            points: route.path.points.map(point => point.id === lockedPoint.id ? lockedPoint : point),
+          } : {
+            ...route.path,
+            points: [route.path.points[0], lockedPoint, ...route.path.points.slice(1)],
+            segmentIds: [route.path.segmentIds[0], pin.insertedSegmentId, ...route.path.segmentIds.slice(1)],
+          },
+        }
+      }),
+    }),
+  })
+  const store = createEditorStore()
+  store.getState().bootstrapDocument(createBlankCanonicalDocument())
+  expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
+  store.getState().loadDocumentBaseline(lockedDocument)
+  expect(normalizedDocumentJson(store.getState().document!)).toBe(normalizedDocumentJson(lockedDocument))
+  return { store, lockedPoint }
 }
 
 function assertPinnedPreviewCommitUndo(
@@ -204,6 +258,87 @@ describe('pinned generated direct room rerouting journeys', () => {
         }],
       },
     )
+  })
+})
+
+describe('pinned generated locked-waypoint rerouting journeys', () => {
+  it.each(pinnedMoveJourneys)(
+    '$fixtureId preserves its internal locked point through preview, commit, and undo',
+    pin => {
+      const { store, lockedPoint } = appliedLockedCorpusStore(pin)
+      const initialDocument = store.getState().document!
+      const initialHash = normalizedDocumentHash(initialDocument)
+      const initialHistoryLength = store.getState().history.length
+      const initialDeck = initialDocument.decks.find(deck => deck.id === pin.deckId)!
+      const initialRouteJson = new Map(initialDeck.routes.map(route => [route.id, JSON.stringify(route)]))
+      const initialDirtyRoute = initialDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!
+      const lockedPointJson = JSON.stringify(lockedPoint)
+      const initialAutomaticPositions = initialDirtyRoute.path.points
+        .filter(point => point.id !== lockedPoint.id)
+        .map(point => point.position)
+      const transaction: EditorTransaction = { commands: [{
+        type: 'MoveRoom',
+        deckId: pin.deckId,
+        roomId: pin.roomId,
+        delta: pin.delta,
+      }] }
+
+      const previewResult = store.getState().beginPreview(transaction)
+      if (previewResult.status === 'rejected') throw new Error(JSON.stringify(previewResult))
+      expect(previewResult).toMatchObject({ status: 'ready' })
+      expect(store.getState().history).toHaveLength(initialHistoryLength)
+      const preview = store.getState().preview!
+      const previewDeck = preview.candidate.decks.find(deck => deck.id === pin.deckId)!
+      const previewRoute = previewDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!
+      expect(previewRoute.path.points
+        .filter(point => point.id !== lockedPoint.id)
+        .map(point => point.position)).not.toEqual(initialAutomaticPositions)
+      expect(JSON.stringify(previewRoute.path.points.find(point => point.id === lockedPoint.id)))
+        .toBe(lockedPointJson)
+
+      const previewPathJson = JSON.stringify(previewRoute.path)
+      expect(store.getState().commitPreview()).toMatchObject({ status: 'ready' })
+      const committed = store.getState().document!
+      const committedDeck = committed.decks.find(deck => deck.id === pin.deckId)!
+      expect(JSON.stringify(committedDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!.path))
+        .toBe(previewPathJson)
+      for (const route of committedDeck.routes) {
+        if (!pin.dirtyRouteIds.includes(route.id)) {
+          expect(JSON.stringify(route)).toBe(initialRouteJson.get(route.id))
+        }
+      }
+      expect(store.getState().history).toHaveLength(initialHistoryLength + 1)
+      expect(store.getState().undo()).toBe(true)
+      expect(normalizedDocumentHash(store.getState().document!)).toBe(initialHash)
+    },
+  )
+
+  it('reports the exact blocked station locked span without committing document or history', () => {
+    const pin = pinnedMoveJourneys[1]
+    const { store, lockedPoint } = appliedLockedCorpusStore(pin)
+    const before = store.getState()
+
+    expect(store.getState().beginPreview({ commands: [{
+      type: 'MoveRoom',
+      deckId: pin.deckId,
+      roomId: pin.roomId,
+      delta: { x: 2048, y: 0 },
+    }] })).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: pin.deckId,
+        routeId: pin.dirtyRouteIds[0],
+        span: { start: { x: 14848, y: 6144 }, end: lockedPoint.position },
+        reason: 'blocked-stub',
+        blockerEntityIds: [stableId('room-1189385')],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+    const after = store.getState()
+    expect(after.document).toBe(before.document)
+    expect(after.history).toBe(before.history)
+    expect(after.preview).toBeNull()
   })
 })
 

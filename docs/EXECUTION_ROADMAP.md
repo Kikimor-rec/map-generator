@@ -231,8 +231,9 @@ Gate:
 ## Phase 4 — Intuitive room, corridor, and door editing
 
 **Outcome:** Generated objects behave as users expect when dragged or reconnected.
-**Status:** In progress; direct eligible-room rerouting automated and browser
-visual gates passed locally 2026-08-01. Remaining Phase 4 slices are below.
+**Status:** In progress; direct and internal locked-point eligible-room rerouting
+automated and browser visual gates passed locally 2026-08-01. Remaining Phase 4
+slices are below.
 
 Scope:
 
@@ -290,8 +291,28 @@ Gate:
   390px viewport, and fresh mobile generation fitted 18 rooms / 26 routes inside
   the `333x607` canvas. Screenshots and JSON evidence are under
   `/tmp/opencode/maptool-phase4-visual/`; browser console/page errors were zero;
-- locked internal span rerouting and cyclic `corridorPoint` materialization and
-  anchor remapping remain Phase 4 follow-ups.
+- locked internal span corpus: pinned ship/station/outpost generation, import and
+  apply journeys preserve each locked record byte-for-byte, including collinear
+  points; preview changes automatic geometry, commit path JSON equals preview,
+  unrelated route JSON is byte-identical, one history entry is added, and Undo
+  restores the exact base hash. The pinned blocked station move returns exact
+  `corridor-edge-0 / blocked-stub` span context with unchanged document/history;
+- locked-span focused gate passed 1 file / 15 tests. Full Podman Node 22 gate
+  passed 45 files / 583 tests in 26.72s, lint with 0 errors and 126 pre-existing
+  warnings, typecheck, 2 production generator entry points, and build with 637
+  modules transformed in 6.77s;
+- locked-span browser verification passed at desktop `1440x900` and mobile
+  `390x844`: preview and committed canvas were pixel-identical, the locked point
+  remained byte-identical, Undo restored the exact autosave, and the blocked span
+  committed nothing. Escape, `pointercancel`, blur and hidden-tab cancellation
+  preserved desktop base state/history. Mobile map bounds fitted inside the
+  `333x607` canvas and the `309x52` alert remained inside the viewport. Console
+  and page errors were zero; evidence is under
+  `/tmp/opencode/maptool-locked-waypoint-visual/`;
+- the shared deterministic ceiling remains 4,096 live expansions across all
+  spans and connector pairs. Displaced locked endpoints still reject; locked
+  segments, cyclic `corridorPoint` materialization/remapping, waypoint UI, and
+  facility composition remain separate follow-ups.
 
 ## Phase 5 — Canonical Blueprint Editor milestone
 

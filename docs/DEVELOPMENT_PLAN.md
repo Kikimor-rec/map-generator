@@ -79,7 +79,7 @@
 | Инструмент Select | ✅ | Клик для выбора |
 | Подсветка выбранной комнаты | ✅ | Зелёная рамка + glow |
 | Подсветка при hover | ✅ | Голубая рамка |
-| Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular rooms preview/commit exact direct and internal locked-point span reroutes atomically; generated corpus/browser evidence and broader dependent contents, locks and topology remain incomplete |
+| Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular rooms preview/commit exact direct and internal locked-point span reroutes atomically; generated ship/station/outpost and desktop/mobile evidence passed, broader dependent contents, locks and topology remain incomplete |
 | Изменение размеров (resize handles) | ⚠️ | 8 маркеров есть; dependent geometry и collision contract не реализованы |
 | Удаление комнат (Delete key) | ✅ | Работает |
 | Множественное выделение | ⚠️ | Same-type selection есть; mixed/group drag и Shift-marquee неполны |
@@ -97,7 +97,7 @@
 | Плавные углы | ⚠️ | Aggregate corridor skin в MapCanvas; true fillet/boolean outline ещё нужен |
 | T-образные пересечения | ⚠️ | Junction топология есть; normal view скрывает markers, selected/debug view показывает |
 | Система портов | ⚠️ | Canonical N/E/S/W wall-local anchors работают для generated room transforms; interactive corridor endpoint editor ещё legacy |
-| Waypoints (locked/auto) | ⚠️ | Типы и room-transform reroute через internal locked points готовы локально; waypoint UI, locked segments и финальная corpus/browser проверка впереди |
+| Waypoints (locked/auto) | ⚠️ | Room transforms preserve internal locked point ID/position/order byte-identically, включая collinear point; waypoint UI, locked segments и displaced locked endpoints остаются вне slice |
 | Line Jumps | ⚠️ | Типы arc/gap/sharp определены, рендеринг не реализован |
 | Straightness/wander параметр | ❌ | Контроль прямолинейности (связан с bendPenalty) |
 
@@ -108,8 +108,8 @@
 | Canonical endpoint anchors | ⚠️ | Schema, import, stable corridor-point references и read-only production canvas projection готовы; endpoint gesture migration впереди |
 | Preserve attachments default + Alt override + постоянный toggle | ⚠️ | Persistent toggle, room/endpoint Alt-инверсия и snap preview готовы; explicit actions и остальные drag machines впереди |
 | Dependent room/door/object move и resize | ⚠️ | Move world-position contents готов; local schema/resize впереди |
-| Dirty incremental reroute | ⚠️ | Eligible room move/resize reroutes computed dirty routes through internal locked points with exact preview/commit/undo and failed-span `noPath`; `corridorPoint` remapping and Task 4 corpus/browser evidence remain |
-| Locked waypoints при reroute | ⚠️ | Internal locked point ID/position/order сохраняются при span reroute; displaced locked endpoints reject, locked segments и `corridorPoint` reconciliation не реализованы, final corpus/browser evidence ждёт Task 4 |
+| Dirty incremental reroute | ⚠️ | Eligible room move/resize reroutes computed dirty routes through internal locked points with exact preview/commit/undo and failed-span `noPath`; ship/station/outpost corpus and desktop/mobile gates passed, `corridorPoint` remapping remains |
+| Locked waypoints при reroute | ⚠️ | Internal locked point record/order и collinear preservation подтверждены end-to-end; shared budget 4 096 expansions, exact failed-span rollback; displaced locked endpoints reject, locked segments, waypoint UI и `corridorPoint` reconciliation не реализованы |
 | Atomic undo, Esc rollback и pointer capture | ⚠️ | Production room move/resize использует canonical preview/commit, Esc, pointercancel, blur и visibility rollback; corridor gestures впереди |
 | Orthogonal model invariant | ⚠️ | Canonical schema validator и generated/imported H/V paths готовы; production segment-drag ещё legacy |
 | Facility envelope/hull/background composition epic | ⚠️ | Generated envelope есть; manual modular ship/station/base workflow отсутствует |
@@ -161,11 +161,25 @@
   fitted all 18 rooms and 26 routes in the `333x607` canvas. Screenshots and the
   machine-readable result are in `/tmp/opencode/maptool-phase4-visual/`; browser
   console errors and page errors were both zero.
-- Direct eligible-room and internal locked-point span rerouting have local
-  router/command/store/gesture coverage. Task 4 generated corpus and browser
-  evidence is not complete; displaced locked endpoints still reject, while
-  locked segments and cyclic `corridorPoint` materialization/remapping remain out
-  of scope for this slice.
+- Task 4 locked-span corpus passed 1 file / 15 focused tests. Fixed ship,
+  station and outpost generation/import/apply journeys preserve locked records
+  byte-identically, change automatic preview geometry, commit exact preview,
+  retain unrelated route JSON, add one history entry and Undo to the exact base
+  hash. The blocked station pin returns exact `corridor-edge-0 / blocked-stub`
+  span context with unchanged document/history.
+- Full Podman Node 22 `npm run check`: 45 files / 583 tests in 26.72s, ESLint
+  0 errors / 126 pre-existing warnings, typecheck and 2-entry production
+  generator boundary passed, build transformed 637 modules in 6.77s.
+- Browser checks passed at `1440x900` and `390x844`: preview/commit canvas match,
+  locked point identity and exact Undo passed, blocked span committed nothing,
+  desktop Escape/`pointercancel`/blur/hidden cancellation retained base state,
+  mobile bounds fitted the `333x607` canvas and the `309x52` alert stayed inside
+  the viewport. Console/page errors were zero; evidence is under
+  `/tmp/opencode/maptool-locked-waypoint-visual/`.
+- The route-wide deterministic budget is 4,096 live expansions. Displaced locked
+  endpoints still reject; locked segments, cyclic `corridorPoint`
+  materialization/remapping, waypoint UI and facility composition remain out of
+  scope for this slice.
 - The deterministic expansion ceiling can reject a valid route beyond 4,096
   expansions, but does so atomically without a partial path. Future profiling or
   moving canonical routing to a worker may justify revisiting the cap.
