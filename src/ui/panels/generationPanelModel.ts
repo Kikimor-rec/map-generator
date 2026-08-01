@@ -45,6 +45,82 @@ export interface GenerationFormState {
   qualityProfile: GenerationQualityProfile
 }
 
+export interface CanvasDimensions {
+  width: number
+  height: number
+}
+
+export interface ViewportFitGeometry {
+  rooms?: readonly {
+    bounds: { x: number; y: number; width: number; height: number }
+  }[]
+  corridors?: readonly {
+    width?: number
+    segments?: readonly {
+      start: { x: number; y: number }
+      end: { x: number; y: number }
+    }[]
+  }[]
+}
+
+export interface FittedViewport {
+  x: number
+  y: number
+  zoom: number
+}
+
+const VIEWPORT_PADDING = 48
+const MIN_VIEWPORT_ZOOM = 0.05
+const MAX_VIEWPORT_ZOOM = 1
+
+export function fitViewportForEditorData(
+  editorData: ViewportFitGeometry,
+  canvas: CanvasDimensions,
+): FittedViewport {
+  const points: Array<{ x: number; y: number }> = []
+  for (const room of editorData.rooms ?? []) {
+    points.push({ x: room.bounds.x, y: room.bounds.y })
+    points.push({
+      x: room.bounds.x + room.bounds.width,
+      y: room.bounds.y + room.bounds.height,
+    })
+  }
+  for (const corridor of editorData.corridors ?? []) {
+    const halfWidth = Math.max(0, corridor.width ?? 0) / 2
+    for (const segment of corridor.segments ?? []) {
+      points.push(
+        { x: segment.start.x - halfWidth, y: segment.start.y - halfWidth },
+        { x: segment.start.x + halfWidth, y: segment.start.y + halfWidth },
+        { x: segment.end.x - halfWidth, y: segment.end.y - halfWidth },
+        { x: segment.end.x + halfWidth, y: segment.end.y + halfWidth },
+      )
+    }
+  }
+
+  if (points.length === 0) {
+    return { x: canvas.width / 2, y: canvas.height / 2, zoom: 1 }
+  }
+
+  const minX = Math.min(...points.map(point => point.x))
+  const minY = Math.min(...points.map(point => point.y))
+  const maxX = Math.max(...points.map(point => point.x))
+  const maxY = Math.max(...points.map(point => point.y))
+  const width = Math.max(1, maxX - minX)
+  const height = Math.max(1, maxY - minY)
+  const availableWidth = Math.max(1, canvas.width - VIEWPORT_PADDING * 2)
+  const availableHeight = Math.max(1, canvas.height - VIEWPORT_PADDING * 2)
+  const zoom = Math.max(
+    MIN_VIEWPORT_ZOOM,
+    Math.min(MAX_VIEWPORT_ZOOM, availableWidth / width, availableHeight / height),
+  )
+
+  return {
+    x: canvas.width / 2 - ((minX + maxX) / 2) * zoom,
+    y: canvas.height / 2 - ((minY + maxY) / 2) * zoom,
+    zoom,
+  }
+}
+
 const PROFILE_LABELS = Object.freeze({
   draft: 'Draft',
   standard: 'Standard',

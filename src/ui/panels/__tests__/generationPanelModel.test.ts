@@ -5,9 +5,58 @@ import {
   buildGalleryProject,
   buildGenerationWorkerRequest,
   formatGallerySelectionSummary,
+  fitViewportForEditorData,
   getGenerationProfileOptions,
   getGenerationProfilePresentation,
 } from '../generationPanelModel'
+
+const generatedGeometry = {
+  rooms: [{ bounds: { x: 100, y: 200, width: 2800, height: 1600 } }],
+  corridors: [{
+    width: 100,
+    segments: [{
+      start: { x: 0, y: 1000 },
+      end: { x: 3200, y: 1000 },
+    }],
+  }],
+}
+
+const generatedGeometryPoints = [
+  { x: 100, y: 200 },
+  { x: 2900, y: 1800 },
+  { x: -50, y: 950 },
+  { x: 3250, y: 1050 },
+]
+
+describe('generation panel viewport fit', () => {
+  it.each([
+    ['desktop', { width: 980, height: 720 }],
+    ['mobile', { width: 333, height: 607 }],
+  ] as const)('fits and centers generated geometry in the %s canvas', (_name, canvas) => {
+    const viewport = fitViewportForEditorData(generatedGeometry, canvas)
+    const screenPoints = generatedGeometryPoints.map(point => ({
+      x: point.x * viewport.zoom + viewport.x,
+      y: point.y * viewport.zoom + viewport.y,
+    }))
+    const tolerance = 1e-9
+
+    expect(Math.min(...screenPoints.map(point => point.x))).toBeGreaterThanOrEqual(48 - tolerance)
+    expect(Math.max(...screenPoints.map(point => point.x))).toBeLessThanOrEqual(canvas.width - 48 + tolerance)
+    expect(Math.min(...screenPoints.map(point => point.y))).toBeGreaterThanOrEqual(48 - tolerance)
+    expect(Math.max(...screenPoints.map(point => point.y))).toBeLessThanOrEqual(canvas.height - 48 + tolerance)
+    expect((Math.min(...screenPoints.map(point => point.x)) + Math.max(...screenPoints.map(point => point.x))) / 2)
+      .toBeCloseTo(canvas.width / 2)
+    expect((Math.min(...screenPoints.map(point => point.y)) + Math.max(...screenPoints.map(point => point.y))) / 2)
+      .toBeCloseTo(canvas.height / 2)
+  })
+
+  it('centers empty geometry in the supplied canvas', () => {
+    expect(fitViewportForEditorData(
+      { rooms: [], corridors: [] },
+      { width: 333, height: 607 },
+    )).toEqual({ x: 166.5, y: 303.5, zoom: 1 })
+  })
+})
 
 describe('generation panel profile options', () => {
   it.each([

@@ -24,6 +24,7 @@ import {
   type MapJSON,
   type CandidateSelectionObjectives,
   type CandidateSelectionSummary,
+  type EditorMapData,
 } from '@generators/index'
 import type { GenerationWorkerResponse } from '../../workers/generationProtocol'
 import {
@@ -31,8 +32,10 @@ import {
   type GalleryFailureSummary,
   type GalleryGenerationAttempt,
   buildGenerationWorkerRequest,
+  fitViewportForEditorData,
   formatGallerySelectionSummary,
   getGenerationProfilePresentation,
+  type CanvasDimensions,
 } from './generationPanelModel'
 
 // TYPES
@@ -81,34 +84,14 @@ const STYLE_PROFILES: Array<{ value: StyleProfile; label: string }> = [
   { value: 'futurism', label: 'Futurism' },
 ]
 
+const FALLBACK_CANVAS_DIMENSIONS: CanvasDimensions = { width: 980, height: 720 }
 
-
-function fitViewportForEditorData(editorData: any): { x: number; y: number; zoom: number } {
-  const points: Array<{ x: number; y: number }> = []
-  for (const room of editorData.rooms ?? []) {
-    points.push({ x: room.bounds.x, y: room.bounds.y })
-    points.push({ x: room.bounds.x + room.bounds.width, y: room.bounds.y + room.bounds.height })
-  }
-  for (const corridor of editorData.corridors ?? []) {
-    for (const segment of corridor.segments ?? []) {
-      points.push(segment.start, segment.end)
-    }
-  }
-  if (points.length === 0) return { x: 120, y: 80, zoom: 1 }
-
-  const minX = Math.min(...points.map(p => p.x))
-  const minY = Math.min(...points.map(p => p.y))
-  const maxX = Math.max(...points.map(p => p.x))
-  const maxY = Math.max(...points.map(p => p.y))
-  const width = Math.max(1, maxX - minX)
-  const height = Math.max(1, maxY - minY)
-  const zoom = Math.max(0.2, Math.min(1, 788 / width, 528 / height))
-
-  return {
-    x: Math.round((980 - width * zoom) / 2 - minX * zoom),
-    y: Math.round((720 - height * zoom) / 2 - minY * zoom),
-    zoom: Number(zoom.toFixed(2)),
-  }
+function getCanvasDimensions(): CanvasDimensions {
+  const bounds = document.querySelector<HTMLElement>('.canvas-container')
+    ?.getBoundingClientRect()
+  return bounds && bounds.width > 0 && bounds.height > 0
+    ? { width: bounds.width, height: bounds.height }
+    : FALLBACK_CANVAS_DIMENSIONS
 }
 
 function generatedApplyError(
@@ -181,6 +164,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     seed: string
     roomCount: number
     corridorCount: number
+    data: EditorMapData
     diagnostics: {
       connectedRoomPercent?: number
       isolatedRooms?: number
@@ -209,7 +193,6 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       interlockGroupCount?: number
       invalidInterlockGroupCount?: number
     }
-    viewport: { x: number; y: number; zoom: number }
   } | null>(null)
 
   // Available subtypes
@@ -256,8 +239,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       }))
       return
     }
-    useEditorStore.getState().setViewport(previewData.viewport)
-    dispatch(actions.setViewport(previewData.viewport))
+    const viewport = fitViewportForEditorData(previewData.data, getCanvasDimensions())
+    useEditorStore.getState().setViewport(viewport)
+    dispatch(actions.setViewport(viewport))
     addToSeedHistory(previewData.seed, previewData.roomCount)
     setPreviewData(null)
     onClose()
@@ -370,6 +354,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
               seed: metaData.seed,
               roomCount: editorData.rooms.length,
               corridorCount: editorData.corridors.length,
+              data: editorData,
               diagnostics: {
                 connectedRoomPercent: metaData.ttrpgMetrics?.connectedRoomPercent,
                 isolatedRooms: metaData.ttrpgMetrics?.isolatedRooms,
@@ -398,7 +383,6 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 invalidInterlockGroupCount: metaData.ttrpgMetrics?.invalidInterlockGroupCount,
                 unresolvedExteriorHatchCount: metaData.ttrpgMetrics?.unresolvedExteriorHatchCount,
               },
-              viewport: fitViewportForEditorData(editorData),
             })
             addToSeedHistory(useSeed, editorData.rooms.length)
 
@@ -611,7 +595,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       }))
       return
     }
-    const viewport = fitViewportForEditorData(variant.data)
+    const viewport = fitViewportForEditorData(variant.data, getCanvasDimensions())
     useEditorStore.getState().setViewport(viewport)
     dispatch(actions.setViewport(viewport))
     setGenState(s => ({ ...s, lastSeed: variant.seed }))

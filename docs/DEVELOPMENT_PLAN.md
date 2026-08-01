@@ -132,14 +132,20 @@
   remains carved.
 - Combined Phase 4 suite: 7 files / 175 tests passed under Podman Node 22 with
   `--maxWorkers=2`.
-- Full `npm run check`: 45 files / 545 tests passed; ESLint reported 0 errors and
+- Generation viewport fit RED: 3 focused tests failed because the pure helper was
+  absent; a follow-up 2-test RED proved corridor width must be included. GREEN is
+  1 file / 14 tests, including desktop/mobile 48px containment, canvas-centred
+  geometry and an empty-geometry fallback.
+- Full `npm run check`: 45 files / 548 tests passed; ESLint reported 0 errors and
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
 - Browser visual verification at `1440x900` and `390x844`, screenshots and console
   inspection remains pending parent rerun. The parent desktop functional journey
-  passed with no console/page errors, while the first mobile run measured a 26px
-  canvas/alert caused by the always-visible inspector. The responsive panel and
-  top-bar fix is automated-gate green but is not claimed visually verified here.
+  passed with no console/page errors. Mobile reruns first measured a 26px canvas
+  from the inspector, then a restored 333px canvas whose generated map remained
+  offscreen because viewport fit used fixed desktop dimensions. Responsive layout
+  and dimension-aware viewport fit are automated-gate green but are not claimed
+  visually verified here.
 - Direct eligible-room rerouting is the completed automated slice. Locked-span
   rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
 
