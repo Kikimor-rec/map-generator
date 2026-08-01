@@ -161,21 +161,34 @@
   fitted all 18 rooms and 26 routes in the `333x607` canvas. Screenshots and the
   machine-readable result are in `/tmp/opencode/maptool-phase4-visual/`; browser
   console errors and page errors were both zero.
-- Task 4 locked-span corpus passed 1 file / 15 focused tests. Fixed ship,
-  station and outpost generation/import/apply journeys preserve locked records
-  byte-identically, change automatic preview geometry, commit exact preview,
-  retain unrelated route JSON, add one history entry and Undo to the exact base
-  hash. The blocked station pin returns exact `corridor-edge-0 / blocked-stub`
-  span context with unchanged document/history.
-- Full Podman Node 22 `npm run check`: 45 files / 583 tests in 26.72s, ESLint
-  0 errors / 126 pre-existing warnings, typecheck and 2-entry production
-  generator boundary passed, build transformed 637 modules in 6.77s.
+- Task 4 Fix Round 1 strictly requires genuine imported internal points for the
+  `QWHJGV9K` freighter, `locked-waypoint-scan-station-01` research station and
+  corpus mining outpost. The original unlocked MapJSON is imported/applied first;
+  MapJSON cannot encode locks, so the minimally lock-mutated canonical document
+  separately passes serialize/parser and loaded-store
+  `restoreCanonicalAutosave` `ApplyGeneratedMap`. No point/segment insertion
+  fallback remains and both apply transactions remain in history before gesture.
+- Endpoint-independent automatic geometry is exact: ship adds bends at
+  `(5120,3584)`, `(5120,5632)`, `(5632,6144)`, `(11776,6144)`; station adds
+  `(21504,20992)`, `(21504,23040)`; outpost moves two bends from y=`14848` to
+  y=`16896`. Genuine blocked corpus ship `corridor-edge-11` returns span
+  `(8704,29184) -> (9216,31232)` / `blocked-stub`, blocker `room-83fa7d9a`,
+  without document/history mutation.
+- Fix Round 1 RED: 3 expected missing-imported-point failures, then 1 exact
+  outpost-shape failure. GREEN: 1 file / 15 tests in 3.75s. First full Podman
+  Node 22 `npm run check`: 45 files / 583 tests in 23.24s, ESLint 0 errors / 126
+  pre-existing warnings, typecheck and 2-entry production boundary passed, build
+  transformed 637 modules in 6.15s. Final docs-sensitive gate repeated all 583
+  tests in 34.52s and built 637 modules in 5.39s with the same lint/type/boundary
+  result.
 - Browser checks passed at `1440x900` and `390x844`: preview/commit canvas match,
   locked point identity and exact Undo passed, blocked span committed nothing,
   desktop Escape/`pointercancel`/blur/hidden cancellation retained base state,
   mobile bounds fitted the `333x607` canvas and the `309x52` alert stayed inside
   the viewport. Console/page errors were zero; evidence is under
-  `/tmp/opencode/maptool-locked-waypoint-visual/`.
+  `/tmp/opencode/maptool-locked-waypoint-visual/`. Fix Round 1 did not rerun the
+  unchanged UI fixture and does not treat this run as generated MapJSON lock
+  provenance evidence.
 - The route-wide deterministic budget is 4,096 live expansions. Displaced locked
   endpoints still reject; locked segments, cyclic `corridorPoint`
   materialization/remapping, waypoint UI and facility composition remain out of

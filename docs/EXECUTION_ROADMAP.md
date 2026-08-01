@@ -291,16 +291,32 @@ Gate:
   390px viewport, and fresh mobile generation fitted 18 rooms / 26 routes inside
   the `333x607` canvas. Screenshots and JSON evidence are under
   `/tmp/opencode/maptool-phase4-visual/`; browser console/page errors were zero;
-- locked internal span corpus: pinned ship/station/outpost generation, import and
-  apply journeys preserve each locked record byte-for-byte, including collinear
-  points; preview changes automatic geometry, commit path JSON equals preview,
-  unrelated route JSON is byte-identical, one history entry is added, and Undo
-  restores the exact base hash. The pinned blocked station move returns exact
-  `corridor-edge-0 / blocked-stub` span context with unchanged document/history;
-- locked-span focused gate passed 1 file / 15 tests. Full Podman Node 22 gate
-  passed 45 files / 583 tests in 26.72s, lint with 0 errors and 126 pre-existing
+- locked internal span corpus Fix Round 1 uses only genuine production-imported
+  internal records. Each journey first applies the original unlocked generated
+  MapJSON, then changes only the selected canonical point's `locked` field and
+  sends that document through serialize, parser and the loaded-store
+  `restoreCanonicalAutosave` `ApplyGeneratedMap` transaction. MapJSON itself does
+  not encode locks. No path-point or segment insertion fallback remains;
+- exact success pins are `QWHJGV9K` ship/freighter `corridor-edge-0` locked at
+  `(5632,5632)`, `locked-waypoint-scan-station-01` research station
+  `corridor-edge-23` locked at `(22016,20992)`, and corpus mining outpost
+  `corridor-edge-40` locked at `(11776,13824)`. Automatic internal geometry,
+  excluding moved endpoints, changes exactly: ship adds four pinned bends;
+  station adds `(21504,20992)` and `(21504,23040)`; outpost moves two bends from
+  y=`14848` to y=`16896`. Preview/commit, unrelated-route identity, one gesture
+  history entry and exact Undo remain covered;
+- the genuine corpus ship blocked pin retains
+  `path-point-corridor-edge-11-1@(8704,29184)` and returns the non-zero
+  `blocked-stub` span `(8704,29184) -> (9216,31232)`, blocker
+  `room-83fa7d9a`, with unchanged committed document/history;
+- Fix Round 1 RED was 3 expected fixture-provenance failures after removing the
+  fallback; a second endpoint-independent outpost RED pinned its exact automatic
+  bends. GREEN passed 1 file / 15 tests in 3.75s. First full Podman Node 22 gate
+  passed 45 files / 583 tests in 23.24s, lint with 0 errors and 126 pre-existing
   warnings, typecheck, 2 production generator entry points, and build with 637
-  modules transformed in 6.77s;
+  modules transformed in 6.15s. The docs-sensitive final gate repeated all 583
+  tests in 34.52s and built 637 modules in 5.39s with the same lint/type/boundary
+  result;
 - locked-span browser verification passed at desktop `1440x900` and mobile
   `390x844`: preview and committed canvas were pixel-identical, the locked point
   remained byte-identical, Undo restored the exact autosave, and the blocked span
@@ -308,7 +324,9 @@ Gate:
   preserved desktop base state/history. Mobile map bounds fitted inside the
   `333x607` canvas and the `309x52` alert remained inside the viewport. Console
   and page errors were zero; evidence is under
-  `/tmp/opencode/maptool-locked-waypoint-visual/`;
+  `/tmp/opencode/maptool-locked-waypoint-visual/`. Fix Round 1 changed automated
+  test fixtures/boundaries only and did not rerun or reinterpret that browser run
+  as evidence of generated MapJSON lock provenance;
 - the shared deterministic ceiling remains 4,096 live expansions across all
   spans and connector pairs. Displaced locked endpoints still reject; locked
   segments, cyclic `corridorPoint` materialization/remapping, waypoint UI, and

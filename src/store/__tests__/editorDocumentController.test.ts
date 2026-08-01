@@ -10,7 +10,11 @@ import {
   type MapDocumentV2,
 } from '../../domain'
 import { generateMap } from '../../generators'
-import { importGeneratedMap, parseMapDocumentV2Json } from '../../persistence'
+import {
+  importGeneratedMap,
+  parseMapDocumentV2Json,
+  serializeMapDocumentV2,
+} from '../../persistence'
 import { GENERATION_CORPUS } from '../../testing/generationCorpus'
 import {
   applyGeneratedMapToEditor,
@@ -84,12 +88,6 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-83fa7d9b'),
     delta: { x: 0, y: -512 },
     dirtyRouteIds: [stableId('corridor-edge-12')],
-    lockedPoint: {
-      id: stableId('task4-ship-courier-locked-point'),
-      position: { x: 8192, y: 29184 },
-      locked: false,
-    },
-    insertedSegmentId: stableId('task4-ship-courier-segment'),
   },
   {
     fixtureId: 'station-research-xs',
@@ -97,12 +95,6 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-1189384'),
     delta: { x: 512, y: 0 },
     dirtyRouteIds: [stableId('corridor-edge-0')],
-    lockedPoint: {
-      id: stableId('task4-station-research-locked-point'),
-      position: { x: 12800, y: 7168 },
-      locked: false,
-    },
-    insertedSegmentId: stableId('task4-station-research-segment'),
   },
   {
     fixtureId: 'outpost-mining-xs',
@@ -110,11 +102,6 @@ const pinnedMoveJourneys = [
     roomId: stableId('room-eecb6a29'),
     delta: { x: 0, y: -512 },
     dirtyRouteIds: [stableId('corridor-edge-40')],
-    lockedPoint: {
-      id: stableId('path-point-corridor-edge-40-1'),
-      position: { x: 11776, y: 13824 },
-      locked: false,
-    },
   },
 ] as const
 
@@ -124,6 +111,118 @@ const pinnedResizeJourney = {
   roomId: stableId('room-1189384'),
   geometry: { kind: 'rect', x: 11264, y: 3072, width: 2048, height: 3072 },
   dirtyRouteIds: [stableId('corridor-edge-0')],
+} as const
+
+const pinnedLockedMoveJourneys = [
+  {
+    fixtureId: 'ship-freighter-md',
+    request: {
+      seed: 'QWHJGV9K',
+      archetype: 'ship',
+      subtype: 'freighter',
+      styleProfile: 'utilitarian',
+      sizeTier: 'md',
+      loopiness: 0.5,
+      danger: 0.3,
+      qualityProfile: 'draft',
+    },
+    deckId: stableId('mapjson-deck-bcb913c7'),
+    routeId: stableId('corridor-edge-0'),
+    roomId: stableId('room-629f5c0b'),
+    delta: { x: -1024, y: 0 },
+    dirtyRouteIds: [stableId('corridor-edge-0')],
+    lockedPoint: {
+      id: stableId('path-point-corridor-edge-0-2'),
+      position: { x: 5632, y: 5632 },
+      locked: false,
+    },
+    expectedAutomaticInternalPositions: [
+      { x: 5120, y: 3584 },
+      { x: 5120, y: 5632 },
+      { x: 5632, y: 6144 },
+      { x: 11776, y: 6144 },
+    ],
+  },
+  {
+    fixtureId: 'station-research-xs-locked-waypoint-scan-01',
+    request: {
+      seed: 'locked-waypoint-scan-station-01',
+      archetype: 'station',
+      subtype: 'research',
+      sizeTier: 'xs',
+      loopiness: 0.55,
+      danger: 0.35,
+      qualityProfile: 'draft',
+    },
+    deckId: stableId('mapjson-deck-0412fe56'),
+    routeId: stableId('corridor-edge-23'),
+    roomId: stableId('room-eae47cf1'),
+    delta: { x: 0, y: 2048 },
+    dirtyRouteIds: [
+      stableId('corridor-edge-20'),
+      stableId('corridor-edge-23'),
+      stableId('corridor-edge-24'),
+    ],
+    lockedPoint: {
+      id: stableId('path-point-corridor-edge-23-1'),
+      position: { x: 22016, y: 20992 },
+      locked: false,
+    },
+    expectedAutomaticInternalPositions: [
+      { x: 21504, y: 20992 },
+      { x: 21504, y: 23040 },
+    ],
+  },
+  {
+    fixtureId: 'outpost-mining-xs',
+    request: {
+      seed: 'corpus-outpost-mining-v1',
+      archetype: 'outpost',
+      subtype: 'mining',
+      sizeTier: 'xs',
+      loopiness: 0.4,
+      danger: 0.4,
+      qualityProfile: 'standard',
+    },
+    deckId: stableId('mapjson-deck-2e8a8adc'),
+    routeId: stableId('corridor-edge-40'),
+    roomId: stableId('room-eecb6a29'),
+    delta: { x: 0, y: -512 },
+    dirtyRouteIds: [stableId('corridor-edge-40')],
+    lockedPoint: {
+      id: stableId('path-point-corridor-edge-40-1'),
+      position: { x: 11776, y: 13824 },
+      locked: false,
+    },
+    expectedAutomaticInternalPositions: [
+      { x: 10752, y: 13824 },
+      { x: 10752, y: 16896 },
+      { x: 8704, y: 16896 },
+    ],
+  },
+] as const
+
+const pinnedBlockedLockedJourney = {
+  fixtureId: 'ship-courier-xs-blocked-locked-span',
+  request: {
+    seed: 'corpus-ship-courier-v1',
+    archetype: 'ship',
+    subtype: 'courier',
+    sizeTier: 'xs',
+    loopiness: 0.45,
+    danger: 0.3,
+    qualityProfile: 'standard',
+  },
+  deckId: stableId('mapjson-deck-223bbbcb'),
+  routeId: stableId('corridor-edge-11'),
+  roomId: stableId('room-83fa7d9d'),
+  delta: { x: 0, y: 2048 },
+  dirtyRouteIds: [stableId('corridor-edge-11')],
+  lockedPoint: {
+    id: stableId('path-point-corridor-edge-11-1'),
+    position: { x: 8704, y: 29184 },
+    locked: false,
+  },
 } as const
 
 function appliedCorpusStore(fixtureId: string) {
@@ -141,30 +240,45 @@ function appliedCorpusStore(fixtureId: string) {
   return store
 }
 
-function appliedLockedCorpusStore(pin: (typeof pinnedMoveJourneys)[number]) {
-  const fixture = GENERATION_CORPUS.find(candidate => candidate.id === pin.fixtureId)
-  if (!fixture) throw new Error(`Unknown generation fixture ${pin.fixtureId}`)
-  const generated = generateMap(fixture.request)
+interface LockedCorpusPin {
+  readonly fixtureId: string
+  readonly request: Parameters<typeof generateMap>[0]
+  readonly deckId: ReturnType<typeof stableId>
+  readonly routeId: ReturnType<typeof stableId>
+  readonly lockedPoint: {
+    readonly id: ReturnType<typeof stableId>
+    readonly position: { readonly x: number; readonly y: number }
+    readonly locked: false
+  }
+}
+
+function appliedLockedCorpusStore(pin: LockedCorpusPin) {
+  const generated = generateMap(pin.request)
   if (!generated.success || !generated.map) throw new Error(`Generation fixture ${pin.fixtureId} failed`)
   const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
   if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
-  const lockedPoint = { ...pin.lockedPoint, locked: true }
+  const importedDeck = imported.document.decks.find(deck => deck.id === pin.deckId)
+  const importedRoute = importedDeck?.routes.find(route => route.id === pin.routeId)
+  if (!importedDeck || !importedRoute) throw new Error(`Missing pinned route ${pin.routeId}`)
+  const pointIndex = importedRoute.path.points.findIndex(point => point.id === pin.lockedPoint.id)
+  if (pointIndex <= 0 || pointIndex >= importedRoute.path.points.length - 1) {
+    throw new Error(`Pinned locked point ${pin.lockedPoint.id} is not an imported internal point`)
+  }
+  if (JSON.stringify(importedRoute.path.points[pointIndex]) !== JSON.stringify(pin.lockedPoint)) {
+    throw new Error(`Pinned locked point ${pin.lockedPoint.id} changed shape`)
+  }
+  const lockedPoint = { ...importedRoute.path.points[pointIndex], locked: true }
   const lockedDocument = createMapDocumentV2({
     ...imported.document,
     decks: imported.document.decks.map(deck => deck.id !== pin.deckId ? deck : {
       ...deck,
       routes: deck.routes.map(route => {
-        if (route.id !== pin.dirtyRouteIds[0]) return route
-        const pointIndex = route.path.points.findIndex(point => point.id === lockedPoint.id)
+        if (route.id !== pin.routeId) return route
         return {
           ...route,
-          path: pointIndex >= 0 ? {
+          path: {
             ...route.path,
             points: route.path.points.map(point => point.id === lockedPoint.id ? lockedPoint : point),
-          } : {
-            ...route.path,
-            points: [route.path.points[0], lockedPoint, ...route.path.points.slice(1)],
-            segmentIds: [route.path.segmentIds[0], pin.insertedSegmentId, ...route.path.segmentIds.slice(1)],
           },
         }
       }),
@@ -173,7 +287,12 @@ function appliedLockedCorpusStore(pin: (typeof pinnedMoveJourneys)[number]) {
   const store = createEditorStore()
   store.getState().bootstrapDocument(createBlankCanonicalDocument())
   expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
-  store.getState().loadDocumentBaseline(lockedDocument)
+  expect(normalizedDocumentJson(store.getState().document!))
+    .toBe(normalizedDocumentJson(imported.document))
+  const generatedHistoryLength = store.getState().history.length
+  expect(restoreCanonicalAutosave(store, serializeMapDocumentV2(lockedDocument)))
+    .toMatchObject({ status: 'ready' })
+  expect(store.getState().history).toHaveLength(generatedHistoryLength + 1)
   expect(normalizedDocumentJson(store.getState().document!)).toBe(normalizedDocumentJson(lockedDocument))
   return { store, lockedPoint }
 }
@@ -262,7 +381,7 @@ describe('pinned generated direct room rerouting journeys', () => {
 })
 
 describe('pinned generated locked-waypoint rerouting journeys', () => {
-  it.each(pinnedMoveJourneys)(
+  it.each(pinnedLockedMoveJourneys)(
     '$fixtureId preserves its internal locked point through preview, commit, and undo',
     pin => {
       const { store, lockedPoint } = appliedLockedCorpusStore(pin)
@@ -271,10 +390,11 @@ describe('pinned generated locked-waypoint rerouting journeys', () => {
       const initialHistoryLength = store.getState().history.length
       const initialDeck = initialDocument.decks.find(deck => deck.id === pin.deckId)!
       const initialRouteJson = new Map(initialDeck.routes.map(route => [route.id, JSON.stringify(route)]))
-      const initialDirtyRoute = initialDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!
+      const initialDirtyRoute = initialDeck.routes.find(route => route.id === pin.routeId)!
       const lockedPointJson = JSON.stringify(lockedPoint)
       const initialAutomaticPositions = initialDirtyRoute.path.points
-        .filter(point => point.id !== lockedPoint.id)
+        .slice(1, -1)
+        .filter(point => !point.locked)
         .map(point => point.position)
       const transaction: EditorTransaction = { commands: [{
         type: 'MoveRoom',
@@ -289,21 +409,32 @@ describe('pinned generated locked-waypoint rerouting journeys', () => {
       expect(store.getState().history).toHaveLength(initialHistoryLength)
       const preview = store.getState().preview!
       const previewDeck = preview.candidate.decks.find(deck => deck.id === pin.deckId)!
-      const previewRoute = previewDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!
-      expect(previewRoute.path.points
-        .filter(point => point.id !== lockedPoint.id)
-        .map(point => point.position)).not.toEqual(initialAutomaticPositions)
+      const changedRouteIds = previewDeck.routes
+        .filter(route => initialRouteJson.get(route.id) !== JSON.stringify(route))
+        .map(route => route.id)
+        .sort()
+      expect(changedRouteIds).toEqual([...pin.dirtyRouteIds].sort())
+      const previewRoute = previewDeck.routes.find(route => route.id === pin.routeId)!
+      const previewAutomaticInternalPositions = previewRoute.path.points
+        .slice(1, -1)
+        .filter(point => !point.locked)
+        .map(point => point.position)
+      expect(previewAutomaticInternalPositions).not.toEqual(initialAutomaticPositions)
+      expect(previewAutomaticInternalPositions).toEqual(pin.expectedAutomaticInternalPositions)
       expect(JSON.stringify(previewRoute.path.points.find(point => point.id === lockedPoint.id)))
         .toBe(lockedPointJson)
 
-      const previewPathJson = JSON.stringify(previewRoute.path)
+      const previewDirtyRouteJson = new Map(pin.dirtyRouteIds.map(routeId => [
+        routeId,
+        JSON.stringify(previewDeck.routes.find(route => route.id === routeId)),
+      ]))
       expect(store.getState().commitPreview()).toMatchObject({ status: 'ready' })
       const committed = store.getState().document!
       const committedDeck = committed.decks.find(deck => deck.id === pin.deckId)!
-      expect(JSON.stringify(committedDeck.routes.find(route => route.id === pin.dirtyRouteIds[0])!.path))
-        .toBe(previewPathJson)
       for (const route of committedDeck.routes) {
-        if (!pin.dirtyRouteIds.includes(route.id)) {
+        if (pin.dirtyRouteIds.includes(route.id)) {
+          expect(JSON.stringify(route)).toBe(previewDirtyRouteJson.get(route.id))
+        } else {
           expect(JSON.stringify(route)).toBe(initialRouteJson.get(route.id))
         }
       }
@@ -313,8 +444,8 @@ describe('pinned generated locked-waypoint rerouting journeys', () => {
     },
   )
 
-  it('reports the exact blocked station locked span without committing document or history', () => {
-    const pin = pinnedMoveJourneys[1]
+  it('reports the exact genuine blocked ship locked span without committing document or history', () => {
+    const pin = pinnedBlockedLockedJourney
     const { store, lockedPoint } = appliedLockedCorpusStore(pin)
     const before = store.getState()
 
@@ -322,16 +453,16 @@ describe('pinned generated locked-waypoint rerouting journeys', () => {
       type: 'MoveRoom',
       deckId: pin.deckId,
       roomId: pin.roomId,
-      delta: { x: 2048, y: 0 },
+      delta: pin.delta,
     }] })).toMatchObject({
       status: 'rejected',
       code: 'route-no-path',
       context: {
         deckId: pin.deckId,
-        routeId: pin.dirtyRouteIds[0],
-        span: { start: { x: 14848, y: 6144 }, end: lockedPoint.position },
+        routeId: pin.routeId,
+        span: { start: lockedPoint.position, end: { x: 9216, y: 31232 } },
         reason: 'blocked-stub',
-        blockerEntityIds: [stableId('room-1189385')],
+        blockerEntityIds: [stableId('room-83fa7d9a')],
         repairHints: ['cancel', 'move-room'],
       },
     })

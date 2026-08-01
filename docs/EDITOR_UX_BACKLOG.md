@@ -178,16 +178,21 @@ budget равен 4 096 live expansions. Envelope/void completeness, dependency 
 - Connectivity и endpoint anchors сохраняются после reroute.
 - `noPath` возвращает last valid route и actionable diagnostic.
 
-**Evidence (2026-08-01):** pinned ship/station/outpost generation/import/apply
-journeys сохраняют locked point byte-identical, включая collinear points,
-показывают изменённый auto path в preview, коммитят exact preview, не меняют
-unrelated route JSON, добавляют один history entry и exact Undo. Pinned blocked
-station span возвращает `corridor-edge-0 / blocked-stub` с exact endpoints без
-document/history mutation. Focused suite: 1 file / 15 tests; full Node 22 gate:
-45 files / 583 tests, 0 lint errors / 126 pre-existing warnings, typecheck,
-2 production entry points и build 637 modules. Browser checks passed at
-`1440x900` and `390x844`; machine evidence is under
-`/tmp/opencode/maptool-locked-waypoint-visual/`.
+**Evidence (2026-08-01, Fix Round 1):** ship/station/outpost pins require a
+genuine internal record after production generation/import. Original unlocked
+MapJSON enters `applyGeneratedMapToEditor`; because MapJSON has no lock field,
+the minimal canonical lock mutation then enters serialize/parser and loaded-store
+`restoreCanonicalAutosave` through a second `ApplyGeneratedMap` transaction. No
+test inserts points or segments. Endpoint-independent automatic changes are
+pinned: four ship bends, station `(21504,20992)` and `(21504,23040)`, and two
+outpost bends moving from y=`14848` to y=`16896`. Genuine corpus ship route
+`corridor-edge-11` returns exact non-zero `blocked-stub` span and atomic rollback.
+Fallback removal RED: 3 expected failures; outpost shape RED: 1; GREEN: 1 file /
+15 tests. First full gate: 45 files / 583 tests, 0 lint errors / 126 pre-existing
+warnings, typecheck, 2 production entries, 637-module build; the final gate
+repeated the same counts. Prior desktop/mobile browser evidence remains under
+`/tmp/opencode/maptool-locked-waypoint-visual/`;
+Fix Round 1 did not rerun it or use it as MapJSON lock-provenance evidence.
 
 ### P0.5 Atomic interaction transactions
 
