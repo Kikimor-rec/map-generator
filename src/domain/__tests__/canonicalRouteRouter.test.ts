@@ -624,24 +624,23 @@ describe('direct canonical path routing', () => {
     ])
   })
 
-  it('uses the lexically first shortest valid connector before A* bend costs', () => {
-    const start = { x: 769, y: 769 }
-    const end = { x: 2 * U, y: 4 * U }
-    const { deck, route } = directRouteDeck([
-      start,
-      { x: 769, y: 4 * U },
-      end,
-    ])
+  it('optimizes the complete route across all legal connector pairs', () => {
+    const start = { x: 513, y: 513 }
+    const end = { x: 1537, y: 513 }
+    const { deck, route } = directRouteDeck([start, end], {
+      envelope: canonicalRectangle(0, 0, 3072, 3072),
+      width: 1,
+    })
     const result = routeDirectCanonicalPath({ deck, route, start, end })
 
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.message)
     expectCanonicalPath(result.path)
     expect(result.path.points.map(point => point.position)).toEqual([
-      start,
-      { x: 769, y: 2 * U },
-      { x: 2 * U, y: 2 * U },
-      end,
+      { x: 513, y: 513 },
+      { x: 513, y: 512 },
+      { x: 1537, y: 512 },
+      { x: 1537, y: 513 },
     ])
   })
 
@@ -1232,6 +1231,29 @@ describe('direct canonical path routing', () => {
     })
 
     expect(positions(routeDirectCanonicalPath({ deck, route, start, end }))).toEqual([start, end])
+  })
+
+  it('fails when the shared budget expires before every legal connector pair is evaluated', () => {
+    const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS
+    const start = { x: 2 * U + 1, y: 2 * U + 1 }
+    const end = { x: (edgeCount + 2) * U + 1, y: 2 * U + 1 }
+    const { deck, route } = directRouteDeck([start, end], {
+      envelope: canonicalRectangle(U, U, (edgeCount + 3) * U, 3 * U),
+    })
+
+    expect(routeDirectCanonicalPath({ deck, route, start, end })).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'Canonical routing search budget exhausted for route route-direct',
+      context: {
+        deckId: stableId('deck-main'),
+        routeId: stableId('route-direct'),
+        span: { start, end },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
   })
 
   it('shares the full live expansion budget across locked spans', () => {

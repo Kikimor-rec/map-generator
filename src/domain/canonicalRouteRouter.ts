@@ -811,16 +811,27 @@ function extendSearchNode(
   remainingLength: bigint,
   directionTraces: DirectionTraceFactory,
 ): SearchNode {
-  const direction = directionBetween(current.point, point)
-  const length = current.length + pointDistance(current.point, point)
+  const previous = current.predecessor
+  const base = previous !== undefined && (
+    (previous.point.x === current.point.x && current.point.x === point.x)
+      || (previous.point.y === current.point.y && current.point.y === point.y)
+  ) ? previous : current
+  if (samePoint(base.point, point)) {
+    return {
+      ...base,
+      estimatedLength: base.length + remainingLength,
+    }
+  }
+  const direction = directionBetween(base.point, point)
+  const length = base.length + pointDistance(base.point, point)
   return {
     point,
     incoming: direction,
-    predecessor: current,
+    predecessor: base,
     length,
-    bends: current.bends + (current.incoming !== undefined && current.incoming !== direction ? 1 : 0),
-    newEdges: current.newEdges + (edgeWasPresent(current.point, point) ? 0 : 1),
-    directionTrace: directionTraces.extend(current.directionTrace, directionOrder.get(direction)!),
+    bends: base.bends + (base.incoming !== undefined && base.incoming !== direction ? 1 : 0),
+    newEdges: base.newEdges + (edgeWasPresent(base.point, point) ? 0 : 1),
+    directionTrace: directionTraces.extend(base.directionTrace, directionOrder.get(direction)!),
     lexicalKey: searchStateKey(point, direction),
     estimatedLength: length + remainingLength,
   }
@@ -902,7 +913,7 @@ function envelopeLatticeBounds(envelope: MultiPolygon): {
 }
 
 type SearchLatticeResult =
-  | { readonly status: 'found'; readonly points: readonly IntPoint[] }
+  | { readonly status: 'found'; readonly terminal: SearchNode }
   | { readonly status: 'no-path' }
   | { readonly status: 'budget-exhausted' }
 
@@ -917,6 +928,7 @@ function searchLattice(
   bounds: ReturnType<typeof envelopeLatticeBounds>,
   edgeIsTraversable: (start: IntPoint, end: IntPoint) => boolean,
   budget: RouteSearchBudget,
+  directionTraces: DirectionTraceFactory,
 ): SearchLatticeResult {
   const goal = endConnector[endConnector.length - 1]
   const heuristic = (point: IntPoint) => {
@@ -925,7 +937,6 @@ function searchLattice(
     return (dx < 0n ? -dx : dx) + (dy < 0n ? -dy : dy)
   }
   const edgeWasPresent = createPreviousEdgeLookup(route)
-  const directionTraces = createDirectionTraceFactory()
   const initial = connectorStartNode(startConnector, edgeWasPresent, heuristic, directionTraces)
   const queue = new MinHeap<SearchNode>(compareCanonicalRouteQueuePriorities)
   const bestByState = new Map<string, SearchNode>()
@@ -975,7 +986,7 @@ function searchLattice(
   }
   return bestTerminal === undefined
     ? { status: 'no-path' }
-    : { status: 'found', points: reconstructPoints(bestTerminal) }
+    : { status: 'found', terminal: bestTerminal }
 }
 
 interface TerminalRoutingInput extends TerminalConnectorInput {
@@ -1224,12 +1235,28 @@ function routeCanonicalSpan(
     baseIsTraversable(start, end)
       || (startInput.portal !== undefined && startIsTraversable(start, end))
       || (endInput.portal !== undefined && endIsTraversable(end, start))
-  const search = searchLattice(
-    startConnectors[0], endConnectors[0], request.route, bounds, edgeIsTraversable, budget,
-  )
-  if (search.status === 'budget-exhausted') return budgetExhausted(spanRequest)
-  if (search.status === 'no-path') return noPath(spanRequest, 'obstacle', [])
-  return { ok: true, points: compactPath(search.points) }
+  const connectorPairs = startConnectors.flatMap(startConnector =>
+    endConnectors.map(endConnector => ({ startConnector, endConnector })))
+  const directionTraces = createDirectionTraceFactory()
+  let bestTerminal: SearchNode | undefined
+  for (const pair of connectorPairs) {
+    const search = searchLattice(
+      pair.startConnector,
+      pair.endConnector,
+      request.route,
+      bounds,
+      edgeIsTraversable,
+      budget,
+      directionTraces,
+    )
+    if (search.status === 'budget-exhausted') return budgetExhausted(spanRequest)
+    if (search.status === 'found' && (bestTerminal === undefined
+      || compareCanonicalRouteSearchPriorities(search.terminal, bestTerminal) < 0)) {
+      bestTerminal = search.terminal
+    }
+  }
+  if (bestTerminal === undefined) return noPath(spanRequest, 'obstacle', [])
+  return { ok: true, points: compactPath(reconstructPoints(bestTerminal)) }
 }
 
 function routeDirectCanonicalPathWithGeometry(
