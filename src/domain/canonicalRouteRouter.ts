@@ -606,7 +606,7 @@ interface PathCost {
   readonly length: bigint
   readonly bends: number
   readonly newEdges: number
-  readonly directionOrder: number
+  readonly directionOrders: readonly number[]
   readonly coordinateKey: string
 }
 
@@ -672,19 +672,30 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
+function compareNumberSequences(left: readonly number[], right: readonly number[]): number {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const comparison = compareNumbers(left[index], right[index])
+    if (comparison !== 0) return comparison
+  }
+  return compareNumbers(left.length, right.length)
+}
+
 function comparePathCost(left: PathCost, right: PathCost): number {
   return compareBigInts(left.length, right.length)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareNumbers(left.directionOrder, right.directionOrder)
+    || compareNumberSequences(left.directionOrders, right.directionOrders)
     || compareStrings(left.coordinateKey, right.coordinateKey)
 }
+
+/** Module-local test seam; intentionally not re-exported from the domain barrel. */
+export const canonicalRouteRouterTestHooks = Object.freeze({ comparePathCost })
 
 function compareSearchNodes(left: SearchNode, right: SearchNode): number {
   return compareBigInts(left.estimatedLength, right.estimatedLength)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareNumbers(left.directionOrder, right.directionOrder)
+    || compareNumberSequences(left.directionOrders, right.directionOrders)
     || compareStrings(left.coordinateKey, right.coordinateKey)
     || compareStrings(
       `${left.point.x},${left.point.y},${left.incoming ?? ''}`,
@@ -714,13 +725,13 @@ function oldPathContainsEdge(route: Route, start: IntPoint, end: IntPoint): bool
 }
 
 function costForPoints(points: readonly IntPoint[], route: Route): PathCost {
+  const orders: number[] = []
   let bends = 0
   let newEdges = 0
-  let firstOrder = directions.length
   let previousDirection: Direction | undefined
   for (let index = 1; index < points.length; index += 1) {
     const direction = directionBetween(points[index - 1], points[index])
-    if (previousDirection === undefined) firstOrder = directionOrder.get(direction)!
+    orders.push(directionOrder.get(direction)!)
     if (previousDirection !== undefined && direction !== previousDirection) bends += 1
     if (!oldPathContainsEdge(route, points[index - 1], points[index])) newEdges += 1
     previousDirection = direction
@@ -729,7 +740,7 @@ function costForPoints(points: readonly IntPoint[], route: Route): PathCost {
     length: pathLength(points),
     bends,
     newEdges,
-    directionOrder: firstOrder,
+    directionOrders: orders,
     coordinateKey: points.map(point => `${point.x},${point.y}`).join(';'),
   }
 }

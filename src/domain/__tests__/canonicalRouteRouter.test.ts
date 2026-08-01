@@ -11,6 +11,7 @@ import type {
 import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
+  canonicalRouteRouterTestHooks,
   createCanonicalRoutingGeometryCache,
   createRouteSegmentTraversabilityPredicate,
   projectToHalfCell,
@@ -572,7 +573,7 @@ describe('direct canonical path routing', () => {
     ])
   })
 
-  it('uses lexical coordinate keys after length, bends, reuse, and direction tie', () => {
+  it('compares complete direction traces before lexical coordinate keys', () => {
     const room = (id: string, x: number, y: number, width: number, height: number): Room => ({
       id: stableId(id),
       type: 'generic',
@@ -593,10 +594,24 @@ describe('direct canonical path routing', () => {
     }))).toEqual([
       { x: 2 * U, y: 5 * U },
       { x: 3 * U, y: 5 * U },
-      { x: 3 * U, y: 3 * U },
-      { x: 8 * U, y: 3 * U },
+      { x: 3 * U, y: 7 * U },
+      { x: 8 * U, y: 7 * U },
       { x: 8 * U, y: 5 * U },
     ])
+  })
+
+  it('uses lexical coordinate keys after equal complete direction traces', () => {
+    const sharedCost = {
+      length: 8n,
+      bends: 3,
+      newEdges: 4,
+      directionOrders: [0, 1, 0, 3] as const,
+    }
+
+    expect(canonicalRouteRouterTestHooks.comparePathCost(
+      { ...sharedCost, coordinateKey: '1024,2560;1536,2048' },
+      { ...sharedCost, coordinateKey: '1024,2560;1536,3072' },
+    )).toBeLessThan(0)
   })
 
   it('is independent of room and route array ordering', () => {
