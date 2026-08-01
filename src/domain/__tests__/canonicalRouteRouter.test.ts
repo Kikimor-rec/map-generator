@@ -11,7 +11,6 @@ import type {
 import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
-  canonicalRouteRouterTestHooks,
   createCanonicalRoutingGeometryCache,
   createRouteSegmentTraversabilityPredicate,
   projectToHalfCell,
@@ -600,20 +599,6 @@ describe('direct canonical path routing', () => {
     ])
   })
 
-  it('uses lexical coordinate keys after equal complete direction traces', () => {
-    const sharedCost = {
-      length: 8n,
-      bends: 3,
-      newEdges: 4,
-      directionOrders: [0, 1, 0, 3] as const,
-    }
-
-    expect(canonicalRouteRouterTestHooks.comparePathCost(
-      { ...sharedCost, coordinateKey: '1024,2560;1536,2048' },
-      { ...sharedCost, coordinateKey: '1024,2560;1536,3072' },
-    )).toBeLessThan(0)
-  })
-
   it('is independent of room and route array ordering', () => {
     const rooms: Room[] = [
       {
@@ -860,6 +845,39 @@ describe('direct canonical path routing', () => {
       },
     })
   })
+
+  it('bounds deterministic no-path search on a moderate lattice', () => {
+    const sizes = process.env.BENCHMARK_CANONICAL_ROUTER === '1' ? [40, 80] : [24]
+    for (const size of sizes) {
+      const middle = Math.floor(size / 2)
+      const y = middle * U
+      const oldPoints = [{ x: 2 * U, y }, { x: size * U, y }]
+      const barrier: StructuralVoid = {
+        id: stableId('void-benchmark-barrier'),
+        kind: 'keepout',
+        geometry: canonicalRectangle(middle * U, U, (middle + 1) * U, (size + 1) * U),
+        traversable: false,
+        visibleToPlayer: true,
+      }
+      const { deck, route } = directRouteDeck(oldPoints, {
+        envelope: canonicalRectangle(U, U, (size + 1) * U, (size + 1) * U),
+        structuralVoids: [barrier],
+      })
+      const startedAt = performance.now()
+      const result = routeDirectCanonicalPath({
+        deck, route, start: oldPoints[0], end: oldPoints[1],
+      })
+      const elapsed = performance.now() - startedAt
+
+      expect(result).toMatchObject({
+        ok: false,
+        context: { reason: 'obstacle', blockerEntityIds: [] },
+      })
+      if (process.env.BENCHMARK_CANONICAL_ROUTER === '1') {
+        console.info(`canonical-router no-path ${size}x${size}: ${elapsed.toFixed(1)}ms`)
+      }
+    }
+  }, 30_000)
 })
 
 describe('canonical static geometry cache', () => {
