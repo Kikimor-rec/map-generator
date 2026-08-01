@@ -6,6 +6,7 @@ import type {
   OrthogonalPath,
   Room,
   Route,
+  RouteAnchor,
   StructuralVoid,
 } from '../mapDocumentV2'
 import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
@@ -917,6 +918,39 @@ describe('direct canonical path routing', () => {
     })
   })
 
+  it('preflights a later coincident pair before an earlier span search can fail', () => {
+    const start = { x: 2 * U, y: 6 * U }
+    const repeatedPosition = { x: 9 * U, y: 6 * U }
+    const end = { x: 10 * U, y: 6 * U }
+    const barrier: StructuralVoid = {
+      id: stableId('void-before-coincident-pair'),
+      kind: 'keepout',
+      geometry: canonicalRectangle(5 * U, U, 6 * U, 12 * U),
+      traversable: false,
+      visibleToPlayer: true,
+    }
+    const points = [
+      { id: stableId('preflight-start'), position: start, locked: false },
+      { id: stableId('preflight-first-locked'), position: repeatedPosition, locked: true },
+      { id: stableId('preflight-intervening-auto'), position: end, locked: false },
+      { id: stableId('preflight-second-locked'), position: repeatedPosition, locked: true },
+      { id: stableId('preflight-end'), position: end, locked: false },
+    ]
+    const base = directRouteDeck(points.map(point => point.position), {
+      structuralVoids: [barrier],
+    })
+    const { deck, route } = withRoutePath(base.deck, points)
+
+    expect(routeDirectCanonicalPath({ deck, route, start, end })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'obstacle',
+        span: { start: repeatedPosition, end: repeatedPosition },
+      },
+    })
+  })
+
   it.each([
     ['the start coordinate', [
       { id: stableId('repeat-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
@@ -1046,6 +1080,44 @@ describe('direct canonical path routing', () => {
       },
     })
   })
+
+  it.each([
+    ['free', { kind: 'free', position: { x: 2 * U + 1, y: 2 * U } }],
+    ['junction', { kind: 'junction', junctionId: stableId('blocked-outer-junction') }],
+    ['corridorPoint', {
+      kind: 'corridorPoint',
+      corridorId: stableId('blocked-outer-corridor'),
+      segmentId: stableId('blocked-outer-segment'),
+      offset: 0.5,
+    }],
+  ] satisfies readonly (readonly [string, RouteAnchor])[])(
+    'preserves blocked-stub for a blocked portal-less %s outer endpoint',
+    (_, startAnchor) => {
+      const start = { x: 2 * U + 1, y: 2 * U }
+      const end = { x: 8 * U, y: 2 * U }
+      const blocker: Room = {
+        id: stableId('room-blocked-outer-terminal'),
+        type: 'generic',
+        name: 'Blocked outer terminal',
+        geometry: { kind: 'rect', x: U, y: U, width: 2 * U, height: 2 * U },
+        ports: [],
+        exterior: false,
+        tags: [],
+      }
+      const base = directRouteDeck([start, end], { rooms: [blocker] })
+      const route = { ...base.route, startAnchor }
+      const deck = { ...base.deck, routes: [route] }
+
+      expect(routeDirectCanonicalPath({ deck, route, start, end })).toMatchObject({
+        ok: false,
+        code: 'route-no-path',
+        context: {
+          reason: 'blocked-stub',
+          span: { start, end },
+        },
+      })
+    },
+  )
 
   it('attributes a terminal outside the eroded envelope deterministically', () => {
     const oldPoints = [{ x: U, y: 2 * U }, { x: 4 * U, y: 2 * U }]

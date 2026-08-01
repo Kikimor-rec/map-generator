@@ -1176,22 +1176,14 @@ function routeCanonicalSpan(
   startInput: TerminalRoutingInput,
   endInput: TerminalRoutingInput,
   budget: RouteSearchBudget,
+  startIsInternalLocked: boolean,
+  endIsInternalLocked: boolean,
 ): RoutedSpanResult {
   const spanRequest: DirectRouteRequest = {
     ...request,
     start: startInput.terminal,
     end: endInput.terminal,
   }
-  const startPointFailure = terminalPointFailure(startInput, geometry)
-  if (startPointFailure !== undefined) {
-    return noPath(spanRequest, startPointFailure.reason, startPointFailure.blockerEntityIds)
-  }
-  const endPointFailure = terminalPointFailure(endInput, geometry)
-  if (endPointFailure !== undefined) {
-    return noPath(spanRequest, endPointFailure.reason, endPointFailure.blockerEntityIds)
-  }
-  if (samePoint(spanRequest.start, spanRequest.end)) return noPath(spanRequest, 'obstacle', [])
-
   const startClassifier = createRouteSegmentBlockageClassifier({
     ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
   })
@@ -1209,7 +1201,7 @@ function routeCanonicalSpan(
     const failure = connectorFailure(startInput, startClassifier, geometry)
     return noPath(
       spanRequest,
-      startInput.portal === undefined && failure.reason === 'blocked-stub'
+      startIsInternalLocked && failure.reason === 'blocked-stub'
         ? 'obstacle'
         : failure.reason,
       failure.blockerEntityIds,
@@ -1220,7 +1212,7 @@ function routeCanonicalSpan(
     const failure = connectorFailure(endInput, endClassifier, geometry)
     return noPath(
       spanRequest,
-      endInput.portal === undefined && failure.reason === 'blocked-stub'
+      endIsInternalLocked && failure.reason === 'blocked-stub'
         ? 'obstacle'
         : failure.reason,
       failure.blockerEntityIds,
@@ -1285,6 +1277,25 @@ function routeDirectCanonicalPathWithGeometry(
       ),
     },
   ]
+  for (let index = 0; index < terminals.length; index += 1) {
+    const failure = terminalPointFailure(terminals[index].input, geometry)
+    if (failure === undefined) continue
+    const spanStartIndex = index === 0 ? 0 : index - 1
+    const spanEndIndex = index === 0 ? 1 : index
+    return noPath({
+      ...request,
+      start: terminals[spanStartIndex].position,
+      end: terminals[spanEndIndex].position,
+    }, failure.reason, failure.blockerEntityIds)
+  }
+  for (let index = 1; index < terminals.length; index += 1) {
+    if (!samePoint(terminals[index - 1].position, terminals[index].position)) continue
+    return noPath({
+      ...request,
+      start: terminals[index - 1].position,
+      end: terminals[index].position,
+    }, 'obstacle', [])
+  }
   const bounds = envelopeLatticeBounds(geometry.envelope)
   const budget: RouteSearchBudget = { remainingExpansions: CANONICAL_ROUTE_MAX_EXPANSIONS }
   const points: IntPoint[] = []
@@ -1293,7 +1304,15 @@ function routeDirectCanonicalPathWithGeometry(
     const start = terminals[index - 1]
     const end = terminals[index]
     const result = routeCanonicalSpan(
-      request, geometry, baseInput, bounds, start.input, end.input, budget,
+      request,
+      geometry,
+      baseInput,
+      bounds,
+      start.input,
+      end.input,
+      budget,
+      index > 1,
+      index < terminals.length - 1,
     )
     if (!result.ok) return result
     if (points.length === 0) {
