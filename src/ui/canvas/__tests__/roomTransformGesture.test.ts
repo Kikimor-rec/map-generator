@@ -175,6 +175,67 @@ describe('room transform gesture adapter', () => {
     expect(store.getState().history).toHaveLength(1)
   })
 
+  it('clears an owned move preview when the gesture returns to its origin', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const beforeJson = normalizedDocumentJson(store.getState().document!)
+    const beforeHash = normalizedDocumentHash(store.getState().document!)
+    const beginPreview = vi.fn(store.getState().beginPreview)
+    store.setState({ beginPreview })
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' })
+
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    expect(gesture.updateMove({ x: 0, y: 0 })?.status).toBe('noop')
+    expect(beginPreview).toHaveBeenCalledTimes(1)
+    expect(store.getState().preview).toBeNull()
+    expect(gesture.commit()).toBeNull()
+    expect(store.getState().history).toEqual([])
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('clears an owned resize preview when the gesture returns to its original rectangle', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const beforeJson = normalizedDocumentJson(store.getState().document!)
+    const beforeHash = normalizedDocumentHash(store.getState().document!)
+    const original = { kind: 'rect' as const, x: 2 * U, y: 3 * U, width: 2 * U, height: 4 * U }
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'resize' })
+
+    expect(gesture.updateResize({ ...original, y: 4 * U })?.status).toBe('ready')
+    expect(gesture.updateResize(original)?.status).toBe('noop')
+    expect(store.getState().preview).toBeNull()
+    expect(gesture.commit()).toBeNull()
+    expect(store.getState().history).toEqual([])
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('does not cancel an external preview when returning to the gesture origin', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' })
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    expect(store.getState().beginPreview({
+      commands: [{
+        type: 'MoveRoom',
+        deckId: stableId('deck-main'),
+        roomId: stableId('room-left'),
+        delta: { x: U, y: U },
+      }],
+    }).status).toBe('ready')
+    const externalPreview = store.getState().preview
+
+    expect(gesture.updateMove({ x: 0, y: 0 })?.status).toBe('noop')
+    expect(store.getState().preview).toBe(externalPreview)
+    expect(gesture.commit()).toBeNull()
+    expect(store.getState().preview).toBe(externalPreview)
+    expect(store.getState().history).toEqual([])
+  })
+
   it.each([
     [
       'move',
@@ -269,7 +330,21 @@ describe('room transform gesture adapter', () => {
 
   it('clears owned preview on no-path while retaining full context and committed identity', () => {
     const store = createEditorStore()
-    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const base = createPinnedStructuralVoidRerouteFixture()
+    const revision = (sourceVersion: string) => createMapDocumentV2({
+      ...base,
+      provenance: { ...base.provenance, sourceVersion },
+    })
+    store.getState().bootstrapDocument(base)
+    expect(store.getState().executeTransaction({
+      commands: [{ type: 'ApplyGeneratedMap', document: revision('2') }],
+    }).status).toBe('ready')
+    expect(store.getState().executeTransaction({
+      commands: [{ type: 'ApplyGeneratedMap', document: revision('3') }],
+    }).status).toBe('ready')
+    expect(store.getState().undo()).toBe(true)
+    expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().redoHistory).toHaveLength(1)
     const gesture = createRoomTransformGestureAdapter(store)
     gesture.begin({
       deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',

@@ -51,6 +51,13 @@ type RoomTransformCommand =
       readonly geometry: RectRoomGeometry
     }
 
+function rectanglesEqual(left: RectRoomGeometry, right: RectRoomGeometry): boolean {
+  return left.x === right.x &&
+    left.y === right.y &&
+    left.width === right.width &&
+    left.height === right.height
+}
+
 function isSameTransformCommand(
   preview: EditorPreview,
   command: RoomTransformCommand
@@ -68,13 +75,17 @@ function isSameTransformCommand(
     return previous.delta.x === command.delta.x && previous.delta.y === command.delta.y
   }
   if (previous.type === 'ResizeRoom' && command.type === 'ResizeRoom') {
-    return previous.geometry.kind === command.geometry.kind &&
-      previous.geometry.x === command.geometry.x &&
-      previous.geometry.y === command.geometry.y &&
-      previous.geometry.width === command.geometry.width &&
-      previous.geometry.height === command.geometry.height
+    return rectanglesEqual(previous.geometry, command.geometry)
   }
   return false
+}
+
+function isGestureOrigin(
+  command: RoomTransformCommand,
+  originalGeometry: RectRoomGeometry | null
+): boolean {
+  if (command.type === 'MoveRoom') return command.delta.x === 0 && command.delta.y === 0
+  return originalGeometry !== null && rectanglesEqual(command.geometry, originalGeometry)
 }
 
 function canonicalScale(gridSize: number): number {
@@ -124,6 +135,7 @@ export function createRoomTransformGestureAdapter(
 ): RoomTransformGestureAdapter {
   let active: RoomTransformGestureSnapshot | null = null
   let ownedPreview: EditorPreview | null = null
+  let originalGeometry: RectRoomGeometry | null = null
 
   const clearOwnedPreview = (): void => {
     if (ownedPreview !== null && store.getState().preview === ownedPreview) {
@@ -150,7 +162,23 @@ export function createRoomTransformGestureAdapter(
     if (!hasOriginalBase(gesture)) {
       clearOwnedPreview()
       active = null
+      originalGeometry = null
       return staleResult(store, gesture)
+    }
+    if (isGestureOrigin(command, originalGeometry)) {
+      clearOwnedPreview()
+      const document = store.getState().document
+      if (document === null) {
+        active = null
+        originalGeometry = null
+        return staleResult(store, gesture)
+      }
+      return {
+        status: 'noop',
+        baseHash: gesture.baseHash,
+        nextHash: gesture.baseHash,
+        candidate: document,
+      }
     }
     if (ownedPreview !== null && isSameTransformCommand(ownedPreview, command)) {
       return {
@@ -172,9 +200,11 @@ export function createRoomTransformGestureAdapter(
       if (active !== null) clearOwnedPreview()
       const document = store.getState().document
       const deck = document?.decks.find(value => value.id === input.deckId)
-      if (document === null || !deck?.rooms.some(room => room.id === input.roomId)) {
+      const room = deck?.rooms.find(value => value.id === input.roomId)
+      if (document === null || room === undefined) {
         active = null
         ownedPreview = null
+        originalGeometry = null
         return null
       }
 
@@ -184,6 +214,7 @@ export function createRoomTransformGestureAdapter(
         baseJson: normalizedDocumentJson(document),
       }
       ownedPreview = null
+      originalGeometry = room.geometry.kind === 'rect' ? { ...room.geometry } : null
       return active
     },
 
@@ -212,6 +243,7 @@ export function createRoomTransformGestureAdapter(
     commit: () => {
       if (active === null) return null
       active = null
+      originalGeometry = null
       if (ownedPreview === null || store.getState().preview !== ownedPreview) {
         ownedPreview = null
         return null
@@ -223,6 +255,7 @@ export function createRoomTransformGestureAdapter(
     cancel: _reason => {
       if (active === null) return false
       active = null
+      originalGeometry = null
       clearOwnedPreview()
       return true
     },
