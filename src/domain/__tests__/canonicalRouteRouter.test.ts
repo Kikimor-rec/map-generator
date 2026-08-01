@@ -239,6 +239,75 @@ describe('conservative routing geometry', () => {
     expect(predicate({ x: 512, y: 2048 }, { x: 7680, y: 2048 })).toBe(false)
   })
 
+  it('treats exact rectangle side tangency at route padding as a collision', () => {
+    const document = createDirectRerouteFixture()
+    const room: Room = {
+      ...document.decks[0].rooms[0],
+      id: stableId('rectangle-tangent-room'),
+      geometry: { kind: 'rect', x: 4 * U, y: 4 * U, width: 2 * U, height: 2 * U },
+      ports: [],
+    }
+    const predicate = createRouteSegmentTraversabilityPredicate({
+      geometry: { ...geometryFor(document), rooms: [room] },
+      route: routeFor(2 * U, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+    })
+
+    expect(predicate({ x: 4 * U, y: 3 * U }, { x: 6 * U, y: 3 * U })).toBe(false)
+  })
+
+  it.each([
+    ['side', { start: { x: 4 * U, y: 3 * U }, end: { x: 6 * U, y: 3 * U } }],
+    ['vertex', { start: { x: 3 * U, y: 2 * U }, end: { x: 3 * U, y: 4 * U } }],
+  ] as const)('treats exact polygon %s tangency at route padding as a collision', (_, edge) => {
+    const document = createDirectRerouteFixture()
+    const room: Room = {
+      ...document.decks[0].rooms[0],
+      id: stableId('polygon-tangent-room'),
+      geometry: {
+        kind: 'polygon',
+        geometry: { polygons: [{
+          outer: [
+            { x: 4 * U, y: 4 * U },
+            { x: 6 * U, y: 4 * U },
+            { x: 6 * U, y: 6 * U },
+            { x: 4 * U, y: 6 * U },
+          ],
+          holes: [],
+        }] },
+      },
+      ports: [],
+    }
+    const predicate = createRouteSegmentTraversabilityPredicate({
+      geometry: { ...geometryFor(document), rooms: [room] },
+      route: routeFor(2 * U, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+    })
+
+    expect(predicate(edge.start, edge.end)).toBe(false)
+  })
+
+  it('allows only the exact outward portal centreline through its owner room', () => {
+    const document = createDirectRerouteFixture()
+    const room = document.decks[0].rooms.find(candidate => candidate.id === 'room-left')!
+    const predicate = createRouteSegmentTraversabilityPredicate({
+      geometry: geometryFor(document),
+      route: routeFor(2 * U, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+      portal: {
+        roomId: room.id,
+        terminal: { x: 4 * U, y: 5 * U },
+        wallSide: 'east',
+      },
+    })
+
+    expect(predicate({ x: 4 * U, y: 5 * U }, { x: 5 * U, y: 5 * U })).toBe(true)
+    expect(predicate({ x: 4 * U, y: 4 * U }, { x: 5 * U, y: 4 * U })).toBe(false)
+  })
+
   it('carves only the exact outward endpoint portal and rejects owner re-entry', () => {
     const document = createDirectRerouteFixture()
     const route = routeFor(256, 0)

@@ -28,7 +28,6 @@ const TOOL_HINTS: Partial<Record<EditorTool, string>> = {
 
 export function EditorLayout() {
   const { state, dispatch } = useEditor()
-  const canonicalDiagnostics = useEditorStore(editorState => editorState.diagnostics)
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -378,7 +377,7 @@ export function EditorLayout() {
           {/* Canvas */}
           <div className="flex-1 overflow-hidden relative">
             <MapCanvas />
-            <EditorDiagnosticBanner diagnostics={canonicalDiagnostics} />
+            <EditorDiagnosticBanner />
           </div>
         </div>
 

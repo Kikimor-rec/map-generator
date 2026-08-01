@@ -96,7 +96,7 @@ const pinnedMoveJourneys = [
     fixtureId: 'outpost-mining-xs',
     deckId: stableId('mapjson-deck-2e8a8adc'),
     roomId: stableId('room-eecb6a29'),
-    delta: { x: 512, y: 0 },
+    delta: { x: 0, y: -512 },
     dirtyRouteIds: [stableId('corridor-edge-40')],
   },
 ] as const

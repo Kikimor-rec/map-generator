@@ -3,8 +3,11 @@ import { renderToStaticMarkup } from 'react-dom/server'
 
 import { stableId } from '../../../domain'
 import type { EditorDiagnostic } from '../../../store'
-import { EditorDiagnosticBanner } from '../EditorDiagnosticBanner'
-import { editorDiagnosticBannerModel } from '../editorDiagnosticBannerModel'
+import { EditorDiagnosticBannerContent } from '../EditorDiagnosticBanner'
+import {
+  editorDiagnosticBannerModel,
+  selectEditorDiagnosticBannerDiagnostic,
+} from '../editorDiagnosticBannerModel'
 
 function routeNoPathDiagnostic(
   repairHints: readonly ('cancel' | 'move-room')[]
@@ -45,16 +48,52 @@ describe('editor diagnostic banner model', () => {
       hint,
     })
   })
+
+  it.each([
+    ['empty', []],
+    ['unsupported', ['retry' as 'cancel']],
+  ] as const)('uses generic actionable copy for %s repair hints', (_, repairHints) => {
+    expect(editorDiagnosticBannerModel([routeNoPathDiagnostic(repairHints)])).toEqual({
+      routeId: 'corridor-edge-12',
+      reason: 'obstacle',
+      hint: 'Adjust the room position or cancel the change.',
+    })
+  })
+})
+
+describe('editor diagnostic banner selector', () => {
+  it('returns the same absent value for unrelated and fresh empty diagnostics', () => {
+    const unrelated = selectEditorDiagnosticBannerDiagnostic({
+      diagnostics: [{ code: 'stale-preview', message: 'Stale preview' }],
+    })
+    const firstEmpty = selectEditorDiagnosticBannerDiagnostic({ diagnostics: [] })
+    const secondEmpty = selectEditorDiagnosticBannerDiagnostic({ diagnostics: [] })
+
+    expect(unrelated).toBeUndefined()
+    expect(firstEmpty).toBe(secondEmpty)
+  })
+
+  it('returns the first applicable diagnostic reference', () => {
+    const diagnostic = routeNoPathDiagnostic(['cancel'])
+
+    expect(selectEditorDiagnosticBannerDiagnostic({
+      diagnostics: [{ code: 'stale-preview', message: 'Stale preview' }, diagnostic],
+    })).toBe(diagnostic)
+  })
 })
 
 describe('EditorDiagnosticBanner', () => {
   it('renders the first no-path diagnostic as an assertive alert', () => {
     const diagnostics = [routeNoPathDiagnostic(['cancel', 'move-room'])]
+    const model = editorDiagnosticBannerModel(diagnostics)!
 
-    const markup = renderToStaticMarkup(<EditorDiagnosticBanner diagnostics={diagnostics} />)
+    const markup = renderToStaticMarkup(<EditorDiagnosticBannerContent model={model} />)
 
     expect(markup).toContain('role="alert"')
     expect(markup).toContain('aria-live="assertive"')
+    expect(markup).toContain('pointer-events-none')
+    expect(markup).toContain('break-all')
+    expect(markup).toContain('break-words')
     expect(markup).toContain('corridor-edge-12')
     expect(markup).toContain('obstacle')
     expect(markup).toContain('Cancel the room change.')

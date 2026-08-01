@@ -255,18 +255,20 @@ Gate:
 
 **Direct-room rerouting automated evidence (2026-08-01):**
 
-- focused diagnostic banner: 1 file / 4 tests passed after a captured
-  module-not-found RED;
+- focused diagnostic banner: 1 file / 8 tests passed after captured
+  module-not-found and review-fix selector/fallback REDs;
 - pinned ship, station and outpost generated journeys plus station resize verify
   exact dirty IDs, preview/commit equality, byte-identical unaffected routes, one
   added history entry and exact undo hash;
-- combined Phase 4 command: 7 files / 167 tests passed under Podman Node 22 with
+- the outpost pin now moves the same room north by 512 units. The superseded east
+  move required forbidden exact-padding contact with its owner room; the north
+  move preserves outpost coverage while rectangle/polygon tangency remains closed
+  and only exact outward portal centreline is carved;
+- combined Phase 4 command: 7 files / 175 tests passed under Podman Node 22 with
   `--maxWorkers=2`;
-- full `npm run check`: 45 files / 537 tests, 0 lint errors and 126 pre-existing
+- full `npm run check`: 45 files / 545 tests, 0 lint errors and 126 pre-existing
   warnings, typecheck passed, 2 production generator entry points checked, and
   build passed with 637 modules transformed;
-- the pinned outpost acceptance exposed and now covers exact room-boundary
-  tangency being misclassified as overlap by the canonical router;
 - browser verification at desktop `1440x900` and mobile `390x844`, screenshots
   and console inspection remain pending parent verification. Automated evidence
   does not satisfy or claim this visual gate;

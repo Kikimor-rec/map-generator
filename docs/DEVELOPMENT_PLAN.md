@@ -117,14 +117,22 @@
 ### Phase 4 direct-room rerouting evidence (2026-08-01)
 
 - Banner RED: focused Vitest failed before implementation with
-  `Cannot find module '../EditorDiagnosticBanner'`; focused GREEN is 1 file / 4 tests.
+  `Cannot find module '../EditorDiagnosticBanner'`; review-fix RED additionally
+  covered missing selector/content exports and empty/unsupported hints. Focused
+  GREEN is 1 file / 8 tests.
 - Pinned production journeys generate, import and apply ship courier, station
   research and outpost mining fixtures. Exact move pins plus the station resize
   assert computed dirty route IDs, preview/commit equality, byte-exact unaffected
   route JSON, one added history transaction and exact undo hash.
-- Combined Phase 4 suite: 7 files / 167 tests passed under Podman Node 22 with
+- The original outpost `+512 x` move required disallowed exact-padding tangency
+  with its owner room. It was replaced by the measured `-512 y` move for the same
+  fixture, deck, room and dirty route, preserving archetype coverage under the
+  approved closed-boundary contract. Rectangle and polygon side/vertex tangency
+  now have focused mutation-checked tests; only exact outward portal centreline
+  remains carved.
+- Combined Phase 4 suite: 7 files / 175 tests passed under Podman Node 22 with
   `--maxWorkers=2`.
-- Full `npm run check`: 45 files / 537 tests passed; ESLint reported 0 errors and
+- Full `npm run check`: 45 files / 545 tests passed; ESLint reported 0 errors and
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
 - Browser visual verification at `1440x900` and `390x844`, screenshots and console
