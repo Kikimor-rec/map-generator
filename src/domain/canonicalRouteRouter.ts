@@ -14,7 +14,7 @@ import type {
   StructuralVoid,
   WallSide,
 } from './mapDocumentV2'
-import { getRoomPortPosition, stableId } from './mapDocumentV2'
+import { getRoomPortPosition, mapDeckStableIds, stableId } from './mapDocumentV2'
 import { normalizedDocumentHash } from './documentFingerprint'
 import { createMapDependencyIndex } from './mapDependencyIndex'
 import {
@@ -1149,32 +1149,60 @@ export function coordinateSequenceDigest(points: readonly IntPoint[]): string {
   return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
+interface StitchedRoutePoint {
+  readonly position: IntPoint
+  readonly sourcePoint?: Route['path']['points'][number]
+}
+
+function reserveStableId(base: string, reserved: Set<string>): StableId {
+  let candidate = base
+  let suffix = 0
+  while (reserved.has(candidate)) {
+    suffix += 1
+    if (!Number.isSafeInteger(suffix)) {
+      throw new RangeError(`Stable ID namespace exhausted for ${base}`)
+    }
+    candidate = `${base}-${suffix}`
+  }
+  reserved.add(candidate)
+  return stableId(candidate)
+}
+
 function buildPath(
+  deck: MapDeck,
   route: Route,
-  points: readonly IntPoint[],
-  requiredSourcePoints: ReadonlyMap<number, Route['path']['points'][number]> = new Map(),
+  stitchedPoints: readonly StitchedRoutePoint[],
 ): OrthogonalPath {
-  const oldPositions = route.path.points.map(point => point.position)
-  if (oldPositions.length === points.length
-    && oldPositions.every((point, index) => samePoint(point, points[index]))) return route.path
+  const points = stitchedPoints.map(point => point.position)
+  if (route.path.points.length === stitchedPoints.length
+    && route.path.points.every((point, index) => samePoint(point.position, points[index])
+      && point.locked === (stitchedPoints[index].sourcePoint?.locked ?? false))) return route.path
   const digest = coordinateSequenceDigest(points)
   const first = route.path.points[0]
   const last = route.path.points[route.path.points.length - 1]
-  const pathPoints = points.map((position, index) => {
-    const requiredSourcePoint = requiredSourcePoints.get(index)
+  const reserved = new Set<string>(mapDeckStableIds(deck))
+  for (const point of route.path.points.slice(1, -1)) {
+    if (!point.locked) reserved.delete(point.id)
+  }
+  for (const segmentId of route.path.segmentIds) reserved.delete(segmentId)
+  const pathPoints = stitchedPoints.map(({ position, sourcePoint }, index) => {
+    const locked = sourcePoint?.locked ?? false
+    if (sourcePoint !== undefined
+      && samePoint(sourcePoint.position, position)
+      && sourcePoint.locked === locked) return sourcePoint
     return {
       id: index === 0
         ? first.id
         : index === points.length - 1
           ? last.id
-          : stableId(`path-point-${route.id}-reroute-${digest}-${index}`),
+          : reserveStableId(`path-point-${route.id}-reroute-${digest}-${index}`, reserved),
       position,
-      locked: requiredSourcePoint?.locked ?? false,
+      locked,
     }
   })
   const segmentIds = points.slice(1).map((point, index) => {
     directionBetween(points[index], point)
-    return stableId(`path-segment-${route.id}-reroute-${digest}-${index}`)
+    return reserveStableId(`path-segment-${route.id}-reroute-${digest}-${index}`, reserved)
   })
   return { kind: 'orthogonal', points: pathPoints, segmentIds }
 }
@@ -1325,8 +1353,7 @@ function routeDirectCanonicalPathWithGeometry(
   }
   const bounds = envelopeLatticeBounds(geometry.envelope)
   const budget: RouteSearchBudget = { remainingExpansions: CANONICAL_ROUTE_MAX_EXPANSIONS }
-  const points: IntPoint[] = []
-  const requiredSourcePoints = new Map<number, Route['path']['points'][number]>()
+  const stitchedPoints: StitchedRoutePoint[] = []
   for (let index = 1; index < terminals.length; index += 1) {
     const start = terminals[index - 1]
     const end = terminals[index]
@@ -1342,15 +1369,18 @@ function routeDirectCanonicalPathWithGeometry(
       index < terminals.length - 1,
     )
     if (!result.ok) return result
-    if (points.length === 0) {
-      points.push(...result.points)
-      requiredSourcePoints.set(0, start.sourcePoint)
+    if (stitchedPoints.length === 0) {
+      stitchedPoints.push(...result.points.map(position => ({ position })))
+      stitchedPoints[0] = { position: start.position, sourcePoint: start.sourcePoint }
     } else {
-      points.push(...result.points.slice(1))
+      stitchedPoints.push(...result.points.slice(1).map(position => ({ position })))
     }
-    requiredSourcePoints.set(points.length - 1, end.sourcePoint)
+    stitchedPoints[stitchedPoints.length - 1] = {
+      position: end.position,
+      sourcePoint: end.sourcePoint,
+    }
   }
-  return { ok: true, path: buildPath(request.route, points, requiredSourcePoints) }
+  return { ok: true, path: buildPath(request.deck, request.route, stitchedPoints) }
 }
 
 export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {

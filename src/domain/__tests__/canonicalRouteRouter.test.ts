@@ -9,7 +9,7 @@ import type {
   RouteAnchor,
   StructuralVoid,
 } from '../mapDocumentV2'
-import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
+import { mapDeckStableIds, normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
   createCanonicalRoutingGeometryCache,
@@ -814,10 +814,61 @@ describe('direct canonical path routing', () => {
       `path-point-route-direct-reroute-${digest}-1`,
       'preserved-end',
     ])
+    expect(first.path.points[1].locked).toBe(false)
     expect(first.path.segmentIds).toEqual([
       `path-segment-route-direct-reroute-${digest}-0`,
       `path-segment-route-direct-reroute-${digest}-1`,
     ])
+  })
+
+  it('suffixes generated IDs that collide with unrelated deck entities', () => {
+    const start = { x: 2 * U, y: 2 * U }
+    const end = { x: 4 * U, y: 4 * U }
+    const fixture = directRouteDeck([
+      start,
+      { x: U, y: 2 * U },
+      { x: U, y: 5 * U },
+      { x: 5 * U, y: 5 * U },
+      { x: 5 * U, y: 4 * U },
+      end,
+    ])
+    const baseResult = routeDirectCanonicalPath({ ...fixture, start, end })
+    expect(baseResult.ok).toBe(true)
+    if (!baseResult.ok) throw new Error(baseResult.message)
+    const pointBase = baseResult.path.points[1].id
+    const segmentBase = baseResult.path.segmentIds[0]
+    const collisionIds = [pointBase, stableId(`${pointBase}-1`), segmentBase]
+    const deck: MapDeck = {
+      ...fixture.deck,
+      zonePolygons: [
+        ...fixture.deck.zonePolygons,
+        ...collisionIds.map((id, index) => ({
+          id,
+          role: 'generated-id-collision',
+          geometry: canonicalRectangle((20 + index) * U, 20 * U, (21 + index) * U, 21 * U),
+          adjacencyConstraints: [],
+        })),
+      ],
+    }
+
+    const result = routeDirectCanonicalPath({ deck, route: fixture.route, start, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path.points[0].id).toBe(fixture.route.path.points[0].id)
+    expect(result.path.points[result.path.points.length - 1].id)
+      .toBe(fixture.route.path.points[fixture.route.path.points.length - 1].id)
+    expect(result.path.points[1].id).toBe(`${pointBase}-2`)
+    expect(result.path.segmentIds[0]).toBe(`${segmentBase}-1`)
+    const resultDeck = {
+      ...deck,
+      routes: deck.routes.map(route => route.id === fixture.route.id
+        ? { ...route, path: result.path }
+        : route),
+    }
+    const resultIds = mapDeckStableIds(resultDeck)
+    expect(new Set(resultIds).size).toBe(resultIds.length)
+    expect(collisionIds.every(id => resultIds.includes(id))).toBe(true)
   })
 
   it('returns the original path object when the coordinate sequence is unchanged', () => {
@@ -825,6 +876,57 @@ describe('direct canonical path routing', () => {
     const { deck, route } = directRouteDeck(oldPoints)
     const result = routeDirectCanonicalPath({
       deck, route, start: oldPoints[0], end: oldPoints[1],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path).toBe(route.path)
+  })
+
+  it('preserves a collinear internal locked point record when the route changes', () => {
+    const start = { x: 2 * U, y: 2 * U }
+    const lockedPosition = { x: 5 * U, y: 2 * U }
+    const end = { x: 9 * U, y: 2 * U }
+    const points = [
+      { id: stableId('protected-start'), position: start, locked: false },
+      { id: stableId('old-auto-before-a'), position: { x: 2 * U, y: 3 * U }, locked: false },
+      { id: stableId('old-auto-before-b'), position: { x: 5 * U, y: 3 * U }, locked: false },
+      { id: stableId('protected-locked'), position: lockedPosition, locked: true },
+      { id: stableId('old-auto-after-a'), position: { x: 5 * U, y: 3 * U }, locked: false },
+      { id: stableId('old-auto-after-b'), position: { x: 9 * U, y: 3 * U }, locked: false },
+      { id: stableId('protected-end'), position: end, locked: false },
+    ]
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+    const oldLocked = route.path.points.find(point => point.locked)!
+
+    const result = routeDirectCanonicalPath({ deck, route, start, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path).not.toBe(route.path)
+    expect(result.path.points.map(point => point.position)).toEqual([start, lockedPosition, end])
+    const newLocked = result.path.points.find(point => point.id === oldLocked.id)
+    expect(newLocked).toBe(oldLocked)
+    expect(JSON.stringify(newLocked)).toBe(JSON.stringify(oldLocked))
+    expect(result.path.points[0].id).toBe(points[0].id)
+    expect(result.path.points[result.path.points.length - 1].id).toBe(points[points.length - 1].id)
+  })
+
+  it('returns the original path object when coordinates and locks are unchanged', () => {
+    const points = [
+      { id: stableId('unchanged-locked-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('unchanged-locked-middle'), position: { x: 5 * U, y: 2 * U }, locked: true },
+      { id: stableId('unchanged-locked-end'), position: { x: 9 * U, y: 2 * U }, locked: false },
+    ]
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+
+    const result = routeDirectCanonicalPath({
+      deck,
+      route,
+      start: points[0].position,
+      end: points[points.length - 1].position,
     })
 
     expect(result.ok).toBe(true)

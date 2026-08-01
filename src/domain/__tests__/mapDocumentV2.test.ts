@@ -9,6 +9,7 @@ import {
   createMapDocumentV2,
   geometryUnits,
   geometryUnitsToCells,
+  mapDeckStableIds,
   normalizeMapDocumentV2,
   type MapDocumentV2Content,
 } from '..'
@@ -358,6 +359,17 @@ describe('geometry units', () => {
 })
 
 describe('MapDocumentV2', () => {
+  it('maps the canonical deck stable ID namespace', () => {
+    const document = createMapDocumentV2(documentContent())
+    const deck = document.decks[0]
+    const ids = mapDeckStableIds(deck)
+
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids).toContain(deck.facilityEnvelope.id)
+    expect(ids).toContain(deck.routes[0].path.points[0].id)
+    expect(ids).toContain(deck.routes[0].path.segmentIds[0])
+  })
+
   it('normalizes a complete immutable deck document and open semantic strings', () => {
     const source = documentContent()
     const document = createMapDocumentV2(source)

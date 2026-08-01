@@ -650,8 +650,8 @@ function includesId(values: readonly StableId[], id: StableId): boolean {
   return values.includes(id)
 }
 
-function validateDeck(deck: MapDeck): void {
-  const entityIds: StableId[] = [
+export function mapDeckStableIds(deck: MapDeck): readonly StableId[] {
+  return [
     deck.facilityEnvelope.id,
     ...deck.structuralVoids.map(value => value.id),
     ...deck.zonePolygons.map(value => value.id),
@@ -667,6 +667,10 @@ function validateDeck(deck: MapDeck): void {
     ...(deck.pressure?.compartments.map(value => value.id) ?? []),
     ...(deck.pressure?.interlockGroups.map(value => value.id) ?? []),
   ]
+}
+
+function validateDeck(deck: MapDeck): void {
+  const entityIds = mapDeckStableIds(deck)
   assertUnique(entityIds, `stable id on deck ${deck.id}`)
 
   const rooms = new Map(deck.rooms.map(room => [room.id, room]))

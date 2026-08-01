@@ -64,8 +64,8 @@ function compareDirectionTraces(
   )
 }
 
-// A fixed connector root plus fixed-length lattice moves make each full trace identify one state.
-// The lexical key remains a defensive total-order fallback.
+// Compacted traces record edge directions but not their variable lengths, so distinct
+// equal-cost states can share a trace; the lexical key provides the total-order fallback.
 export function compareCanonicalRouteSearchPriorities(
   left: CanonicalRouteSearchPriority,
   right: CanonicalRouteSearchPriority,
