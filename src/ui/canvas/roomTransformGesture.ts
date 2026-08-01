@@ -3,10 +3,12 @@ import {
   normalizedDocumentHash,
   normalizedDocumentJson,
   type IntPoint,
+  type MapDocumentV2,
   type RectRoomGeometry,
   type StableId,
 } from '../../domain'
 import type {
+  EditorDiagnostic,
   EditorPreview,
   EditorStore,
   EditorStoreResult,
@@ -134,23 +136,56 @@ export function createRoomTransformGestureAdapter(
   store: StoreApi<EditorStore>
 ): RoomTransformGestureAdapter {
   let active: RoomTransformGestureSnapshot | null = null
+  let baseDocument: MapDocumentV2 | null = null
   let ownedPreview: EditorPreview | null = null
+  let ownedDiagnostics: {
+    readonly array: readonly EditorDiagnostic[]
+    readonly diagnostic: EditorDiagnostic
+  } | null = null
   let originalGeometry: RectRoomGeometry | null = null
 
-  const clearOwnedPreview = (): void => {
-    if (ownedPreview !== null && store.getState().preview === ownedPreview) {
-      store.getState().cancelPreview()
+  const clearOwnedArtifacts = (): void => {
+    const state = store.getState()
+    const clearsPreview = ownedPreview !== null && state.preview === ownedPreview
+    const clearsDiagnostics = ownedDiagnostics !== null &&
+      state.diagnostics === ownedDiagnostics.array &&
+      state.diagnostics[0] === ownedDiagnostics.diagnostic
+    if (clearsPreview || clearsDiagnostics) {
+      store.setState({
+        ...(clearsPreview ? { preview: null } : {}),
+        ...(clearsDiagnostics ? { diagnostics: [] } : {}),
+      })
     }
     ownedPreview = null
+    ownedDiagnostics = null
   }
 
   const hasOriginalBase = (gesture: RoomTransformGestureSnapshot): boolean => {
     const document = store.getState().document
+    if (document === baseDocument) return true
     return (
       document !== null &&
       normalizedDocumentHash(document) === gesture.baseHash &&
       normalizedDocumentJson(document) === gesture.baseJson
     )
+  }
+
+  const hasLostOwnership = (): boolean => {
+    const state = store.getState()
+    if (ownedPreview !== null && state.preview !== ownedPreview) return true
+    return ownedDiagnostics !== null && (
+      state.preview !== null ||
+      state.diagnostics !== ownedDiagnostics.array ||
+      state.diagnostics[0] !== ownedDiagnostics.diagnostic
+    )
+  }
+
+  const endGesture = (): void => {
+    active = null
+    baseDocument = null
+    originalGeometry = null
+    ownedPreview = null
+    ownedDiagnostics = null
   }
 
   const update = (
@@ -160,17 +195,19 @@ export function createRoomTransformGestureAdapter(
     const gesture = active
     if (gesture === null || gesture.mode !== mode) return null
     if (!hasOriginalBase(gesture)) {
-      clearOwnedPreview()
-      active = null
-      originalGeometry = null
+      clearOwnedArtifacts()
+      endGesture()
+      return staleResult(store, gesture)
+    }
+    if (hasLostOwnership()) {
+      endGesture()
       return staleResult(store, gesture)
     }
     if (isGestureOrigin(command, originalGeometry)) {
-      clearOwnedPreview()
+      clearOwnedArtifacts()
       const document = store.getState().document
       if (document === null) {
-        active = null
-        originalGeometry = null
+        endGesture()
         return staleResult(store, gesture)
       }
       return {
@@ -190,20 +227,31 @@ export function createRoomTransformGestureAdapter(
     }
 
     const result = store.getState().beginPreview({ commands: [command] })
-    if (result.status === 'ready') ownedPreview = store.getState().preview
-    if (result.status === 'rejected') ownedPreview = null
+    if (result.status === 'ready') {
+      ownedPreview = store.getState().preview
+      ownedDiagnostics = null
+    }
+    if (result.status === 'rejected') {
+      const diagnostics = store.getState().diagnostics
+      ownedPreview = null
+      ownedDiagnostics = diagnostics[0] === undefined
+        ? null
+        : { array: diagnostics, diagnostic: diagnostics[0] }
+    }
     return result
   }
 
   return {
     begin: input => {
-      if (active !== null) clearOwnedPreview()
+      if (active !== null) clearOwnedArtifacts()
       const document = store.getState().document
       const deck = document?.decks.find(value => value.id === input.deckId)
       const room = deck?.rooms.find(value => value.id === input.roomId)
       if (document === null || room === undefined) {
         active = null
+        baseDocument = null
         ownedPreview = null
+        ownedDiagnostics = null
         originalGeometry = null
         return null
       }
@@ -213,7 +261,9 @@ export function createRoomTransformGestureAdapter(
         baseHash: normalizedDocumentHash(document),
         baseJson: normalizedDocumentJson(document),
       }
+      baseDocument = document
       ownedPreview = null
+      ownedDiagnostics = null
       originalGeometry = room.geometry.kind === 'rect' ? { ...room.geometry } : null
       return active
     },
@@ -243,20 +293,24 @@ export function createRoomTransformGestureAdapter(
     commit: () => {
       if (active === null) return null
       active = null
+      baseDocument = null
       originalGeometry = null
       if (ownedPreview === null || store.getState().preview !== ownedPreview) {
         ownedPreview = null
+        ownedDiagnostics = null
         return null
       }
       ownedPreview = null
+      ownedDiagnostics = null
       return store.getState().commitPreview()
     },
 
     cancel: _reason => {
       if (active === null) return false
       active = null
+      baseDocument = null
       originalGeometry = null
-      clearOwnedPreview()
+      clearOwnedArtifacts()
       return true
     },
 

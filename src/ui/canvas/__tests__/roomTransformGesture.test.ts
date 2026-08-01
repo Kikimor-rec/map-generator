@@ -213,7 +213,7 @@ describe('room transform gesture adapter', () => {
     expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
   })
 
-  it('does not cancel an external preview when returning to the gesture origin', () => {
+  it('terminates without cancelling an external preview when returning to the gesture origin', () => {
     const store = createEditorStore()
     store.getState().bootstrapDocument(createDirectRerouteFixture())
     const gesture = createRoomTransformGestureAdapter(store)
@@ -229,11 +229,42 @@ describe('room transform gesture adapter', () => {
     }).status).toBe('ready')
     const externalPreview = store.getState().preview
 
-    expect(gesture.updateMove({ x: 0, y: 0 })?.status).toBe('noop')
+    expect(gesture.updateMove({ x: 0, y: 0 })).toMatchObject({
+      status: 'rejected', code: 'stale-preview',
+    })
     expect(store.getState().preview).toBe(externalPreview)
+    expect(gesture.getActiveGesture()).toBeNull()
     expect(gesture.commit()).toBeNull()
     expect(store.getState().preview).toBe(externalPreview)
     expect(store.getState().history).toEqual([])
+  })
+
+  it('terminates before overwriting an external preview on another nonzero update', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const beginPreview = vi.fn(store.getState().beginPreview)
+    store.setState({ beginPreview })
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' })
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    expect(store.getState().beginPreview({
+      commands: [{
+        type: 'MoveRoom',
+        deckId: stableId('deck-main'),
+        roomId: stableId('room-left'),
+        delta: { x: U, y: U },
+      }],
+    }).status).toBe('ready')
+    const externalPreview = store.getState().preview
+    const externalDiagnostics = store.getState().diagnostics
+
+    expect(gesture.updateMove({ x: 0, y: 2 * U })).toMatchObject({
+      status: 'rejected', code: 'stale-preview',
+    })
+    expect(beginPreview).toHaveBeenCalledTimes(2)
+    expect(store.getState().preview).toBe(externalPreview)
+    expect(store.getState().diagnostics).toBe(externalDiagnostics)
+    expect(gesture.getActiveGesture()).toBeNull()
   })
 
   it.each([
@@ -372,6 +403,86 @@ describe('room transform gesture adapter', () => {
       },
     })
     expect(gesture.commit()).toBeNull()
+  })
+
+  it('clears an owned no-path diagnostic when returning to the gesture origin', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',
+    })
+    expect(gesture.updateMove({ x: 0, y: 4 * U })).toMatchObject({
+      status: 'rejected', code: 'route-no-path',
+    })
+    expect(store.getState().diagnostics[0]?.code).toBe('route-no-path')
+
+    expect(gesture.updateMove({ x: 0, y: 0 })?.status).toBe('noop')
+    expect(store.getState().diagnostics).toEqual([])
+    expect(store.getState().preview).toBeNull()
+    expect(gesture.commit()).toBeNull()
+    expect(store.getState().history).toEqual([])
+  })
+
+  it('clears an owned no-path diagnostic on cancellation', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',
+    })
+    expect(gesture.updateMove({ x: 0, y: 4 * U })).toMatchObject({
+      status: 'rejected', code: 'route-no-path',
+    })
+
+    expect(gesture.cancel('escape')).toBe(true)
+    expect(store.getState().diagnostics).toEqual([])
+    expect(store.getState().preview).toBeNull()
+  })
+
+  it('replaces an owned no-path diagnostic with a recovered ready preview', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',
+    })
+    expect(gesture.updateMove({ x: 0, y: 4 * U })).toMatchObject({
+      status: 'rejected', code: 'route-no-path',
+    })
+
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    expect(store.getState().diagnostics).toEqual([])
+    expect(store.getState().preview).not.toBeNull()
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().history).toHaveLength(1)
+  })
+
+  it('preserves replacement diagnostics and preview when cancelling a rejected gesture', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',
+    })
+    expect(gesture.updateMove({ x: 0, y: 4 * U })).toMatchObject({
+      status: 'rejected', code: 'route-no-path',
+    })
+    expect(store.getState().beginPreview({
+      commands: [{
+        type: 'MoveRoom',
+        deckId: stableId('deck-main'),
+        roomId: stableId('room-moving'),
+        delta: { x: 0, y: U },
+      }],
+    }).status).toBe('ready')
+    const externalPreview = store.getState().preview
+    const externalDiagnostics = [{ code: 'preview-not-started' as const, message: 'external' }]
+    store.setState({ diagnostics: externalDiagnostics })
+
+    expect(gesture.cancel('escape')).toBe(true)
+    expect(store.getState().preview).toBe(externalPreview)
+    expect(store.getState().diagnostics).toBe(externalDiagnostics)
   })
 
   it('rejects an update when committed document state changed after begin', () => {
