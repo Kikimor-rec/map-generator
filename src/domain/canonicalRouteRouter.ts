@@ -4,13 +4,16 @@ import type {
   MapDeck,
   MapLayer,
   MapLock,
+  OrthogonalPath,
   RectRoomGeometry,
   Room,
   Route,
+  RouteAnchor,
   StableId,
   StructuralVoid,
   WallSide,
 } from './mapDocumentV2'
+import { stableId } from './mapDocumentV2'
 
 export const CANONICAL_ROUTE_LATTICE_UNITS = 512 as const
 
@@ -256,6 +259,11 @@ export interface RouteSegmentTraversabilityInput {
   readonly documentLocks?: readonly MapLock[]
 }
 
+interface RouteSegmentBlockage {
+  readonly reason: 'outside-envelope' | 'structural-void' | 'obstacle'
+  readonly blockerEntityIds: readonly StableId[]
+}
+
 function roomPolygon(room: Room): MultiPolygon {
   if (room.geometry.kind === 'polygon') return room.geometry.geometry
   const { x, y, width, height } = room.geometry
@@ -477,9 +485,9 @@ function isPortalEgress(
     && startOffset <= outwardLimit
 }
 
-export function createRouteSegmentTraversabilityPredicate(
+function createRouteSegmentBlockageClassifier(
   input: RouteSegmentTraversabilityInput,
-): (start: IntPoint, end: IntPoint) => boolean {
+): (start: IntPoint, end: IntPoint) => RouteSegmentBlockage | undefined {
   const padding = routeSafetyPadding(input.route)
   const documentGeometryLocks = (input.documentLocks ?? []).filter(lock =>
     (lock.scope === 'geometry' || lock.scope === 'routes')
@@ -511,17 +519,25 @@ export function createRouteSegmentTraversabilityPredicate(
   return (start, end) => {
     assertSafePoint(start, 'Route edge start')
     assertSafePoint(end, 'Route edge end')
-    if ((start.x !== end.x && start.y !== end.y) || samePoint(start, end)) return false
-    if (!capsuleInsideGeometry(start, end, padding, input.geometry.envelope)) return false
+    if ((start.x !== end.x && start.y !== end.y) || samePoint(start, end)) {
+      return { reason: 'obstacle', blockerEntityIds: [] }
+    }
+    if (!capsuleInsideGeometry(start, end, padding, input.geometry.envelope)) {
+      return { reason: 'outside-envelope', blockerEntityIds: [] }
+    }
 
-    for (const structuralVoid of input.geometry.blockingVoids) {
-      if (capsuleIntersectsGeometry(start, end, padding, structuralVoid.geometry)) return false
+    const voidBlockers = input.geometry.blockingVoids
+      .filter(item => capsuleIntersectsGeometry(start, end, padding, item.geometry))
+      .map(item => item.id)
+      .sort()
+    if (voidBlockers.length > 0) {
+      return { reason: 'structural-void', blockerEntityIds: voidBlockers }
     }
     for (const room of input.geometry.rooms) {
       if (!capsuleIntersectsGeometry(start, end, padding, roomPolygon(room))) continue
       if (input.portal?.roomId === room.id
         && isPortalEgress(start, end, input.portal, room, padding)) continue
-      return false
+      return { reason: 'obstacle', blockerEntityIds: [room.id] }
     }
     for (const lockedRoute of lockedRoutes) {
       if (lockedRoute.id === input.route.id) continue
@@ -538,9 +554,553 @@ export function createRouteSegmentTraversabilityPredicate(
           lockedRoute.path.points[index].position,
           combinedPadding,
           true,
-        )) return false
+        )) {
+          return { reason: 'obstacle', blockerEntityIds: [lockedRoute.id] }
+        }
       }
     }
-    return true
+    return undefined
   }
+}
+
+export function createRouteSegmentTraversabilityPredicate(
+  input: RouteSegmentTraversabilityInput,
+): (start: IntPoint, end: IntPoint) => boolean {
+  const classify = createRouteSegmentBlockageClassifier(input)
+  return (start, end) => classify(start, end) === undefined
+}
+
+export interface DirectRouteRequest {
+  readonly deck: MapDeck
+  readonly route: Route
+  readonly start: IntPoint
+  readonly end: IntPoint
+}
+
+export type DirectRouteResult =
+  | { readonly ok: true; readonly path: OrthogonalPath }
+  | {
+      readonly ok: false
+      readonly code: 'route-no-path'
+      readonly message: string
+      readonly context: RouteNoPathContext
+    }
+
+type Direction = 'east' | 'south' | 'west' | 'north'
+
+const directions: readonly {
+  readonly direction: Direction
+  readonly dx: number
+  readonly dy: number
+  readonly order: number
+}[] = [
+  { direction: 'east', dx: 1, dy: 0, order: 0 },
+  { direction: 'south', dx: 0, dy: 1, order: 1 },
+  { direction: 'west', dx: -1, dy: 0, order: 2 },
+  { direction: 'north', dx: 0, dy: -1, order: 3 },
+]
+
+const directionOrder = new Map(directions.map(item => [item.direction, item.order]))
+
+interface PathCost {
+  readonly length: bigint
+  readonly bends: number
+  readonly newEdges: number
+  readonly directionOrders: readonly number[]
+  readonly coordinateKey: string
+}
+
+interface SearchNode extends PathCost {
+  readonly point: IntPoint
+  readonly incoming?: Direction
+  readonly points: readonly IntPoint[]
+  readonly estimatedLength: bigint
+}
+
+class MinHeap<T> {
+  private readonly values: T[] = []
+
+  constructor(private readonly compare: (left: T, right: T) => number) {}
+
+  get size(): number {
+    return this.values.length
+  }
+
+  push(value: T): void {
+    this.values.push(value)
+    let index = this.values.length - 1
+    while (index > 0) {
+      const parent = Math.floor((index - 1) / 2)
+      if (this.compare(this.values[parent], value) <= 0) break
+      this.values[index] = this.values[parent]
+      index = parent
+    }
+    this.values[index] = value
+  }
+
+  pop(): T | undefined {
+    const first = this.values[0]
+    const last = this.values.pop()
+    if (this.values.length === 0 || last === undefined) return first
+    let index = 0
+    while (true) {
+      const left = index * 2 + 1
+      const right = left + 1
+      if (left >= this.values.length) break
+      const child = right < this.values.length
+        && this.compare(this.values[right], this.values[left]) < 0
+        ? right
+        : left
+      if (this.compare(last, this.values[child]) <= 0) break
+      this.values[index] = this.values[child]
+      index = child
+    }
+    this.values[index] = last
+    return first
+  }
+}
+
+function compareNumbers(left: number, right: number): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function compareBigInts(left: bigint, right: bigint): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0
+}
+
+function compareNumberSequences(left: readonly number[], right: readonly number[]): number {
+  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
+    const comparison = compareNumbers(left[index], right[index])
+    if (comparison !== 0) return comparison
+  }
+  return compareNumbers(left.length, right.length)
+}
+
+function comparePathCost(left: PathCost, right: PathCost): number {
+  return compareBigInts(left.length, right.length)
+    || compareNumbers(left.bends, right.bends)
+    || compareNumbers(left.newEdges, right.newEdges)
+    || compareNumberSequences(left.directionOrders, right.directionOrders)
+    || compareStrings(left.coordinateKey, right.coordinateKey)
+}
+
+function compareSearchNodes(left: SearchNode, right: SearchNode): number {
+  return compareBigInts(left.estimatedLength, right.estimatedLength)
+    || compareNumbers(left.bends, right.bends)
+    || compareNumbers(left.newEdges, right.newEdges)
+    || compareNumberSequences(left.directionOrders, right.directionOrders)
+    || compareStrings(left.coordinateKey, right.coordinateKey)
+    || compareStrings(
+      `${left.point.x},${left.point.y},${left.incoming ?? ''}`,
+      `${right.point.x},${right.point.y},${right.incoming ?? ''}`,
+    )
+}
+
+function directionBetween(start: IntPoint, end: IntPoint): Direction {
+  if (samePoint(start, end) || (start.x !== end.x && start.y !== end.y)) {
+    throw new TypeError('Canonical route points must form non-zero orthogonal edges')
+  }
+  if (end.x > start.x) return 'east'
+  if (end.y > start.y) return 'south'
+  if (end.x < start.x) return 'west'
+  return 'north'
+}
+
+function oldPathContainsEdge(route: Route, start: IntPoint, end: IntPoint): boolean {
+  return route.path.points.slice(1).some((point, index) => {
+    const oldStart = route.path.points[index].position
+    const oldEnd = point.position
+    return orientation(oldStart, oldEnd, start) === 0n
+      && orientation(oldStart, oldEnd, end) === 0n
+      && pointOnSegment(oldStart, start, oldEnd)
+      && pointOnSegment(oldStart, end, oldEnd)
+  })
+}
+
+function costForPoints(points: readonly IntPoint[], route: Route): PathCost {
+  const orders: number[] = []
+  let bends = 0
+  let newEdges = 0
+  let previousDirection: Direction | undefined
+  for (let index = 1; index < points.length; index += 1) {
+    const direction = directionBetween(points[index - 1], points[index])
+    orders.push(directionOrder.get(direction)!)
+    if (previousDirection !== undefined && direction !== previousDirection) bends += 1
+    if (!oldPathContainsEdge(route, points[index - 1], points[index])) newEdges += 1
+    previousDirection = direction
+  }
+  return {
+    length: pathLength(points),
+    bends,
+    newEdges,
+    directionOrders: orders,
+    coordinateKey: points.map(point => `${point.x},${point.y}`).join(';'),
+  }
+}
+
+function compactPath(points: readonly IntPoint[]): readonly IntPoint[] {
+  const compacted: IntPoint[] = []
+  for (const point of points) {
+    if (compacted.length > 0 && samePoint(compacted[compacted.length - 1], point)) continue
+    while (compacted.length >= 2) {
+      const before = compacted[compacted.length - 2]
+      const previous = compacted[compacted.length - 1]
+      if (!((before.x === previous.x && previous.x === point.x)
+        || (before.y === previous.y && previous.y === point.y))) break
+      compacted.pop()
+    }
+    compacted.push(point)
+  }
+  return compacted
+}
+
+function envelopeLatticeBounds(envelope: MultiPolygon): {
+  readonly minX: bigint
+  readonly minY: bigint
+  readonly maxX: bigint
+  readonly maxY: bigint
+} {
+  const points = rings(envelope).flat()
+  if (points.length === 0) throw new TypeError('Canonical routing envelope must not be empty')
+  for (const point of points) assertSafePoint(point, 'Facility envelope point')
+  return {
+    minX: points.reduce((value, point) => BigInt(point.x) < value ? BigInt(point.x) : value, BigInt(points[0].x)),
+    minY: points.reduce((value, point) => BigInt(point.y) < value ? BigInt(point.y) : value, BigInt(points[0].y)),
+    maxX: points.reduce((value, point) => BigInt(point.x) > value ? BigInt(point.x) : value, BigInt(points[0].x)),
+    maxY: points.reduce((value, point) => BigInt(point.y) > value ? BigInt(point.y) : value, BigInt(points[0].y)),
+  }
+}
+
+function appendPath(left: readonly IntPoint[], right: readonly IntPoint[]): readonly IntPoint[] {
+  if (left.length === 0) return right
+  if (right.length === 0) return left
+  return samePoint(left[left.length - 1], right[0])
+    ? [...left, ...right.slice(1)]
+    : [...left, ...right]
+}
+
+function searchLattice(
+  startConnector: readonly IntPoint[],
+  endConnector: readonly IntPoint[],
+  route: Route,
+  bounds: ReturnType<typeof envelopeLatticeBounds>,
+  edgeIsTraversable: (start: IntPoint, end: IntPoint) => boolean,
+): readonly IntPoint[] | undefined {
+  const start = startConnector[startConnector.length - 1]
+  const goal = endConnector[endConnector.length - 1]
+  const initialCost = costForPoints(startConnector, route)
+  const heuristic = (point: IntPoint) => {
+    const dx = BigInt(point.x) - BigInt(goal.x)
+    const dy = BigInt(point.y) - BigInt(goal.y)
+    return (dx < 0n ? -dx : dx) + (dy < 0n ? -dy : dy)
+  }
+  const initial: SearchNode = {
+    ...initialCost,
+    point: start,
+    incoming: startConnector.length > 1
+      ? directionBetween(startConnector[startConnector.length - 2], start)
+      : undefined,
+    points: startConnector,
+    estimatedLength: initialCost.length + heuristic(start),
+  }
+  const queue = new MinHeap<SearchNode>(compareSearchNodes)
+  const bestByState = new Map<string, SearchNode>()
+  const stateKey = (node: Pick<SearchNode, 'point' | 'incoming'>) =>
+    `${node.point.x},${node.point.y},${node.incoming ?? 'none'}`
+  queue.push(initial)
+  bestByState.set(stateKey(initial), initial)
+  let bestPath: readonly IntPoint[] | undefined
+  let bestCost: PathCost | undefined
+
+  while (queue.size > 0) {
+    const current = queue.pop()!
+    if (bestByState.get(stateKey(current)) !== current) continue
+    if (bestCost !== undefined && current.estimatedLength > bestCost.length) break
+    if (samePoint(current.point, goal)) {
+      const complete = appendPath(current.points, [...endConnector].reverse())
+      const completeCost = costForPoints(complete, route)
+      if (bestCost === undefined || comparePathCost(completeCost, bestCost) < 0) {
+        bestPath = complete
+        bestCost = completeCost
+      }
+      continue
+    }
+
+    for (const candidate of [...directions].sort((left, right) => left.order - right.order)) {
+      const nextX = BigInt(current.point.x) + BigInt(candidate.dx * CANONICAL_ROUTE_LATTICE_UNITS)
+      const nextY = BigInt(current.point.y) + BigInt(candidate.dy * CANONICAL_ROUTE_LATTICE_UNITS)
+      if (nextX < bounds.minX || nextX > bounds.maxX
+        || nextY < bounds.minY || nextY > bounds.maxY) continue
+      const next = { x: Number(nextX), y: Number(nextY) }
+      if (!edgeIsTraversable(current.point, next)) continue
+      const points = [...current.points, next]
+      const cost = costForPoints(points, route)
+      const node: SearchNode = {
+        ...cost,
+        point: next,
+        incoming: candidate.direction,
+        points,
+        estimatedLength: cost.length + heuristic(next),
+      }
+      const key = stateKey(node)
+      const previous = bestByState.get(key)
+      if (previous !== undefined && comparePathCost(node, previous) >= 0) continue
+      bestByState.set(key, node)
+      queue.push(node)
+    }
+  }
+  return bestPath
+}
+
+interface TerminalRoutingInput extends TerminalConnectorInput {
+  readonly portal?: RoutePortal
+}
+
+function terminalRoutingInput(
+  deck: MapDeck,
+  anchor: RouteAnchor,
+  terminal: IntPoint,
+  safetyPadding: number,
+): TerminalRoutingInput {
+  if (anchor.kind !== 'roomPort' && anchor.kind !== 'door') {
+    return { terminal, safetyPadding }
+  }
+  const room = deck.rooms.find(candidate => candidate.id === anchor.roomId)
+  if (room === undefined || room.geometry.kind !== 'rect') {
+    throw new TypeError(`Canonical route terminal room ${anchor.roomId} must be rectangular`)
+  }
+  const portId = anchor.kind === 'roomPort'
+    ? anchor.portId
+    : deck.doors.find(candidate => candidate.id === anchor.doorId)?.portId
+  const port = room.ports.find(candidate => candidate.id === portId)
+  if (port === undefined) throw new TypeError(`Canonical route terminal port is missing`)
+  return {
+    terminal,
+    wallSide: port.side,
+    safetyPadding,
+    roomGeometry: room.geometry,
+    portal: { roomId: room.id, terminal, wallSide: port.side },
+  }
+}
+
+function connectorFailure(
+  input: TerminalRoutingInput,
+  classify: (start: IntPoint, end: IntPoint) => RouteSegmentBlockage | undefined,
+  geometry: CanonicalRoutingStaticGeometry,
+): { readonly reason: RouteNoPathReason; readonly blockerEntityIds: readonly StableId[] } {
+  if (!capsuleInsideGeometry(
+    input.terminal,
+    input.terminal,
+    input.safetyPadding,
+    geometry.envelope,
+  )) return { reason: 'outside-envelope', blockerEntityIds: [] }
+  const pointVoidBlockers = geometry.blockingVoids
+    .filter(item => capsuleIntersectsGeometry(
+      input.terminal,
+      input.terminal,
+      input.safetyPadding,
+      item.geometry,
+    ))
+    .map(item => item.id)
+    .sort()
+  if (pointVoidBlockers.length > 0) {
+    return { reason: 'structural-void', blockerEntityIds: pointVoidBlockers }
+  }
+
+  const rawCandidates = terminalConnectorCandidates(input, () => true)
+  if (rawCandidates.length === 0) return { reason: 'blocked-stub', blockerEntityIds: [] }
+  const candidateBlockages = rawCandidates.map(candidate => candidate.slice(1)
+    .map((point, index) => classify(candidate[index], point))
+    .filter((blockage): blockage is RouteSegmentBlockage => blockage !== undefined))
+  if (candidateBlockages.every(items => items.some(item => item.reason === 'outside-envelope'))) {
+    return { reason: 'outside-envelope', blockerEntityIds: [] }
+  }
+  const commonVoidBlockers = candidateBlockages
+    .map(items => new Set(items
+      .filter(item => item.reason === 'structural-void')
+      .flatMap(item => item.blockerEntityIds)))
+    .reduce<Set<StableId> | undefined>((common, blockers) => common === undefined
+      ? blockers
+      : new Set([...common].filter(id => blockers.has(id))), undefined)
+  if (commonVoidBlockers !== undefined && commonVoidBlockers.size > 0) {
+    return {
+      reason: 'structural-void',
+      blockerEntityIds: [...commonVoidBlockers].sort(),
+    }
+  }
+  return {
+    reason: 'blocked-stub',
+    blockerEntityIds: [...new Set(candidateBlockages.flatMap(items =>
+      items.flatMap(item => item.blockerEntityIds),
+    ))].sort(),
+  }
+}
+
+function terminalPointFailure(
+  input: TerminalRoutingInput,
+  geometry: CanonicalRoutingStaticGeometry,
+): { readonly reason: RouteNoPathReason; readonly blockerEntityIds: readonly StableId[] } | undefined {
+  if (!capsuleInsideGeometry(
+    input.terminal,
+    input.terminal,
+    input.safetyPadding,
+    geometry.envelope,
+  )) return { reason: 'outside-envelope', blockerEntityIds: [] }
+  const blockers = geometry.blockingVoids
+    .filter(item => capsuleIntersectsGeometry(
+      input.terminal,
+      input.terminal,
+      input.safetyPadding,
+      item.geometry,
+    ))
+    .map(item => item.id)
+    .sort()
+  return blockers.length === 0
+    ? undefined
+    : { reason: 'structural-void', blockerEntityIds: blockers }
+}
+
+function noPath(
+  request: DirectRouteRequest,
+  reason: RouteNoPathReason,
+  blockerEntityIds: readonly StableId[],
+): DirectRouteResult {
+  return {
+    ok: false,
+    code: 'route-no-path',
+    message: `No canonical path for route ${request.route.id}: ${reason}`,
+    context: {
+      deckId: request.deck.id,
+      routeId: request.route.id,
+      span: { start: request.start, end: request.end },
+      reason,
+      blockerEntityIds: [...blockerEntityIds].sort(),
+      repairHints: ['cancel', 'move-room'],
+    },
+  }
+}
+
+export function coordinateSequenceDigest(points: readonly IntPoint[]): string {
+  const serialized = points.map(point => `${point.x},${point.y}`).join(';')
+  let hash = 0x811c9dc5
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
+function buildPath(route: Route, points: readonly IntPoint[]): OrthogonalPath {
+  const oldPositions = route.path.points.map(point => point.position)
+  if (oldPositions.length === points.length
+    && oldPositions.every((point, index) => samePoint(point, points[index]))) return route.path
+  const digest = coordinateSequenceDigest(points)
+  const first = route.path.points[0]
+  const last = route.path.points[route.path.points.length - 1]
+  const pathPoints = points.map((position, index) => ({
+    id: index === 0
+      ? first.id
+      : index === points.length - 1
+        ? last.id
+        : stableId(`path-point-${route.id}-reroute-${digest}-${index}`),
+    position,
+    locked: index === 0 ? first.locked : index === points.length - 1 ? last.locked : false,
+  }))
+  const segmentIds = points.slice(1).map((point, index) => {
+    directionBetween(points[index], point)
+    return stableId(`path-segment-${route.id}-reroute-${digest}-${index}`)
+  })
+  return { kind: 'orthogonal', points: pathPoints, segmentIds }
+}
+
+export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
+  assertSafePoint(request.start, 'Direct route start')
+  assertSafePoint(request.end, 'Direct route end')
+  const padding = routeSafetyPadding(request.route)
+  const geometry: CanonicalRoutingStaticGeometry = {
+    deckId: request.deck.id,
+    envelope: request.deck.facilityEnvelope.geometry,
+    blockingVoids: [...request.deck.structuralVoids]
+      .filter(item => !item.traversable)
+      .sort((left, right) => compareStrings(left.id, right.id)),
+    rooms: [...request.deck.rooms].sort((left, right) => compareStrings(left.id, right.id)),
+    lockedRouteIds: request.deck.routes
+      .filter(route => request.deck.layers.some(layer => layer.id === route.layerId && layer.locked))
+      .map(route => route.id)
+      .sort(),
+  }
+  const baseInput: RouteSegmentTraversabilityInput = {
+    geometry,
+    route: request.route,
+    deckRoutes: [...request.deck.routes].sort((left, right) => compareStrings(left.id, right.id)),
+    deckLayers: [...request.deck.layers].sort((left, right) => compareStrings(left.id, right.id)),
+  }
+  const startInput = terminalRoutingInput(
+    request.deck, request.route.startAnchor, request.start, padding,
+  )
+  const endInput = terminalRoutingInput(
+    request.deck, request.route.endAnchor, request.end, padding,
+  )
+  const startPointFailure = terminalPointFailure(startInput, geometry)
+  if (startPointFailure !== undefined) {
+    return noPath(request, startPointFailure.reason, startPointFailure.blockerEntityIds)
+  }
+  const endPointFailure = terminalPointFailure(endInput, geometry)
+  if (endPointFailure !== undefined) {
+    return noPath(request, endPointFailure.reason, endPointFailure.blockerEntityIds)
+  }
+  const startClassifier = createRouteSegmentBlockageClassifier({
+    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
+  })
+  const endClassifier = createRouteSegmentBlockageClassifier({
+    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
+  })
+  const startIsTraversable = createRouteSegmentTraversabilityPredicate({
+    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
+  })
+  const endIsTraversable = createRouteSegmentTraversabilityPredicate({
+    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
+  })
+  const startConnectors = terminalConnectorCandidates(
+    startInput, startIsTraversable,
+  )
+  if (startConnectors.length === 0) {
+    const failure = connectorFailure(startInput, startClassifier, geometry)
+    return noPath(request, failure.reason, failure.blockerEntityIds)
+  }
+  const endConnectors = terminalConnectorCandidates(
+    endInput, endIsTraversable,
+  )
+  if (endConnectors.length === 0) {
+    const failure = connectorFailure(endInput, endClassifier, geometry)
+    return noPath(request, failure.reason, failure.blockerEntityIds)
+  }
+
+  const baseIsTraversable = createRouteSegmentTraversabilityPredicate(baseInput)
+  const edgeIsTraversable = (start: IntPoint, end: IntPoint) =>
+    baseIsTraversable(start, end)
+      || (startInput.portal !== undefined && startIsTraversable(start, end))
+      || (endInput.portal !== undefined && endIsTraversable(end, start))
+  const bounds = envelopeLatticeBounds(geometry.envelope)
+  let bestPoints: readonly IntPoint[] | undefined
+  let bestCost: PathCost | undefined
+  for (const startConnector of [...startConnectors].sort(comparePaths)) {
+    for (const endConnector of [...endConnectors].sort(comparePaths)) {
+      const points = searchLattice(
+        startConnector, endConnector, request.route, bounds, edgeIsTraversable,
+      )
+      if (points === undefined) continue
+      const cost = costForPoints(points, request.route)
+      if (bestCost === undefined || comparePathCost(cost, bestCost) < 0) {
+        bestPoints = points
+        bestCost = cost
+      }
+    }
+  }
+  if (bestPoints === undefined) return noPath(request, 'obstacle', [])
+  return { ok: true, path: buildPath(request.route, compactPath(bestPoints)) }
 }

@@ -1,12 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { normalizedDocumentHash } from '../documentFingerprint'
-import type { MapDocumentV2, Room, Route } from '../mapDocumentV2'
+import type { MapDeck, MapDocumentV2, Room, Route, StructuralVoid } from '../mapDocumentV2'
 import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
   createCanonicalRoutingGeometryCache,
   createRouteSegmentTraversabilityPredicate,
   projectToHalfCell,
+  routeDirectCanonicalPath,
   routeSafetyPadding,
   terminalConnectorCandidates,
 } from '../canonicalRouteRouter'
@@ -16,6 +17,55 @@ import {
 } from '../../testing/canonicalRoutingFixtures'
 
 const U = 512
+
+function directRouteDeck(
+  points: readonly { readonly x: number; readonly y: number }[],
+  options: {
+    readonly rooms?: readonly Room[]
+    readonly structuralVoids?: readonly StructuralVoid[]
+    readonly envelope?: ReturnType<typeof canonicalRectangle>
+    readonly width?: number
+  } = {},
+): { readonly deck: MapDeck; readonly route: Route } {
+  const base = createDirectRerouteFixture().decks[0]
+  const route: Route = {
+    ...base.routes[0],
+    width: options.width ?? 1,
+    startAnchor: { kind: 'free', position: points[0] },
+    endAnchor: { kind: 'free', position: points[points.length - 1] },
+    path: {
+      kind: 'orthogonal',
+      points: points.map((position, index) => ({
+        id: stableId(index === 0
+          ? 'preserved-start'
+          : index === points.length - 1
+            ? 'preserved-end'
+            : `old-point-${index}`),
+        position,
+        locked: false,
+      })),
+      segmentIds: points.slice(1).map((_, index) => stableId(`old-segment-${index}`)),
+    },
+    linkedRouteIds: [],
+  }
+  return {
+    route,
+    deck: {
+      ...base,
+      facilityEnvelope: {
+        ...base.facilityEnvelope,
+        geometry: options.envelope ?? canonicalRectangle(U, U, 12 * U, 12 * U),
+      },
+      rooms: options.rooms ?? [],
+      structuralVoids: options.structuralVoids ?? [],
+      routes: [route],
+      layers: base.layers.map(layer => ({
+        ...layer,
+        elements: [{ kind: 'route', id: route.id }],
+      })),
+    },
+  }
+}
 
 describe('canonical routing lattice', () => {
   it('projects ties toward the lower coordinate using integer arithmetic', () => {
@@ -375,6 +425,258 @@ describe('conservative routing geometry', () => {
     expect(createRouteSegmentTraversabilityPredicate({
       ...context, geometry: holed,
     })({ x: U, y: 4 * U }, { x: 7 * U, y: 4 * U })).toBe(false)
+  })
+})
+
+describe('direct canonical path routing', () => {
+  const positions = (result: ReturnType<typeof routeDirectCanonicalPath>) => {
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    return result.path.points.map(point => point.position)
+  }
+
+  it('orders equal shortest paths by fewer bends and east before south', () => {
+    const { deck, route } = directRouteDeck([
+      { x: 2 * U, y: 2 * U },
+      { x: 4 * U, y: 4 * U },
+    ])
+
+    expect(positions(routeDirectCanonicalPath({
+      deck,
+      route,
+      start: { x: 2 * U, y: 2 * U },
+      end: { x: 4 * U, y: 4 * U },
+    }))).toEqual([
+      { x: 2 * U, y: 2 * U },
+      { x: 4 * U, y: 2 * U },
+      { x: 4 * U, y: 4 * U },
+    ])
+  })
+
+  it('prefers previous edges after length and bend count', () => {
+    const blocker: Room = {
+      id: stableId('room-blocker'),
+      type: 'generic',
+      name: 'Blocker',
+      geometry: { kind: 'rect', x: 4 * U, y: 4 * U, width: 2 * U, height: 2 * U },
+      ports: [],
+      exterior: false,
+      tags: [],
+    }
+    const oldPoints = [
+      { x: 2 * U, y: 5 * U },
+      { x: 2 * U, y: 7 * U },
+      { x: 8 * U, y: 7 * U },
+      { x: 8 * U, y: 5 * U },
+    ]
+    const { deck, route } = directRouteDeck(oldPoints, { rooms: [blocker] })
+
+    expect(positions(routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[oldPoints.length - 1],
+    }))).toEqual(oldPoints)
+  })
+
+  it('prefers shorter length before reusing the previous detour', () => {
+    const oldPoints = [
+      { x: 2 * U, y: 5 * U },
+      { x: 2 * U, y: 8 * U },
+      { x: 8 * U, y: 8 * U },
+      { x: 8 * U, y: 5 * U },
+    ]
+    const { deck, route } = directRouteDeck(oldPoints)
+
+    expect(positions(routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[oldPoints.length - 1],
+    }))).toEqual([oldPoints[0], oldPoints[oldPoints.length - 1]])
+  })
+
+  it('prefers fewer bends before direction order and previous-edge reuse', () => {
+    const blocker: Room = {
+      id: stableId('room-blocker'),
+      type: 'generic',
+      name: 'Blocker',
+      geometry: { kind: 'rect', x: 4 * U, y: 4 * U, width: 2 * U, height: 2 * U },
+      ports: [],
+      exterior: false,
+      tags: [],
+    }
+    const oldPoints = [{ x: 2 * U, y: 5 * U }, { x: 8 * U, y: 5 * U }]
+    const { deck, route } = directRouteDeck(oldPoints, { rooms: [blocker] })
+
+    expect(positions(routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[1],
+    }))).toEqual([
+      { x: 2 * U, y: 5 * U },
+      { x: 2 * U, y: 7 * U },
+      { x: 8 * U, y: 7 * U },
+      { x: 8 * U, y: 5 * U },
+    ])
+  })
+
+  it('is independent of room and route array ordering', () => {
+    const rooms: Room[] = [
+      {
+        id: stableId('room-z'), type: 'generic', name: 'Z',
+        geometry: { kind: 'rect', x: 5 * U, y: 4 * U, width: U, height: 2 * U },
+        ports: [], exterior: false, tags: [],
+      },
+      {
+        id: stableId('room-a'), type: 'generic', name: 'A',
+        geometry: { kind: 'rect', x: 4 * U, y: 4 * U, width: U, height: 2 * U },
+        ports: [], exterior: false, tags: [],
+      },
+    ]
+    const oldPoints = [{ x: 2 * U, y: 5 * U }, { x: 8 * U, y: 5 * U }]
+    const { deck, route } = directRouteDeck(oldPoints, { rooms })
+    const unrelated = createDirectRerouteFixture().decks[0].routes[1]
+    const forward = routeDirectCanonicalPath({
+      deck: { ...deck, routes: [route, unrelated] }, route,
+      start: oldPoints[0], end: oldPoints[1],
+    })
+    const reversed = routeDirectCanonicalPath({
+      deck: { ...deck, rooms: [...rooms].reverse(), routes: [unrelated, route] }, route,
+      start: oldPoints[0], end: oldPoints[1],
+    })
+
+    expect(JSON.stringify(reversed)).toBe(JSON.stringify(forward))
+  })
+
+  it('preserves endpoint IDs and derives exact stable IDs from the FNV-1a digest', () => {
+    const { deck, route } = directRouteDeck([
+      { x: 2 * U, y: 2 * U },
+      { x: 4 * U, y: 4 * U },
+    ])
+    const request = {
+      deck, route, start: { x: 2 * U, y: 2 * U }, end: { x: 4 * U, y: 4 * U },
+    }
+    const first = routeDirectCanonicalPath(request)
+    const second = routeDirectCanonicalPath(request)
+
+    expect(first).toEqual(second)
+    expect(first.ok).toBe(true)
+    if (!first.ok) throw new Error(first.message)
+    expect(first.path.points.map(point => point.id)).toEqual([
+      'preserved-start',
+      'path-point-route-direct-reroute-d908763c-1',
+      'preserved-end',
+    ])
+    expect(first.path.segmentIds).toEqual([
+      'path-segment-route-direct-reroute-d908763c-0',
+      'path-segment-route-direct-reroute-d908763c-1',
+    ])
+  })
+
+  it('returns the original path object when the coordinate sequence is unchanged', () => {
+    const oldPoints = [{ x: 2 * U, y: 2 * U }, { x: 5 * U, y: 2 * U }]
+    const { deck, route } = directRouteDeck(oldPoints)
+    const result = routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[1],
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path).toBe(route.path)
+  })
+
+  it('returns blocked-stub for a wall terminal too close to its room corner', () => {
+    const document = createDirectRerouteFixture()
+    const deck = document.decks[0]
+    const route = { ...deck.routes[0], width: U }
+    const result = routeDirectCanonicalPath({
+      deck,
+      route,
+      start: { x: 4 * U, y: 3 * U },
+      end: { x: 12 * U, y: 5 * U },
+    })
+
+    expect(result).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'No canonical path for route route-direct: blocked-stub',
+      context: {
+        deckId: stableId('deck-main'),
+        routeId: stableId('route-direct'),
+        span: { start: { x: 4 * U, y: 3 * U }, end: { x: 12 * U, y: 5 * U } },
+        reason: 'blocked-stub',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('attributes a terminal outside the eroded envelope deterministically', () => {
+    const oldPoints = [{ x: U, y: 2 * U }, { x: 4 * U, y: 2 * U }]
+    const { deck, route } = directRouteDeck(oldPoints)
+
+    expect(routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[1],
+    })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'outside-envelope',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('returns stable sorted structural-void blockers for a terminal connector', () => {
+    const voids: StructuralVoid[] = ['void-z', 'void-a'].map(id => ({
+      id: stableId(id),
+      kind: 'keepout',
+      geometry: canonicalRectangle(4 * U, 4 * U, 6 * U, 6 * U),
+      traversable: false,
+      visibleToPlayer: true,
+    }))
+    const document = createDirectRerouteFixture({ structuralVoids: voids })
+    const deck = document.decks[0]
+    const route = { ...deck.routes[0], width: 1 }
+    const request = {
+      route,
+      start: { x: 4 * U, y: 5 * U },
+      end: { x: 12 * U, y: 5 * U },
+    }
+    const forward = routeDirectCanonicalPath({ deck, ...request })
+    const reversed = routeDirectCanonicalPath({
+      deck: { ...deck, structuralVoids: [...voids].reverse() }, ...request,
+    })
+
+    expect(reversed).toEqual(forward)
+    expect(forward).toMatchObject({
+      ok: false,
+      context: {
+        reason: 'structural-void',
+        blockerEntityIds: ['void-a', 'void-z'],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('returns obstacle with no blockers when bounded A* exhausts the envelope', () => {
+    const barrier: StructuralVoid = {
+      id: stableId('void-barrier'),
+      kind: 'keepout',
+      geometry: canonicalRectangle(5 * U, U, 6 * U, 12 * U),
+      traversable: false,
+      visibleToPlayer: true,
+    }
+    const oldPoints = [{ x: 2 * U, y: 6 * U }, { x: 9 * U, y: 6 * U }]
+    const { deck, route } = directRouteDeck(oldPoints, { structuralVoids: [barrier] })
+    const result = routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[1],
+    })
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        span: { start: oldPoints[0], end: oldPoints[1] },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
   })
 })
 
