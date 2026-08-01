@@ -122,6 +122,22 @@ function directRouteDeck(
   }
 }
 
+function withRoutePath(
+  deck: MapDeck,
+  points: Route['path']['points'],
+): { readonly deck: MapDeck; readonly route: Route } {
+  const source = deck.routes[0]
+  const route = {
+    ...source,
+    path: {
+      kind: 'orthogonal' as const,
+      points,
+      segmentIds: points.slice(1).map((_, index) => stableId(`source-segment-${index}`)),
+    },
+  }
+  return { deck: { ...deck, routes: [route] }, route }
+}
+
 function expectCanonicalPath(path: OrthogonalPath): void {
   expect(path.points.length).toBeGreaterThanOrEqual(2)
   expect(path.segmentIds).toHaveLength(path.points.length - 1)
@@ -816,6 +832,125 @@ describe('direct canonical path routing', () => {
     expect(result.path).toBe(route.path)
   })
 
+  it.each([
+    ['one', [
+      { id: stableId('locked-one-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('locked-one-middle'), position: { x: 5 * U, y: 4 * U }, locked: true },
+      { id: stableId('locked-one-end'), position: { x: 9 * U, y: 7 * U }, locked: false },
+    ]],
+    ['two', [
+      { id: stableId('locked-two-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('locked-two-first'), position: { x: 4 * U, y: 6 * U }, locked: true },
+      { id: stableId('locked-two-second'), position: { x: 8 * U, y: 3 * U }, locked: true },
+      { id: stableId('locked-two-end'), position: { x: 10 * U, y: 8 * U }, locked: false },
+    ]],
+  ] as const)('visits %s internal locked waypoint set in source order', (_, points) => {
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+    const start = points[0].position
+    const end = points[points.length - 1].position
+    const locked = route.path.points.filter(point => point.locked)
+
+    const result = routeDirectCanonicalPath({ deck, route, start, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path.points.filter(point => point.locked).map(point => point.position))
+      .toEqual(locked.map(point => point.position))
+    expectCanonicalPath(result.path)
+  })
+
+  it('routes an off-lattice locked waypoint orthogonally and deterministically', () => {
+    const points = [
+      { id: stableId('off-lattice-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('off-lattice-locked'), position: { x: 8 * U + 1, y: 5 * U }, locked: true },
+      { id: stableId('off-lattice-end'), position: { x: 10 * U, y: 8 * U }, locked: false },
+    ] as const
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+    const request = {
+      deck,
+      route,
+      start: points[0].position,
+      end: points[points.length - 1].position,
+    }
+
+    const first = routeDirectCanonicalPath(request)
+    const second = routeDirectCanonicalPath(request)
+
+    expect(first.ok).toBe(true)
+    if (!first.ok) throw new Error(first.message)
+    expect(first.path.points.filter(point => point.locked).map(point => point.position))
+      .toEqual([points[1].position])
+    expectCanonicalPath(first.path)
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+  })
+
+  it('does not let an internal terminal borrow an outer endpoint portal', () => {
+    const document = createDirectRerouteFixture()
+    const sourceDeck = document.decks[0]
+    const blocker: Room = {
+      id: stableId('room-internal-terminal'),
+      type: 'generic',
+      name: 'Internal terminal room',
+      geometry: { kind: 'rect', x: 7 * U, y: 4 * U, width: 2 * U, height: 2 * U },
+      ports: [],
+      exterior: false,
+      tags: [],
+    }
+    const points = [
+      sourceDeck.routes[0].path.points[0],
+      { id: stableId('locked-inside-room'), position: { x: 8 * U, y: 5 * U }, locked: true },
+      sourceDeck.routes[0].path.points[sourceDeck.routes[0].path.points.length - 1],
+    ]
+    const { deck, route } = withRoutePath({ ...sourceDeck, rooms: [...sourceDeck.rooms, blocker] }, points)
+    const start = points[0].position
+    const end = points[points.length - 1].position
+
+    expect(routeDirectCanonicalPath({ deck, route, start, end })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'obstacle',
+        span: { start, end: points[1].position },
+      },
+    })
+  })
+
+  it.each([
+    ['the start coordinate', [
+      { id: stableId('repeat-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('repeat-start-locked'), position: { x: 2 * U, y: 2 * U }, locked: true },
+      { id: stableId('repeat-start-end'), position: { x: 8 * U, y: 2 * U }, locked: false },
+    ], { x: 2 * U, y: 2 * U }],
+    ['the previous locked coordinate after intervening source edges', [
+      { id: stableId('repeat-locked-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('repeat-locked-first'), position: { x: 4 * U, y: 2 * U }, locked: true },
+      { id: stableId('repeat-locked-auto'), position: { x: 6 * U, y: 2 * U }, locked: false },
+      { id: stableId('repeat-locked-second'), position: { x: 4 * U, y: 2 * U }, locked: true },
+      { id: stableId('repeat-locked-end'), position: { x: 8 * U, y: 2 * U }, locked: false },
+    ], { x: 4 * U, y: 2 * U }],
+  ] as const)('reports the first coincident required span at %s', (_, points, repeatedPosition) => {
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+
+    const result = routeDirectCanonicalPath({
+      deck,
+      route,
+      start: points[0].position,
+      end: points[points.length - 1].position,
+    })
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'obstacle',
+        span: { start: repeatedPosition, end: repeatedPosition },
+      },
+    })
+  })
+
   it('rejects coincident terminals instead of constructing a one-point path', () => {
     const oldPoints = [{ x: 2 * U, y: 2 * U }, { x: 4 * U, y: 2 * U }]
     const { deck, route } = directRouteDeck(oldPoints)
@@ -1025,6 +1160,53 @@ describe('direct canonical path routing', () => {
     })
 
     expect(positions(routeDirectCanonicalPath({ deck, route, start, end }))).toEqual([start, end])
+  })
+
+  it('shares the full live expansion budget across locked spans', () => {
+    const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS
+    const start = { x: 2 * U, y: 2 * U }
+    const lockedPosition = { x: 3 * U, y: 2 * U }
+    const end = { x: (edgeCount + 2) * U, y: 2 * U }
+    const base = directRouteDeck([start, lockedPosition, end], {
+      envelope: canonicalRectangle(U, U, (edgeCount + 3) * U, 3 * U),
+    })
+    const { deck, route } = withRoutePath(base.deck, [
+      { ...base.route.path.points[0], position: start },
+      { ...base.route.path.points[1], position: lockedPosition, locked: true },
+      { ...base.route.path.points[2], position: end },
+    ])
+
+    const result = routeDirectCanonicalPath({ deck, route, start, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path.points.filter(point => point.locked).map(point => point.position))
+      .toEqual([lockedPosition])
+    expectCanonicalPath(result.path)
+  })
+
+  it('attributes aggregate locked-span budget exhaustion to the later span', () => {
+    const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS + 1
+    const start = { x: 2 * U, y: 2 * U }
+    const lockedPosition = { x: 3 * U, y: 2 * U }
+    const end = { x: (edgeCount + 2) * U, y: 2 * U }
+    const base = directRouteDeck([start, lockedPosition, end], {
+      envelope: canonicalRectangle(U, U, (edgeCount + 3) * U, 3 * U),
+    })
+    const { deck, route } = withRoutePath(base.deck, [
+      { ...base.route.path.points[0], position: start },
+      { ...base.route.path.points[1], position: lockedPosition, locked: true },
+      { ...base.route.path.points[2], position: end },
+    ])
+
+    expect(routeDirectCanonicalPath({ deck, route, start, end })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'obstacle',
+        span: { start: lockedPosition, end },
+      },
+    })
   })
 
   it('bounds deterministic no-path search on a moderate lattice', () => {

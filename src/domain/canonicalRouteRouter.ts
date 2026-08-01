@@ -906,12 +906,17 @@ type SearchLatticeResult =
   | { readonly status: 'no-path' }
   | { readonly status: 'budget-exhausted' }
 
+interface RouteSearchBudget {
+  remainingExpansions: number
+}
+
 function searchLattice(
   startConnector: readonly IntPoint[],
   endConnector: readonly IntPoint[],
   route: Route,
   bounds: ReturnType<typeof envelopeLatticeBounds>,
   edgeIsTraversable: (start: IntPoint, end: IntPoint) => boolean,
+  budget: RouteSearchBudget,
 ): SearchLatticeResult {
   const goal = endConnector[endConnector.length - 1]
   const heuristic = (point: IntPoint) => {
@@ -936,7 +941,6 @@ function searchLattice(
   queue.push(initial)
   bestByState.set(initial.lexicalKey, initial)
   let bestTerminal: SearchNode | undefined
-  let expansions = 0
 
   while (queue.size > 0) {
     const current = queue.pop()!
@@ -950,10 +954,8 @@ function searchLattice(
       }
       continue
     }
-    if (expansions >= CANONICAL_ROUTE_MAX_EXPANSIONS) {
-      return { status: 'budget-exhausted' }
-    }
-    expansions += 1
+    if (budget.remainingExpansions === 0) return { status: 'budget-exhausted' }
+    budget.remainingExpansions -= 1
 
     for (const candidate of [...directions].sort((left, right) => left.order - right.order)) {
       const nextX = BigInt(current.point.x) + BigInt(candidate.dx * CANONICAL_ROUTE_LATTICE_UNITS)
@@ -979,6 +981,16 @@ function searchLattice(
 interface TerminalRoutingInput extends TerminalConnectorInput {
   readonly portal?: RoutePortal
 }
+
+interface RequiredRouteTerminal {
+  readonly position: IntPoint
+  readonly sourcePoint: Route['path']['points'][number]
+  readonly input: TerminalRoutingInput
+}
+
+type RoutedSpanResult =
+  | { readonly ok: true; readonly points: readonly IntPoint[] }
+  | Extract<DirectRouteResult, { readonly ok: false }>
 
 function terminalRoutingInput(
   deck: MapDeck,
@@ -1089,7 +1101,7 @@ function noPath(
   reason: RouteNoPathReason,
   blockerEntityIds: readonly StableId[],
   message = `No canonical path for route ${request.route.id}: ${reason}`,
-): DirectRouteResult {
+): Extract<DirectRouteResult, { readonly ok: false }> {
   return {
     ok: false,
     code: 'route-no-path',
@@ -1105,7 +1117,9 @@ function noPath(
   }
 }
 
-function budgetExhausted(request: DirectRouteRequest): DirectRouteResult {
+function budgetExhausted(
+  request: DirectRouteRequest,
+): Extract<DirectRouteResult, { readonly ok: false }> {
   return noPath(
     request,
     'obstacle',
@@ -1124,27 +1138,106 @@ export function coordinateSequenceDigest(points: readonly IntPoint[]): string {
   return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
-function buildPath(route: Route, points: readonly IntPoint[]): OrthogonalPath {
+function buildPath(
+  route: Route,
+  points: readonly IntPoint[],
+  requiredSourcePoints: ReadonlyMap<number, Route['path']['points'][number]> = new Map(),
+): OrthogonalPath {
   const oldPositions = route.path.points.map(point => point.position)
   if (oldPositions.length === points.length
     && oldPositions.every((point, index) => samePoint(point, points[index]))) return route.path
   const digest = coordinateSequenceDigest(points)
   const first = route.path.points[0]
   const last = route.path.points[route.path.points.length - 1]
-  const pathPoints = points.map((position, index) => ({
-    id: index === 0
-      ? first.id
-      : index === points.length - 1
-        ? last.id
-        : stableId(`path-point-${route.id}-reroute-${digest}-${index}`),
-    position,
-    locked: index === 0 ? first.locked : index === points.length - 1 ? last.locked : false,
-  }))
+  const pathPoints = points.map((position, index) => {
+    const requiredSourcePoint = requiredSourcePoints.get(index)
+    return {
+      id: index === 0
+        ? first.id
+        : index === points.length - 1
+          ? last.id
+          : stableId(`path-point-${route.id}-reroute-${digest}-${index}`),
+      position,
+      locked: requiredSourcePoint?.locked ?? false,
+    }
+  })
   const segmentIds = points.slice(1).map((point, index) => {
     directionBetween(points[index], point)
     return stableId(`path-segment-${route.id}-reroute-${digest}-${index}`)
   })
   return { kind: 'orthogonal', points: pathPoints, segmentIds }
+}
+
+function routeCanonicalSpan(
+  request: DirectRouteRequest,
+  geometry: CanonicalRoutingStaticGeometry,
+  baseInput: RouteSegmentTraversabilityInput,
+  bounds: ReturnType<typeof envelopeLatticeBounds>,
+  startInput: TerminalRoutingInput,
+  endInput: TerminalRoutingInput,
+  budget: RouteSearchBudget,
+): RoutedSpanResult {
+  const spanRequest: DirectRouteRequest = {
+    ...request,
+    start: startInput.terminal,
+    end: endInput.terminal,
+  }
+  const startPointFailure = terminalPointFailure(startInput, geometry)
+  if (startPointFailure !== undefined) {
+    return noPath(spanRequest, startPointFailure.reason, startPointFailure.blockerEntityIds)
+  }
+  const endPointFailure = terminalPointFailure(endInput, geometry)
+  if (endPointFailure !== undefined) {
+    return noPath(spanRequest, endPointFailure.reason, endPointFailure.blockerEntityIds)
+  }
+  if (samePoint(spanRequest.start, spanRequest.end)) return noPath(spanRequest, 'obstacle', [])
+
+  const startClassifier = createRouteSegmentBlockageClassifier({
+    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
+  })
+  const endClassifier = createRouteSegmentBlockageClassifier({
+    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
+  })
+  const startIsTraversable = createRouteSegmentTraversabilityPredicate({
+    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
+  })
+  const endIsTraversable = createRouteSegmentTraversabilityPredicate({
+    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
+  })
+  const startConnectors = terminalConnectorCandidates(startInput, startIsTraversable)
+  if (startConnectors.length === 0) {
+    const failure = connectorFailure(startInput, startClassifier, geometry)
+    return noPath(
+      spanRequest,
+      startInput.portal === undefined && failure.reason === 'blocked-stub'
+        ? 'obstacle'
+        : failure.reason,
+      failure.blockerEntityIds,
+    )
+  }
+  const endConnectors = terminalConnectorCandidates(endInput, endIsTraversable)
+  if (endConnectors.length === 0) {
+    const failure = connectorFailure(endInput, endClassifier, geometry)
+    return noPath(
+      spanRequest,
+      endInput.portal === undefined && failure.reason === 'blocked-stub'
+        ? 'obstacle'
+        : failure.reason,
+      failure.blockerEntityIds,
+    )
+  }
+
+  const baseIsTraversable = createRouteSegmentTraversabilityPredicate(baseInput)
+  const edgeIsTraversable = (start: IntPoint, end: IntPoint) =>
+    baseIsTraversable(start, end)
+      || (startInput.portal !== undefined && startIsTraversable(start, end))
+      || (endInput.portal !== undefined && endIsTraversable(end, start))
+  const search = searchLattice(
+    startConnectors[0], endConnectors[0], request.route, bounds, edgeIsTraversable, budget,
+  )
+  if (search.status === 'budget-exhausted') return budgetExhausted(spanRequest)
+  if (search.status === 'no-path') return noPath(spanRequest, 'obstacle', [])
+  return { ok: true, points: compactPath(search.points) }
 }
 
 function routeDirectCanonicalPathWithGeometry(
@@ -1162,60 +1255,56 @@ function routeDirectCanonicalPathWithGeometry(
     deckLayers: [...request.deck.layers].sort((left, right) => compareStrings(left.id, right.id)),
     documentLocks,
   }
-  const startInput = terminalRoutingInput(
-    request.deck, request.route.startAnchor, request.start, padding,
-  )
-  const endInput = terminalRoutingInput(
-    request.deck, request.route.endAnchor, request.end, padding,
-  )
-  const startPointFailure = terminalPointFailure(startInput, geometry)
-  if (startPointFailure !== undefined) {
-    return noPath(request, startPointFailure.reason, startPointFailure.blockerEntityIds)
-  }
-  const endPointFailure = terminalPointFailure(endInput, geometry)
-  if (endPointFailure !== undefined) {
-    return noPath(request, endPointFailure.reason, endPointFailure.blockerEntityIds)
-  }
-  const startClassifier = createRouteSegmentBlockageClassifier({
-    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
-  })
-  const endClassifier = createRouteSegmentBlockageClassifier({
-    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
-  })
-  const startIsTraversable = createRouteSegmentTraversabilityPredicate({
-    ...baseInput, ...(startInput.portal === undefined ? {} : { portal: startInput.portal }),
-  })
-  const endIsTraversable = createRouteSegmentTraversabilityPredicate({
-    ...baseInput, ...(endInput.portal === undefined ? {} : { portal: endInput.portal }),
-  })
-  const startConnectors = terminalConnectorCandidates(
-    startInput, startIsTraversable,
-  )
-  if (startConnectors.length === 0) {
-    const failure = connectorFailure(startInput, startClassifier, geometry)
-    return noPath(request, failure.reason, failure.blockerEntityIds)
-  }
-  const endConnectors = terminalConnectorCandidates(
-    endInput, endIsTraversable,
-  )
-  if (endConnectors.length === 0) {
-    const failure = connectorFailure(endInput, endClassifier, geometry)
-    return noPath(request, failure.reason, failure.blockerEntityIds)
-  }
-  if (samePoint(request.start, request.end)) return noPath(request, 'obstacle', [])
-
-  const baseIsTraversable = createRouteSegmentTraversabilityPredicate(baseInput)
-  const edgeIsTraversable = (start: IntPoint, end: IntPoint) =>
-    baseIsTraversable(start, end)
-      || (startInput.portal !== undefined && startIsTraversable(start, end))
-      || (endInput.portal !== undefined && endIsTraversable(end, start))
+  const sourcePoints = request.route.path.points
+  const terminals: RequiredRouteTerminal[] = [
+    {
+      position: request.start,
+      sourcePoint: sourcePoints[0],
+      input: terminalRoutingInput(
+        request.deck,
+        request.route.startAnchor,
+        request.start,
+        padding,
+      ),
+    },
+    ...sourcePoints.slice(1, -1)
+      .filter(point => point.locked)
+      .map(point => ({
+        position: point.position,
+        sourcePoint: point,
+        input: { terminal: point.position, safetyPadding: padding },
+      })),
+    {
+      position: request.end,
+      sourcePoint: sourcePoints[sourcePoints.length - 1],
+      input: terminalRoutingInput(
+        request.deck,
+        request.route.endAnchor,
+        request.end,
+        padding,
+      ),
+    },
+  ]
   const bounds = envelopeLatticeBounds(geometry.envelope)
-  const search = searchLattice(
-    startConnectors[0], endConnectors[0], request.route, bounds, edgeIsTraversable,
-  )
-  if (search.status === 'budget-exhausted') return budgetExhausted(request)
-  if (search.status === 'no-path') return noPath(request, 'obstacle', [])
-  return { ok: true, path: buildPath(request.route, compactPath(search.points)) }
+  const budget: RouteSearchBudget = { remainingExpansions: CANONICAL_ROUTE_MAX_EXPANSIONS }
+  const points: IntPoint[] = []
+  const requiredSourcePoints = new Map<number, Route['path']['points'][number]>()
+  for (let index = 1; index < terminals.length; index += 1) {
+    const start = terminals[index - 1]
+    const end = terminals[index]
+    const result = routeCanonicalSpan(
+      request, geometry, baseInput, bounds, start.input, end.input, budget,
+    )
+    if (!result.ok) return result
+    if (points.length === 0) {
+      points.push(...result.points)
+      requiredSourcePoints.set(0, start.sourcePoint)
+    } else {
+      points.push(...result.points.slice(1))
+    }
+    requiredSourcePoints.set(points.length - 1, end.sourcePoint)
+  }
+  return { ok: true, path: buildPath(request.route, points, requiredSourcePoints) }
 }
 
 export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
