@@ -63,15 +63,19 @@ export function createCanonicalRoutingGeometryCache(
     throw new RangeError('Canonical routing cache capacity must be a positive safe integer')
   }
 
-  const entries = new Map<string, CanonicalRoutingStaticGeometry>()
+  const entries = new Map<string, {
+    readonly sourceDeckSignature: string
+    readonly geometry: CanonicalRoutingStaticGeometry
+  }>()
   return {
     get size() {
       return entries.size
     },
     get(documentHash, deck) {
       const key = `${documentHash}\u0000${deck.id}`
+      const sourceDeckSignature = JSON.stringify(deck)
       const existing = entries.get(key)
-      if (existing !== undefined) return existing
+      if (existing?.sourceDeckSignature === sourceDeckSignature) return existing.geometry
 
       const lockedRouteIds = deck.routes
         .filter(route => deck.layers.some(layer => layer.id === route.layerId && layer.locked))
@@ -84,7 +88,7 @@ export function createCanonicalRoutingGeometryCache(
         rooms: deck.rooms,
         lockedRouteIds: Object.freeze(lockedRouteIds),
       })
-      entries.set(key, geometry)
+      entries.set(key, { sourceDeckSignature, geometry })
       if (entries.size > maxEntries) entries.delete(entries.keys().next().value!)
       return geometry
     },
@@ -1371,6 +1375,14 @@ export function rerouteCanonicalRoomRoutes(
   for (const route of dirtyRoutes) {
     const start = resolveRouteAnchorPosition(candidateDeck, route, route.startAnchor)
     const end = resolveRouteAnchorPosition(candidateDeck, route, route.endAnchor)
+    if (!Number.isSafeInteger(start.x) || !Number.isSafeInteger(start.y)
+      || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y)) {
+      return {
+        ok: false,
+        code: 'route-reconciliation-required',
+        message: `Route ${route.id} has an unsupported non-integer canonical anchor`,
+      }
+    }
     const points = route.path.points
     if (points.slice(1, -1).some(point => point.locked)
       || (points[0].locked && !samePoint(points[0].position, start))
@@ -1385,26 +1397,53 @@ export function rerouteCanonicalRoomRoutes(
   }
 
   const staticGeometry = cache.get(normalizedDocumentHash(originalDocument), originalDeck)
+  const candidateLayerStateIsOriginal = candidateDeck.layers === originalDeck.layers
+    && candidateDeck.routes === originalDeck.routes
   const geometry: CanonicalRoutingStaticGeometry = {
-    ...staticGeometry,
-    blockingVoids: [...staticGeometry.blockingVoids]
+    deckId: candidateDeck.id,
+    envelope: candidateDeck.facilityEnvelope === originalDeck.facilityEnvelope
+      ? staticGeometry.envelope
+      : candidateDeck.facilityEnvelope.geometry,
+    blockingVoids: [...(candidateDeck.structuralVoids === originalDeck.structuralVoids
+      ? staticGeometry.blockingVoids
+      : candidateDeck.structuralVoids.filter(item => !item.traversable))]
       .sort((left, right) => compareStrings(left.id, right.id)),
-    rooms: staticGeometry.rooms
-      .map(room => room.id === changedRoomId ? candidateRoom : room)
-      .sort((left, right) => compareStrings(left.id, right.id)),
+    rooms: [...(candidateDeck.rooms === originalDeck.rooms
+      ? staticGeometry.rooms
+      : candidateDeck.rooms)].sort((left, right) => compareStrings(left.id, right.id)),
+    lockedRouteIds: candidateLayerStateIsOriginal
+      ? staticGeometry.lockedRouteIds
+      : candidateDeck.routes
+        .filter(route => candidateDeck.layers.some(layer =>
+          layer.id === route.layerId && layer.locked,
+        ))
+        .map(route => route.id)
+        .sort(compareStrings),
   }
-  const deck = structuredClone(candidateDeck)
+  let workingRoutes = candidateDeck.routes
   for (const routeId of dirtyRouteIds) {
-    const routeIndex = deck.routes.findIndex(route => route.id === routeId)
-    const route = deck.routes[routeIndex]
+    const routeIndex = workingRoutes.findIndex(route => route.id === routeId)
+    const route = workingRoutes[routeIndex]
     const terminal = terminals.get(routeId)!
+    const routingDeck = workingRoutes === candidateDeck.routes
+      ? candidateDeck
+      : { ...candidateDeck, routes: workingRoutes }
     const result = routeDirectCanonicalPathWithGeometry({
-      deck, route, start: terminal.start, end: terminal.end,
+      deck: routingDeck, route, start: terminal.start, end: terminal.end,
     }, geometry, originalDocument.locks)
     if (!result.ok) return result
     if (result.path !== route.path) {
-      ;(deck.routes as Route[])[routeIndex] = { ...route, path: result.path }
+      const nextRoutes = [...workingRoutes]
+      nextRoutes[routeIndex] = { ...route, path: result.path }
+      workingRoutes = nextRoutes
     }
   }
-  return { ok: true, deck, dirtyRouteIds }
+  return {
+    ok: true,
+    deck: {
+      ...candidateDeck,
+      routes: workingRoutes === candidateDeck.routes ? [...workingRoutes] : workingRoutes,
+    },
+    dirtyRouteIds,
+  }
 }

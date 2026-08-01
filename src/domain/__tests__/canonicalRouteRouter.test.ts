@@ -983,6 +983,26 @@ describe('canonical static geometry cache', () => {
     expect(cache.get('changed-hash', deck)).not.toBe(first)
   })
 
+  it('replaces a colliding hash/deck entry when the exact source deck changes', () => {
+    const deck = createDirectRerouteFixture().decks[0]
+    const cache = createCanonicalRoutingGeometryCache()
+    const first = cache.get('colliding-hash', deck)
+    const changedDeck = {
+      ...deck,
+      facilityEnvelope: {
+        ...deck.facilityEnvelope,
+        geometry: canonicalRectangle(0, 0, 15 * U, 12 * U),
+      },
+    }
+
+    const replacement = cache.get('colliding-hash', changedDeck)
+
+    expect(replacement).not.toBe(first)
+    expect(replacement.envelope).toEqual(canonicalRectangle(0, 0, 15 * U, 12 * U))
+    expect(cache.size).toBe(1)
+    expect(cache.get('colliding-hash', changedDeck)).toBe(replacement)
+  })
+
   it('evicts exactly the oldest entry when inserting the ninth default entry', () => {
     const deck = createDirectRerouteFixture().decks[0]
     const cache = createCanonicalRoutingGeometryCache()
@@ -1076,12 +1096,118 @@ describe('dirty canonical room rerouting', () => {
     if (!result.ok) throw new Error(result.message)
     expect(result.dirtyRouteIds).toEqual(['route-collision-only', 'route-direct'])
     expect(result.deck).not.toBe(candidate)
-    expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-unrelated')))
-      .toBe(unrelatedJson)
+    expect(result.deck.routes).not.toBe(candidate.routes)
+    expect(result.deck.rooms).toBe(candidate.rooms)
+    expect(result.deck.layers).toBe(candidate.layers)
+    expect(result.deck.facilityEnvelope).toBe(candidate.facilityEnvelope)
+    expect(result.deck.structuralVoids).toBe(candidate.structuralVoids)
+    expect(result.deck.doors).toBe(candidate.doors)
+    expect(result.deck.junctions).toBe(candidate.junctions)
+    const resultUnrelated = result.deck.routes.find(route => route.id === 'route-unrelated')
+    const candidateUnrelated = candidate.routes.find(route => route.id === 'route-unrelated')
+    expect(resultUnrelated).toBe(candidateUnrelated)
+    expect(JSON.stringify(resultUnrelated)).toBe(unrelatedJson)
+    expect(result.deck.routes.find(route => route.id === 'route-direct'))
+      .not.toBe(candidate.routes.find(route => route.id === 'route-direct'))
+    expect(result.deck.routes.find(route => route.id === 'route-collision-only'))
+      .not.toBe(candidate.routes.find(route => route.id === 'route-collision-only'))
     expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-direct')?.path))
       .not.toBe(JSON.stringify(candidate.routes.find(route => route.id === 'route-direct')?.path))
     expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-collision-only')?.path))
       .not.toBe(JSON.stringify(candidate.routes.find(route => route.id === 'route-collision-only')?.path))
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it('uses the candidate envelope rather than the cached original envelope', () => {
+    const original = createDirectRerouteFixture()
+    const moved = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const candidate = {
+      ...moved,
+      facilityEnvelope: {
+        ...moved.facilityEnvelope,
+        geometry: canonicalRectangle(0, 0, 11 * U, 12 * U),
+      },
+    }
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'outside-envelope' },
+    })
+  })
+
+  it('uses candidate structural voids that are absent from the cached original deck', () => {
+    const original = createDirectRerouteFixture()
+    const moved = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const candidate = {
+      ...moved,
+      structuralVoids: [{
+        id: stableId('candidate-void-barrier'),
+        kind: 'keepout' as const,
+        geometry: canonicalRectangle(8 * U, 0, 9 * U, 12 * U),
+        traversable: false,
+        visibleToPlayer: true,
+      }],
+    }
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'obstacle' },
+    })
+  })
+
+  it('uses every candidate room rather than overlaying only the changed room', () => {
+    const original = createDirectRerouteFixture()
+    const moved = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const blocker: Room = {
+      id: stableId('candidate-room-barrier'),
+      type: 'generic',
+      name: 'Candidate barrier',
+      geometry: { kind: 'rect', x: 8 * U, y: 0, width: U, height: 12 * U },
+      ports: [],
+      exterior: false,
+      tags: [],
+    }
+    const candidate = { ...moved, rooms: [...moved.rooms, blocker] }
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'obstacle' },
+    })
+  })
+
+  it('atomically rejects a fractional resolved room-port terminal without throwing', () => {
+    const original = createDirectRerouteFixture()
+    const moved = movedRoomDeck(original, 'room-left', { x: U, y: 0 })
+    const candidate = {
+      ...moved,
+      rooms: moved.rooms.map(room => room.id === 'room-left' && room.geometry.kind === 'rect'
+        ? { ...room, geometry: { ...room.geometry, height: 2049 } }
+        : room),
+    }
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+    let result: ReturnType<typeof rerouteCanonicalRoomRoutes> | undefined
+
+    expect(() => {
+      result = rerouteCanonicalRoomRoutes(
+        original, candidate, stableId('room-left'), isolatedCache(),
+      )
+    }).not.toThrow()
+    expect(result).toEqual({
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: 'Route route-direct has an unsupported non-integer canonical anchor',
+    })
     expect(JSON.stringify(original)).toBe(originalJson)
     expect(JSON.stringify(candidate)).toBe(candidateJson)
   })
@@ -1100,6 +1226,8 @@ describe('dirty canonical room rerouting', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.message)
     expect(result.dirtyRouteIds).toEqual(['route-collision-only', 'route-direct'])
+    expect(result.deck.routes.find(route => route.id === 'route-collision-only'))
+      .toBe(candidate.routes.find(route => route.id === 'route-collision-only'))
   })
 
   it.each(['incoming', 'outgoing', 'transitive'] as const)(
