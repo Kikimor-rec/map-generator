@@ -231,8 +231,8 @@ Gate:
 ## Phase 4 — Intuitive room, corridor, and door editing
 
 **Outcome:** Generated objects behave as users expect when dragged or reconnected.
-**Status:** In progress; direct eligible-room rerouting automated gate passed
-2026-08-01, browser visual gate pending.
+**Status:** In progress; direct eligible-room rerouting automated and browser
+visual gates passed locally 2026-08-01. Remaining Phase 4 slices are below.
 
 Scope:
 
@@ -274,13 +274,15 @@ Gate:
 - full `npm run check`: 45 files / 555 tests, 0 lint errors and 126 pre-existing
   warnings, typecheck passed, 2 production generator entry points checked, and
   build passed with 637 modules transformed;
-- browser verification at desktop `1440x900` and mobile `390x844`, screenshots
-  and console inspection remain pending parent rerun. Desktop functional flows
-  passed without console/page errors. Mobile first measured a 26px canvas from
-  the inspector, then a 333px canvas with generated geometry offscreen because
-  viewport fit retained fixed desktop dimensions. The parent subsequently verified
-  fresh-mobile live-canvas centring; presentation-bound hardening remains pending
-  parent visual rerun and does not yet satisfy the full visual gate;
+- browser verification passed at desktop `1440x900` and mobile `390x844`. The
+  UI-generated `QWHJGV9K` freighter showed a two-route Cargo Bay reroute before
+  mouseup, exact preview/commit hash equality, one added history entry and exact
+  Undo restoration. A deterministic `corridor-edge-9 / obstacle` drag showed the
+  alert and committed nothing; Escape, `pointercancel`, blur and hidden-tab paths
+  restored the base drawing/history. The mobile alert was `309x52` within the
+  390px viewport, and fresh mobile generation fitted 18 rooms / 26 routes inside
+  the `333x607` canvas. Screenshots and JSON evidence are under
+  `/tmp/opencode/maptool-phase4-visual/`; browser console/page errors were zero;
 - locked internal span rerouting and cyclic `corridorPoint` materialization and
   anchor remapping remain Phase 4 follow-ups.
 
@@ -453,8 +455,8 @@ for implementation commit `1acc317`).
 gate: 36 files / 364 tests).
 **Completed:** Phase 3 — Atomic editor foundation (local Node 22 gate: 43 files /
 421 tests).
-**In progress:** Phase 4 — Direct eligible-room rerouting has passed its automated
-gate; parent browser verification is pending.
+**In progress:** Phase 4 — Direct eligible-room rerouting has passed its local
+automated and browser visual gates.
 **Next:** Locked-span and corridor-point follow-ups, then endpoint-editing and
 door-editing slices.
 **First external testing target:** Phase 5 — Canonical Blueprint Editor.

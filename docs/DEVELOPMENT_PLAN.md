@@ -143,14 +143,18 @@
 - Full `npm run check`: 45 files / 555 tests passed; ESLint reported 0 errors and
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
-- Browser visual verification at `1440x900` and `390x844`, screenshots and console
-  inspection remains pending parent rerun. The parent desktop functional journey
-  passed with no console/page errors. Mobile reruns first measured a 26px canvas
-  from the inspector, then a restored 333px canvas whose generated map remained
-  offscreen because viewport fit used fixed desktop dimensions. The parent then
-  verified fresh-mobile live-canvas centring after the dimension-aware fix; the
-  presentation-bound hardening remains pending parent visual rerun.
-- Direct eligible-room rerouting is the completed automated slice. Locked-span
+- Browser visual verification passed at desktop `1440x900` and mobile `390x844`.
+  A UI-generated `QWHJGV9K` freighter moved Cargo Bay by `+1024 x`: both dirty
+  routes changed in the live preview before mouseup, commit matched the preview
+  hash and added one history entry, and Undo restored the exact base hash and
+  route drawing. A `-1024 y` drag produced the `corridor-edge-9 / obstacle`
+  banner and committed nothing. Escape, `pointercancel`, window blur and hidden-
+  tab cancellation each preserved the base document and history. The mobile
+  banner measured `309x52` inside the 390px viewport; a fresh mobile generation
+  fitted all 18 rooms and 26 routes in the `333x607` canvas. Screenshots and the
+  machine-readable result are in `/tmp/opencode/maptool-phase4-visual/`; browser
+  console errors and page errors were both zero.
+- Direct eligible-room rerouting is the completed local vertical slice. Locked-span
   rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
 
 ### 2.5 Внутренние стены и перегородки
