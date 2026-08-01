@@ -8,7 +8,13 @@ import {
   type EditorTransaction,
   type MapDocumentV2,
 } from '../../domain'
+import {
+  createDirectRerouteFixture,
+  createPinnedStructuralVoidRerouteFixture,
+} from '../../testing/canonicalRoutingFixtures'
 import { createEditorStore } from '../editorStore'
+
+const U = 512
 
 function document(source = 'base'): MapDocumentV2 {
   return createMapDocumentV2({
@@ -107,6 +113,15 @@ const move = (roomId: string, x: number, y = 0): EditorTransaction => ({
       delta: { x, y },
     },
   ],
+})
+
+const canonicalMove = (roomId: string, x: number, y = 0): EditorTransaction => ({
+  commands: [{
+    type: 'MoveRoom',
+    deckId: stableId('deck-main'),
+    roomId: stableId(roomId),
+    delta: { x, y },
+  }],
 })
 
 describe('canonical editor store', () => {
@@ -292,6 +307,100 @@ describe('canonical editor store', () => {
     store.getState().cancelPreview()
     expect(store.getState().preview).toBeNull()
     expect(normalizedDocumentHash(store.getState().document!)).toBe(hash)
+  })
+
+  it('commits the exact final rerouted preview once and undo restores the initial fingerprint', () => {
+    const store = createEditorStore()
+    const base = createDirectRerouteFixture()
+    const beforeJson = normalizedDocumentJson(base)
+    const beforeHash = normalizedDocumentHash(base)
+    store.getState().bootstrapDocument(base)
+
+    expect(store.getState().beginPreview(canonicalMove('room-left', U, U)).status).toBe('ready')
+    expect(store.getState().history).toEqual([])
+    expect(store.getState().beginPreview(canonicalMove('room-left', 0, U)).status).toBe('ready')
+    const preview = store.getState().preview!
+    const rerouted = preview.candidate.decks[0].routes.find(route => route.id === 'route-direct')!
+    expect(rerouted.path.points.length).toBeGreaterThan(2)
+    expect(rerouted.path.segmentIds).not.toEqual(['direct-segment'])
+    expect(store.getState().history).toEqual([])
+
+    expect(store.getState().commitPreview().status).toBe('ready')
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(preview.candidateJson)
+    expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().undo()).toBe(true)
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('preserves an existing preview object when a prepared preview update is a no-op', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    expect(store.getState().beginPreview(canonicalMove('room-left', 0, U)).status).toBe('ready')
+    const preview = store.getState().preview
+
+    expect(store.getState().beginPreview(canonicalMove('room-left', 0, 0)).status).toBe('noop')
+    expect(store.getState().preview).toBe(preview)
+    expect(store.getState().history).toEqual([])
+  })
+
+  it('clears a rejected reroute preview without changing committed or history references', () => {
+    const store = createEditorStore()
+    const base = createPinnedStructuralVoidRerouteFixture()
+    store.getState().bootstrapDocument(base)
+    expect(store.getState().beginPreview(canonicalMove('room-moving', 0, U)).status).toBe('ready')
+    const before = store.getState()
+
+    const result = store.getState().beginPreview(canonicalMove('room-moving', 0, 4 * U))
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 3072, y: 5120 }, end: { x: 5120, y: 3072 } },
+        reason: 'structural-void',
+        blockerEntityIds: ['void-stub'],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+    expect(store.getState().preview).toBeNull()
+    expect(store.getState().document).toBe(before.document)
+    expect(store.getState().history).toBe(before.history)
+    expect(store.getState().redoHistory).toBe(before.redoHistory)
+    expect(store.getState().diagnostics[0]).toMatchObject({
+      code: 'route-no-path',
+      context: result.status === 'rejected' ? result.context : undefined,
+    })
+  })
+
+  it('does not fabricate structured context for non-route failures', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+
+    const result = store.getState().beginPreview({ commands: [] })
+
+    expect(result).toMatchObject({ status: 'rejected', code: 'empty-transaction' })
+    expect(result).not.toHaveProperty('context')
+    expect(store.getState().diagnostics[0]).not.toHaveProperty('context')
+  })
+
+  it('copies structured no-path context through rejected execution diagnostics', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+
+    const result = store.getState().executeTransaction(canonicalMove('room-moving', 0, 4 * U))
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'structural-void' },
+    })
+    expect(store.getState().diagnostics[0]).toMatchObject({
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'structural-void' },
+    })
   })
 
   it('commits a preview once and rejects stale or route-reconciliation previews safely', () => {

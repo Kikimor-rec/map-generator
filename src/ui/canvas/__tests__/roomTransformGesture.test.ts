@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createMapDocumentV2,
   normalizedDocumentHash,
@@ -8,10 +8,16 @@ import {
 } from '../../../domain'
 import { createEditorStore } from '../../../store/editorStore'
 import {
+  createDirectRerouteFixture,
+  createPinnedStructuralVoidRerouteFixture,
+} from '../../../testing/canonicalRoutingFixtures'
+import {
   canvasDeltaToCanonical,
   canvasRectToCanonical,
   createRoomTransformGestureAdapter,
 } from '../roomTransformGesture'
+
+const U = 512
 
 function document(): MapDocumentV2 {
   return createMapDocumentV2({
@@ -151,6 +157,60 @@ describe('room transform gesture adapter', () => {
     expect(store.getState().document!.decks[0].rooms[0].geometry).toMatchObject({ x: 9 })
   })
 
+  it('deduplicates an identical snapped move without replacing gesture-owned preview identity', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const beginPreview = vi.fn(store.getState().beginPreview)
+    store.setState({ beginPreview })
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' })
+
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    const preview = store.getState().preview
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('noop')
+
+    expect(beginPreview).toHaveBeenCalledTimes(1)
+    expect(store.getState().preview).toBe(preview)
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().history).toHaveLength(1)
+  })
+
+  it.each([
+    [
+      'move',
+      (gesture: ReturnType<typeof createRoomTransformGestureAdapter>) =>
+        gesture.updateMove({ x: 0, y: U }),
+    ],
+    [
+      'resize',
+      (gesture: ReturnType<typeof createRoomTransformGestureAdapter>) =>
+        gesture.updateResize({
+          kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U,
+        }),
+    ],
+  ] as const)('%s preview visibly reroutes canonical path IDs and exactly matches commit', (
+    mode,
+    update,
+  ) => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-left'), mode,
+    })
+
+    expect(update(gesture)?.status).toBe('ready')
+    const preview = store.getState().preview!
+    const route = preview.candidate.decks[0].routes.find(value => value.id === 'route-direct')!
+    expect(route.path.points.length).toBeGreaterThan(2)
+    expect(route.path.segmentIds).not.toEqual(['direct-segment'])
+    expect(store.getState().history).toEqual([])
+
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(preview.candidateJson)
+    expect(store.getState().history).toHaveLength(1)
+  })
+
   it.each(['escape', 'pointercancel'] as const)(
     '%s cancellation restores exact committed JSON and hash',
     reason => {
@@ -205,6 +265,38 @@ describe('room transform gesture adapter', () => {
     expect(store.getState().history).toBe(history)
     expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
     expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('clears owned preview on no-path while retaining full context and committed identity', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(createPinnedStructuralVoidRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-moving'), mode: 'move',
+    })
+    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
+    const before = store.getState()
+
+    expect(gesture.updateMove({ x: 0, y: 4 * U })).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+    })
+
+    expect(store.getState().preview).toBeNull()
+    expect(store.getState().document).toBe(before.document)
+    expect(store.getState().history).toBe(before.history)
+    expect(store.getState().redoHistory).toBe(before.redoHistory)
+    expect(store.getState().diagnostics[0]).toMatchObject({
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        reason: 'structural-void',
+        blockerEntityIds: ['void-stub'],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+    expect(gesture.commit()).toBeNull()
   })
 
   it('rejects an update when committed document state changed after begin', () => {

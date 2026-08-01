@@ -8,10 +8,12 @@ import {
   normalizedDocumentJson,
   prepareEditorTransaction,
   type EditorRejectionCode,
+  type EditorRejectionContext,
   type EditorTransaction,
   type MapDependencyIndex,
   type MapDocumentV2,
   type PreparedEditorTransaction,
+  type RejectedEditorTransaction,
   type StableId,
 } from '../domain'
 
@@ -65,17 +67,25 @@ export interface EditorDiagnostic {
     | 'redo-patch-failed'
   readonly message: string
   readonly commandIndex?: number
+  readonly context?: EditorRejectionContext
 }
 
-export interface StoreRejectedResult {
+interface StoreRejectedResultBase {
   readonly status: 'rejected'
-  readonly code: EditorDiagnostic['code']
   readonly message: string
   readonly commandIndex: number
   readonly baseHash: string
   readonly nextHash: string
   readonly candidate: MapDocumentV2 | null
 }
+
+export type StoreRejectedResult = StoreRejectedResultBase & (
+  | { readonly code: 'route-no-path'; readonly context: EditorRejectionContext }
+  | {
+      readonly code: Exclude<EditorDiagnostic['code'], 'route-no-path'>
+      readonly context?: never
+    }
+)
 
 export type EditorStoreResult = PreparedEditorTransaction | StoreRejectedResult
 
@@ -131,16 +141,19 @@ const initialState: EditorStoreState = {
   diagnostics: [],
 }
 
-function diagnosticFromResult(result: StoreRejectedResult): EditorDiagnostic {
+function diagnosticFromResult(
+  result: StoreRejectedResult | RejectedEditorTransaction
+): EditorDiagnostic {
   return {
     code: result.code,
     message: result.message,
     ...(result.commandIndex >= 0 ? { commandIndex: result.commandIndex } : {}),
+    ...(result.code === 'route-no-path' ? { context: result.context } : {}),
   }
 }
 
 function rejectedResult(
-  code: StoreRejectedResult['code'],
+  code: Exclude<StoreRejectedResult['code'], 'route-no-path'>,
   message: string,
   document: MapDocumentV2 | null
 ): StoreRejectedResult {
@@ -266,13 +279,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
     if (prepared.status === 'rejected') {
       set({
         preview: null,
-        diagnostics: [
-          {
-            code: prepared.code,
-            message: prepared.message,
-            commandIndex: prepared.commandIndex,
-          },
-        ],
+        diagnostics: [diagnosticFromResult(prepared)],
       })
       return prepared
     }
@@ -433,20 +440,15 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
     }
 
     const prepared = prepareEditorTransaction(document, transaction)
-    if (prepared.status !== 'ready') {
+    if (prepared.status === 'rejected') {
       set({
         preview: null,
-        diagnostics:
-          prepared.status === 'rejected'
-            ? [
-                {
-                  code: prepared.code,
-                  message: prepared.message,
-                  commandIndex: prepared.commandIndex,
-                },
-              ]
-            : [],
+        diagnostics: [diagnosticFromResult(prepared)],
       })
+      return prepared
+    }
+    if (prepared.status === 'noop') {
+      set({ diagnostics: [] })
       return prepared
     }
 

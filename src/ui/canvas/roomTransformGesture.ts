@@ -37,6 +37,46 @@ export interface RoomTransformGestureAdapter {
   getActiveGesture(): RoomTransformGestureSnapshot | null
 }
 
+type RoomTransformCommand =
+  | {
+      readonly type: 'MoveRoom'
+      readonly deckId: StableId
+      readonly roomId: StableId
+      readonly delta: IntPoint
+    }
+  | {
+      readonly type: 'ResizeRoom'
+      readonly deckId: StableId
+      readonly roomId: StableId
+      readonly geometry: RectRoomGeometry
+    }
+
+function isSameTransformCommand(
+  preview: EditorPreview,
+  command: RoomTransformCommand
+): boolean {
+  if (preview.transaction.commands.length !== 1) return false
+  const previous = preview.transaction.commands[0]
+  if (
+    previous.type !== command.type ||
+    previous.deckId !== command.deckId ||
+    previous.roomId !== command.roomId
+  ) {
+    return false
+  }
+  if (previous.type === 'MoveRoom' && command.type === 'MoveRoom') {
+    return previous.delta.x === command.delta.x && previous.delta.y === command.delta.y
+  }
+  if (previous.type === 'ResizeRoom' && command.type === 'ResizeRoom') {
+    return previous.geometry.kind === command.geometry.kind &&
+      previous.geometry.x === command.geometry.x &&
+      previous.geometry.y === command.geometry.y &&
+      previous.geometry.width === command.geometry.width &&
+      previous.geometry.height === command.geometry.height
+  }
+  return false
+}
+
 function canonicalScale(gridSize: number): number {
   if (!Number.isFinite(gridSize) || gridSize <= 0) {
     throw new TypeError('Canvas grid size must be finite and positive')
@@ -103,19 +143,7 @@ export function createRoomTransformGestureAdapter(
 
   const update = (
     mode: RoomTransformGestureMode,
-    command:
-      | {
-          readonly type: 'MoveRoom'
-          readonly deckId: StableId
-          readonly roomId: StableId
-          readonly delta: IntPoint
-        }
-      | {
-          readonly type: 'ResizeRoom'
-          readonly deckId: StableId
-          readonly roomId: StableId
-          readonly geometry: RectRoomGeometry
-        }
+    command: RoomTransformCommand
   ): EditorStoreResult | null => {
     const gesture = active
     if (gesture === null || gesture.mode !== mode) return null
@@ -124,9 +152,18 @@ export function createRoomTransformGestureAdapter(
       active = null
       return staleResult(store, gesture)
     }
+    if (ownedPreview !== null && isSameTransformCommand(ownedPreview, command)) {
+      return {
+        status: 'noop',
+        baseHash: ownedPreview.candidateHash,
+        nextHash: ownedPreview.candidateHash,
+        candidate: ownedPreview.candidate,
+      }
+    }
 
     const result = store.getState().beginPreview({ commands: [command] })
-    ownedPreview = result.status === 'ready' ? store.getState().preview : null
+    if (result.status === 'ready') ownedPreview = store.getState().preview
+    if (result.status === 'rejected') ownedPreview = null
     return result
   }
 
