@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createCanonicalRoutingGeometryCache,
   createMapDocumentV2,
+  getRoomPortPosition,
   normalizedDocumentHash,
   normalizedDocumentJson,
   prepareEditorTransaction,
@@ -9,15 +11,25 @@ import {
   type MapDocumentV2,
   type MapDocumentV2Content,
 } from '..'
+import {
+  createRouteSegmentTraversabilityPredicate,
+  type RoutePortal,
+} from '../canonicalRouteRouter'
+import {
+  createDirectRerouteFixture,
+  createPinnedStructuralVoidRerouteFixture,
+} from '../../testing/canonicalRoutingFixtures'
+
+const U = 512
 
 const rectangle = {
   polygons: [
     {
       outer: [
-        { x: -100, y: -100 },
-        { x: 100, y: -100 },
-        { x: 100, y: 100 },
-        { x: -100, y: 100 },
+        { x: -2048, y: -2048 },
+        { x: 2048, y: -2048 },
+        { x: 2048, y: 2048 },
+        { x: -2048, y: 2048 },
       ],
       holes: [],
     },
@@ -296,11 +308,32 @@ function content(
 }
 
 const document = (options?: Parameters<typeof content>[0]) => createMapDocumentV2(content(options))
+const dependentRoomTransformDocument = () => {
+  const value = structuredClone(createDirectRerouteFixture())
+  const deck = value.decks[0]
+  ;(deck as { doors: typeof deck.doors }).doors = [{
+    id: ids('door-left'),
+    roomId: ids('room-left'),
+    portId: ids('port-left-east'),
+    semantic: 'standard door',
+    routeIds: [ids('route-direct')],
+    pressureBoundary: false,
+    exterior: false,
+  }]
+  const room = deck.rooms.find(candidate => candidate.id === 'room-left')!
+  const port = room.ports.find(candidate => candidate.id === 'port-left-east')!
+  ;(port as { doorId: ReturnType<typeof ids> }).doorId = ids('door-left')
+  const route = deck.routes.find(candidate => candidate.id === 'route-direct')!
+  ;(route as { startAnchor: typeof route.startAnchor }).startAnchor = {
+    kind: 'door', roomId: ids('room-left'), doorId: ids('door-left'),
+  }
+  return value
+}
 const ids = (value: string) => stableId(value)
 
 function ready(base: MapDocumentV2, command: EditorCommand) {
   const result = prepareEditorTransaction(base, { commands: [command] })
-  expect(result.status).toBe('ready')
+  if (result.status !== 'ready') throw new Error(result.message)
   return result.candidate
 }
 
@@ -319,11 +352,57 @@ function attachBranch(base: MapDocumentV2) {
   })
 }
 
+function routePortal(document: MapDocumentV2, endpoint: 'start' | 'end'): RoutePortal | undefined {
+  const deck = document.decks[0]
+  const route = deck.routes.find(candidate => candidate.id === 'route-direct')!
+  const anchor = endpoint === 'start' ? route.startAnchor : route.endAnchor
+  if (anchor.kind !== 'roomPort') return undefined
+  const room = deck.rooms.find(candidate => candidate.id === anchor.roomId)!
+  if (room.geometry.kind !== 'rect') throw new Error('Fixture room must be rectangular')
+  const port = room.ports.find(candidate => candidate.id === anchor.portId)!
+  return {
+    roomId: room.id,
+    terminal: getRoomPortPosition(room.geometry, port),
+    wallSide: port.side,
+  }
+}
+
+function expectDirectRouteTraversable(document: MapDocumentV2): void {
+  const deck = document.decks[0]
+  const route = deck.routes.find(candidate => candidate.id === 'route-direct')!
+  const geometry = createCanonicalRoutingGeometryCache().get(
+    normalizedDocumentHash(document),
+    deck,
+  )
+  const input = {
+    geometry,
+    route,
+    deckRoutes: deck.routes,
+    deckLayers: deck.layers,
+    documentLocks: document.locks,
+  }
+  const base = createRouteSegmentTraversabilityPredicate(input)
+  const startPortal = routePortal(document, 'start')
+  const endPortal = routePortal(document, 'end')
+  const start = startPortal === undefined
+    ? base
+    : createRouteSegmentTraversabilityPredicate({ ...input, portal: startPortal })
+  const end = endPortal === undefined
+    ? base
+    : createRouteSegmentTraversabilityPredicate({ ...input, portal: endPortal })
+
+  for (let index = 1; index < route.path.points.length; index += 1) {
+    const previous = route.path.points[index - 1].position
+    const point = route.path.points[index].position
+    expect(base(previous, point) || start(previous, point) || end(point, previous)).toBe(true)
+  }
+}
+
 describe('prepareEditorTransaction', () => {
   it('normalizes applied documents and suppresses normalized JSON no-ops', () => {
     const base = document()
     const supplied = structuredClone(base)
-    supplied.decks[0].facilityEnvelope.geometry.polygons[0].outer.push({ x: -100, y: -100 })
+    supplied.decks[0].facilityEnvelope.geometry.polygons[0].outer.push({ x: -2048, y: -2048 })
 
     const result = prepareEditorTransaction(base, {
       commands: [{ type: 'ApplyGeneratedMap', document: supplied }],
@@ -334,14 +413,8 @@ describe('prepareEditorTransaction', () => {
     expect(result.baseHash).toBe(result.nextHash)
   })
 
-  it('moves rect and polygon rooms without mutating the base', () => {
+  it('moves unattached polygon rooms without mutating the base', () => {
     const base = document()
-    const moved = ready(base, {
-      type: 'MoveRoom',
-      deckId: ids('deck'),
-      roomId: ids('room'),
-      delta: { x: 5, y: 0 },
-    })
     const polygonMoved = ready(base, {
       type: 'MoveRoom',
       deckId: ids('deck'),
@@ -350,10 +423,6 @@ describe('prepareEditorTransaction', () => {
     })
 
     expect(base.decks[0].rooms[0].geometry).toMatchObject({ x: 0, y: 0 })
-    expect(moved.decks[0].rooms[0].geometry).toMatchObject({ x: 5, y: 0 })
-    expect(moved.decks[0].routes[0].path.points[0].position).toEqual({ x: 15, y: 5 })
-    expect(moved.decks[0].doors).toEqual(base.decks[0].doors)
-    expect(moved.decks[0].pressure).toEqual(base.decks[0].pressure)
     const polygonGeometry = polygonMoved.decks[0].rooms[1].geometry
     expect(polygonGeometry.kind).toBe('polygon')
     if (polygonGeometry.kind === 'polygon') {
@@ -362,19 +431,138 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('resizes rect rooms while preserving wall-local doors and pressure metadata', () => {
-    const base = document()
+    const base = dependentRoomTransformDocument()
     const candidate = ready(base, {
       type: 'ResizeRoom',
-      deckId: ids('deck'),
-      roomId: ids('room'),
-      geometry: { kind: 'rect', x: 0, y: 0, width: 15, height: 10 },
+      deckId: ids('deck-main'),
+      roomId: ids('room-left'),
+      geometry: { kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
     })
 
     expect(candidate.decks[0].rooms[0].ports).toEqual(base.decks[0].rooms[0].ports)
-    expect(candidate.decks[0].rooms[0].pressureCompartmentId).toBe('inside')
     expect(candidate.decks[0].doors).toEqual(base.decks[0].doors)
     expect(candidate.decks[0].pressure).toEqual(base.decks[0].pressure)
-    expect(candidate.decks[0].routes[0].path.points[0].position).toEqual({ x: 15, y: 5 })
+    expect(candidate.decks[0].routes[0].path.points[0].position).toEqual({ x: 4 * U, y: 6 * U })
+  })
+
+  it.each([
+    [
+      'move',
+      {
+        type: 'MoveRoom',
+        deckId: ids('deck-main'),
+        roomId: ids('room-left'),
+        delta: { x: 0, y: U },
+      },
+      { kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
+    ],
+    [
+      'resize',
+      {
+        type: 'ResizeRoom',
+        deckId: ids('deck-main'),
+        roomId: ids('room-left'),
+        geometry: { kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
+      },
+      { kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
+    ],
+  ] as const)('atomically reroutes an eligible room %s with new bends', (_, command, geometry) => {
+    const base = createDirectRerouteFixture()
+    const baseJson = normalizedDocumentJson(base)
+    const unrelatedJson = JSON.stringify(
+      base.decks[0].routes.find(route => route.id === 'route-unrelated'),
+    )
+
+    const result = prepareEditorTransaction(base, { commands: [command] })
+
+    if (result.status !== 'ready') throw new Error(result.message)
+    expect(result.status).toBe('ready')
+    const deck = result.candidate.decks[0]
+    const route = deck.routes.find(candidate => candidate.id === 'route-direct')!
+    expect(deck.rooms.find(room => room.id === 'room-left')!.geometry).toEqual(geometry)
+    expect(route.path.points.length).toBeGreaterThan(2)
+    expect(route.path.points[0].position).not.toEqual(base.decks[0].routes[0].path.points[0].position)
+    expectDirectRouteTraversable(result.candidate)
+    expect(JSON.stringify(deck.routes.find(candidate => candidate.id === 'route-unrelated')))
+      .toBe(unrelatedJson)
+    expect(normalizedDocumentJson(base)).toBe(baseJson)
+    expect(result.baseHash).toBe(normalizedDocumentHash(base))
+    expect(result.nextHash).toBe(normalizedDocumentHash(result.candidate))
+  })
+
+  it('returns typed no-path context without exposing partial room or route changes', () => {
+    const base = createPinnedStructuralVoidRerouteFixture()
+    const baseJson = normalizedDocumentJson(base)
+    const baseHash = normalizedDocumentHash(base)
+
+    const result = prepareEditorTransaction(base, {
+      commands: [{
+        type: 'MoveRoom',
+        deckId: ids('deck-main'),
+        roomId: ids('room-moving'),
+        delta: { x: 0, y: 2048 },
+      }],
+    })
+
+    expect(result).toEqual({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 3072, y: 5120 }, end: { x: 5120, y: 3072 } },
+        reason: 'structural-void',
+        blockerEntityIds: ['void-stub'],
+        repairHints: ['cancel', 'move-room'],
+      },
+      message: 'No canonical path for route route-direct: structural-void',
+      commandIndex: 0,
+      baseHash,
+      nextHash: baseHash,
+      candidate: base,
+    })
+    expect(result.candidate).toBe(base)
+    expect(normalizedDocumentJson(result.candidate)).toBe(baseJson)
+  })
+
+  it.each([
+    [
+      'corridor-point topology',
+      createDirectRerouteFixture({ corridorPointTopology: 'outgoing' }),
+      { type: 'MoveRoom', deckId: ids('deck-main'), roomId: ids('room-left'), delta: { x: 0, y: U } },
+      'route-reconciliation-required',
+      'Route route-direct requires corridor-point reconciliation',
+    ],
+    [
+      'route lock',
+      createDirectRerouteFixture({ mutationLockTarget: 'route-direct' }),
+      { type: 'MoveRoom', deckId: ids('deck-main'), roomId: ids('room-left'), delta: { x: 0, y: U } },
+      'document-locked',
+      'Entity is locked',
+    ],
+    [
+      'fractional anchor',
+      createDirectRerouteFixture(),
+      {
+        type: 'ResizeRoom',
+        deckId: ids('deck-main'),
+        roomId: ids('room-left'),
+        geometry: { kind: 'rect', x: 3 * U, y: 3 * U, width: 2 * U, height: 2049 },
+      },
+      'route-reconciliation-required',
+      'Route route-direct has an unsupported non-integer canonical anchor',
+    ],
+  ] as const)('preserves atomic router rejection for %s', (_, base, command, code, message) => {
+    const baseJson = normalizedDocumentJson(base)
+    const baseHash = normalizedDocumentHash(base)
+
+    const result = prepareEditorTransaction(base, { commands: [command] })
+
+    expect(result).toMatchObject({
+      status: 'rejected', code, message, baseHash, nextHash: baseHash, candidate: base,
+    })
+    expect('context' in result).toBe(false)
+    expect(normalizedDocumentJson(result.candidate)).toBe(baseJson)
   })
 
   it('rejects attached polygon movement and resize of polygon rooms', () => {
@@ -641,7 +829,7 @@ describe('prepareEditorTransaction', () => {
     ).toMatchObject({ status: 'rejected', code: 'path-point-locked' })
   })
 
-  it('rejects invalid targets and endpoint geometry', () => {
+  it('rejects invalid targets and attachment endpoint geometry', () => {
     const base = document()
     const missing = prepareEditorTransaction(base, {
       commands: [
@@ -651,16 +839,6 @@ describe('prepareEditorTransaction', () => {
           routeId: ids('route-free'),
           endpoint: 'start',
           anchor: { kind: 'junction', junctionId: ids('missing') },
-        },
-      ],
-    })
-    const diagonal = prepareEditorTransaction(base, {
-      commands: [
-        {
-          type: 'MoveRoom',
-          deckId: ids('deck'),
-          roomId: ids('room'),
-          delta: { x: 0, y: 1 },
         },
       ],
     })
@@ -680,11 +858,6 @@ describe('prepareEditorTransaction', () => {
     expect(invalidAttachmentGeometry).toMatchObject({
       status: 'rejected',
       code: 'route-reconciliation-required',
-    })
-    expect(diagonal).toMatchObject({
-      status: 'rejected',
-      code: 'route-reconciliation-required',
-      candidate: base,
     })
   })
 
@@ -889,7 +1062,7 @@ describe('prepareEditorTransaction', () => {
           type: 'MoveRoom',
           deckId: ids('deck'),
           roomId: ids('room'),
-          delta: { x: 0, y: 1 },
+          delta: { x: Number.NaN, y: 1 },
         },
       ],
     })

@@ -1,4 +1,8 @@
 import { normalizedDocumentHash, normalizedDocumentJson } from './documentFingerprint'
+import {
+  rerouteCanonicalRoomRoutes,
+  type RouteNoPathContext,
+} from './canonicalRouteRouter'
 import { createMapDependencyIndex } from './mapDependencyIndex'
 import {
   getRoomPortPosition,
@@ -58,8 +62,11 @@ export type EditorRejectionCode =
   | 'invalid-target'
   | 'invalid-geometry'
   | 'path-point-locked'
+  | 'route-no-path'
   | 'route-reconciliation-required'
   | 'validation-failed'
+
+export type EditorRejectionContext = RouteNoPathContext
 
 interface EditorTransactionBaseResult {
   readonly baseHash: string
@@ -75,12 +82,19 @@ export interface NoopEditorTransaction extends EditorTransactionBaseResult {
   readonly status: 'noop'
 }
 
-export interface RejectedEditorTransaction extends EditorTransactionBaseResult {
+interface RejectedEditorTransactionBase extends EditorTransactionBaseResult {
   readonly status: 'rejected'
-  readonly code: EditorRejectionCode
   readonly message: string
   readonly commandIndex: number
 }
+
+export type RejectedEditorTransaction = RejectedEditorTransactionBase & (
+  | { readonly code: 'route-no-path'; readonly context: EditorRejectionContext }
+  | {
+      readonly code: Exclude<EditorRejectionCode, 'route-no-path'>
+      readonly context?: never
+    }
+)
 
 export type PreparedEditorTransaction =
   | ReadyEditorTransaction
@@ -88,11 +102,19 @@ export type PreparedEditorTransaction =
   | RejectedEditorTransaction
 
 class CommandRejection extends Error {
+  readonly code: EditorRejectionCode
+  readonly context?: EditorRejectionContext
+
+  constructor(code: 'route-no-path', message: string, context: EditorRejectionContext)
+  constructor(code: Exclude<EditorRejectionCode, 'route-no-path'>, message: string)
   constructor(
-    readonly code: EditorRejectionCode,
-    message: string
+    code: EditorRejectionCode,
+    message: string,
+    context?: EditorRejectionContext,
   ) {
     super(message)
+    this.code = code
+    this.context = context
   }
 }
 
@@ -375,37 +397,6 @@ function reconcileRouteDependents(
   return { affected, changed }
 }
 
-function reconcileRoomRoutes(
-  document: MapDocumentV2,
-  deck: MapDeck,
-  roomId: StableId
-): readonly StableId[] {
-  const affected = createMapDependencyIndex(document).routesAffectedByRoom(deck.id, roomId)
-  const directRouteIds = new Set<StableId>()
-  const changed = new Set<StableId>()
-  for (const routeId of affected) {
-    const route = getRoute(deck, routeId)
-    for (const endpoint of ['start', 'end'] as const) {
-      const anchor = endpointAnchor(route, endpoint)
-      if (
-        (anchor.kind !== 'roomPort' && anchor.kind !== 'door') ||
-        anchor.roomId !== roomId
-      ) {
-        continue
-      }
-      directRouteIds.add(route.id)
-      const next = anchorPosition(deck, route.id, anchor)
-      if (!pointEquals(next, endpointPoint(route, endpoint))) {
-        setEndpointPosition(route, endpoint, next)
-        changed.add(route.id)
-      }
-    }
-  }
-  const downstream = reconcileRouteDependents(document, deck, [...directRouteIds].sort())
-  for (const routeId of downstream.changed) changed.add(routeId)
-  return [...changed].sort()
-}
-
 function addId(values: readonly StableId[], id: StableId): readonly StableId[] {
   return values.includes(id) ? values : [...values, id]
 }
@@ -580,6 +571,9 @@ function applyCommand(document: MapDocumentV2, command: EditorCommand): MapDocum
       ],
       ['geometry', 'routes']
     )
+    const originalDocument = room.geometry.kind === 'rect'
+      ? structuredClone(document) as MapDocumentV2
+      : undefined
     if (command.type === 'ResizeRoom') {
       ;(room as { geometry: RectRoomGeometry }).geometry = command.geometry
     } else if (room.geometry.kind === 'rect') {
@@ -598,13 +592,19 @@ function applyCommand(document: MapDocumentV2, command: EditorCommand): MapDocum
         }
       }
     }
-    const changedRouteIds = reconcileRoomRoutes(document, deck, room.id)
-    assertUnlocked(
-      document,
-      deck,
-      changedRouteIds.map(id => ({ kind: 'route' as const, id })),
-      ['geometry', 'routes']
-    )
+    if (originalDocument !== undefined) {
+      const rerouted = rerouteCanonicalRoomRoutes(originalDocument, deck, room.id)
+      if (!rerouted.ok) {
+        if (rerouted.code === 'route-no-path') {
+          throw new CommandRejection(rerouted.code, rerouted.message, rerouted.context)
+        }
+        throw new CommandRejection(rerouted.code, rerouted.message)
+      }
+      return {
+        ...document,
+        decks: document.decks.map(candidate => candidate.id === deck.id ? rerouted.deck : candidate),
+      }
+    }
     return document
   }
 
@@ -686,6 +686,18 @@ export function prepareEditorTransaction(
               'validation-failed',
               error instanceof Error ? error.message : 'Candidate validation failed'
             )
+      if (rejection.code === 'route-no-path') {
+        return {
+          status: 'rejected',
+          code: rejection.code,
+          context: rejection.context!,
+          message: rejection.message,
+          commandIndex: index,
+          baseHash,
+          nextHash: baseHash,
+          candidate: base,
+        }
+      }
       return {
         status: 'rejected',
         code: rejection.code,

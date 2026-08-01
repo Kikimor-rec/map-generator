@@ -2,9 +2,11 @@ export {
   CANONICAL_ROUTE_LATTICE_UNITS,
   createCanonicalRoutingGeometryCache,
   projectToHalfCell,
+  rerouteCanonicalRoomRoutes,
   terminalConnectorCandidates,
 } from './canonicalRouteRouter'
 export type {
+  CanonicalRouteRouterResult,
   CanonicalRoutingGeometryCache,
   CanonicalRoutingStaticGeometry,
   RouteNoPathContext,
