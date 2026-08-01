@@ -146,8 +146,10 @@ worker.
 - Connector fixtures cover explicit physical arbitrary IDs, discriminator-free
   historical data, explicit-wins behavior, and mixed decks.
 
-## 11. Deferred work
+## 11. Canonical import boundary
 
-`MapDocumentV2`, runtime migrations, and `importGeneratedMap` remain Phase 2.
-Editable topology, corridor attachment/rerouting, and door manipulation remain
-later editor phases. Phase 1 keeps the current `MapJSON` bridge.
+Phase 2 is implemented: `MapDocumentV2`, strict runtime parsing and
+`importGeneratedMap` convert the current `MapJSON` bridge into canonical fixed
+point geometry while preserving IDs and pressure topology. Editable command
+transactions, corridor attachment/rerouting and door manipulation remain later
+editor phases.

@@ -1,801 +1,507 @@
-import { create } from 'zustand'
-import { v4 as uuid } from 'uuid'
+import { applyPatches, enablePatches, produceWithPatches, type Patch } from 'immer'
+import { create, type StateCreator } from 'zustand'
+import { createStore } from 'zustand/vanilla'
 import {
-  type MapProject,
-  type Room,
-  type Corridor,
-  type MapObject,
-  type Deck,
-  type Layer,
-  type Viewport,
-  type Selection,
-  type MapTheme,
-  type RoomPreset,
-  EditorTool,
-  RoomType,
-  LayerType,
-  MapThemeId,
-  MAP_THEMES,
-  DEFAULT_LAYERS,
-  type Point,
-  type Rect,
-} from '@core/types'
+  createMapDependencyIndex,
+  normalizeMapDocumentV2,
+  normalizedDocumentHash,
+  normalizedDocumentJson,
+  prepareEditorTransaction,
+  type EditorRejectionCode,
+  type EditorTransaction,
+  type MapDependencyIndex,
+  type MapDocumentV2,
+  type PreparedEditorTransaction,
+  type StableId,
+} from '../domain'
 
-// ============================================================================
-// Store Types
-// ============================================================================
+enablePatches()
 
-interface HistoryEntry {
-  decks: Deck[]
-  timestamp: number
+export interface EditorViewport {
+  readonly x: number
+  readonly y: number
+  readonly zoom: number
 }
 
-interface EditorState {
-  // Project
-  project: MapProject | null
-  isDirty: boolean
-  
-  // Current deck
-  activeDeckId: string | null
-  
-  // Viewport
-  viewport: Viewport
-  
-  // Tool state
-  activeTool: EditorTool
-  activeRoomType: RoomType
-  
-  // Selection
-  selection: Selection
-  hoveredId: string | null
-  
-  // Drawing state
-  isDrawing: boolean
-  drawStartPoint: Point | null
-  drawCurrentPoint: Point | null
-  
-  // Layers
-  layers: Layer[]
-  activeLayerId: LayerType
-  
-  // Theme
-  activeTheme: MapTheme
-  
-  // Presets
-  presets: RoomPreset[]
-  
-  // History for undo/redo
-  history: HistoryEntry[]
-  historyIndex: number
-  
-  // UI State
-  showGrid: boolean
-  snapToGrid: boolean
-  gridSize: number
+export interface EditorSelection {
+  readonly kind: string
+  readonly ids: readonly StableId[]
 }
 
-interface EditorActions {
-  // Project actions
-  newProject: (name: string) => void
-  loadProject: (project: MapProject) => void
-  saveProject: () => MapProject | null
-  
-  // Deck actions
-  addDeck: (name: string) => void
-  removeDeck: (deckId: string) => void
-  setActiveDeck: (deckId: string) => void
-  
-  // Room actions
-  addRoom: (room: Omit<Room, 'id'>) => string
-  updateRoom: (roomId: string, updates: Partial<Room>) => void
-  removeRoom: (roomId: string) => void
-  
-  // Corridor actions
-  addCorridor: (corridor: Omit<Corridor, 'id'>) => string
-  updateCorridor: (corridorId: string, updates: Partial<Corridor>) => void
-  removeCorridor: (corridorId: string) => void
-  
-  // Object actions
-  addObject: (roomId: string, object: Omit<MapObject, 'id'>) => string
-  updateObject: (roomId: string, objectId: string, updates: Partial<MapObject>) => void
-  removeObject: (roomId: string, objectId: string) => void
-  
-  // Tool actions
-  setActiveTool: (tool: EditorTool) => void
-  setActiveRoomType: (type: RoomType) => void
-  
-  // Selection actions
-  select: (type: Selection['type'], ids: string[]) => void
-  clearSelection: () => void
-  setHovered: (id: string | null) => void
-  
-  // Drawing actions
-  startDrawing: (point: Point) => void
-  updateDrawing: (point: Point) => void
-  finishDrawing: () => Rect | null
-  cancelDrawing: () => void
-  
-  // Viewport actions
-  setViewport: (viewport: Partial<Viewport>) => void
-  zoomIn: () => void
-  zoomOut: () => void
-  resetViewport: () => void
-  
-  // Layer actions
-  setLayerVisibility: (layerId: LayerType, visible: boolean) => void
-  setLayerLocked: (layerId: LayerType, locked: boolean) => void
-  setActiveLayer: (layerId: LayerType) => void
-  
-  // Theme actions
-  setTheme: (themeId: MapThemeId) => void
-  
-  // Grid actions
-  toggleGrid: () => void
-  toggleSnapToGrid: () => void
-  setGridSize: (size: number) => void
-  
-  // History actions
-  undo: () => void
-  redo: () => void
-  pushHistory: () => void
-  
-  // Utility
-  getActiveDeck: () => Deck | null
-  snapPoint: (point: Point) => Point
+export interface EditorHover {
+  readonly kind: string
+  readonly id: StableId
 }
 
-type EditorStore = EditorState & EditorActions
+export interface EditorHistoryEntry {
+  readonly transaction: EditorTransaction
+  readonly patches: readonly Patch[]
+  readonly inversePatches: readonly Patch[]
+  readonly beforeHash: string
+  readonly beforeJson: string
+  readonly afterHash: string
+  readonly afterJson: string
+}
 
-// ============================================================================
-// Initial State
-// ============================================================================
+export interface EditorPreview {
+  readonly transaction: EditorTransaction
+  readonly baseHash: string
+  readonly baseJson: string
+  readonly candidate: MapDocumentV2
+  readonly candidateHash: string
+  readonly candidateJson: string
+}
 
-const initialState: EditorState = {
-  project: null,
+export interface EditorDiagnostic {
+  readonly code:
+    | EditorRejectionCode
+    | 'document-not-loaded'
+    | 'preview-not-started'
+    | 'stale-preview'
+    | 'commit-verification-failed'
+    | 'undo-fingerprint-mismatch'
+    | 'undo-patch-failed'
+    | 'redo-fingerprint-mismatch'
+    | 'redo-patch-failed'
+  readonly message: string
+  readonly commandIndex?: number
+}
+
+export interface StoreRejectedResult {
+  readonly status: 'rejected'
+  readonly code: EditorDiagnostic['code']
+  readonly message: string
+  readonly commandIndex: number
+  readonly baseHash: string
+  readonly nextHash: string
+  readonly candidate: MapDocumentV2 | null
+}
+
+export type EditorStoreResult = PreparedEditorTransaction | StoreRejectedResult
+
+export interface EditorStoreState {
+  readonly document: MapDocumentV2 | null
+  readonly dependencyIndex: MapDependencyIndex | null
+  readonly savedDocumentJson: string | null
+  readonly isDirty: boolean
+  readonly history: readonly EditorHistoryEntry[]
+  readonly redoHistory: readonly EditorHistoryEntry[]
+
+  readonly activeDeckId: StableId | null
+  readonly viewport: EditorViewport
+  readonly selection: EditorSelection | null
+  readonly hover: EditorHover | null
+
+  readonly preview: EditorPreview | null
+  readonly diagnostics: readonly EditorDiagnostic[]
+}
+
+export interface EditorStoreActions {
+  bootstrapDocument(document: MapDocumentV2): boolean
+  loadDocumentBaseline(document: MapDocumentV2): void
+  markSaved(): void
+  executeTransaction(transaction: EditorTransaction): EditorStoreResult
+  undo(): boolean
+  redo(): boolean
+
+  setActiveDeckId(deckId: StableId | null): void
+  setViewport(viewport: Partial<EditorViewport>): void
+  setSelection(selection: EditorSelection | null): void
+  setHover(hover: EditorHover | null): void
+
+  beginPreview(transaction: EditorTransaction): EditorStoreResult
+  commitPreview(): EditorStoreResult
+  cancelPreview(): void
+}
+
+export type EditorStore = EditorStoreState & EditorStoreActions
+
+const initialState: EditorStoreState = {
+  document: null,
+  dependencyIndex: null,
+  savedDocumentJson: null,
   isDirty: false,
+  history: [],
+  redoHistory: [],
   activeDeckId: null,
   viewport: { x: 0, y: 0, zoom: 1 },
-  activeTool: EditorTool.Select,
-  activeRoomType: RoomType.Generic,
-  selection: { type: null, ids: [] },
-  hoveredId: null,
-  isDrawing: false,
-  drawStartPoint: null,
-  drawCurrentPoint: null,
-  layers: [...DEFAULT_LAYERS],
-  activeLayerId: LayerType.Structure,
-  activeTheme: MAP_THEMES[MapThemeId.Blueprint],
-  presets: [],
-  history: [],
-  historyIndex: -1,
-  showGrid: true,
-  snapToGrid: true,
-  gridSize: 32,
+  selection: null,
+  hover: null,
+  preview: null,
+  diagnostics: [],
 }
 
-// ============================================================================
-// Store Implementation (without immer - direct state updates)
-// ============================================================================
+function diagnosticFromResult(result: StoreRejectedResult): EditorDiagnostic {
+  return {
+    code: result.code,
+    message: result.message,
+    ...(result.commandIndex >= 0 ? { commandIndex: result.commandIndex } : {}),
+  }
+}
 
-export const useEditorStore = create<EditorStore>()((set, get) => ({
+function rejectedResult(
+  code: StoreRejectedResult['code'],
+  message: string,
+  document: MapDocumentV2 | null
+): StoreRejectedResult {
+  const hash = document === null ? '' : normalizedDocumentHash(document)
+  return {
+    status: 'rejected',
+    code,
+    message,
+    commandIndex: -1,
+    baseHash: hash,
+    nextHash: hash,
+    candidate: document,
+  }
+}
+
+function fingerprintsMatch(document: MapDocumentV2, hash: string, json: string): boolean {
+  return normalizedDocumentHash(document) === hash && normalizedDocumentJson(document) === json
+}
+
+function entityExists(document: MapDocumentV2, kind: string, id: StableId): boolean {
+  if (kind === 'deck') return document.decks.some(deck => deck.id === id)
+  for (const deck of document.decks) {
+    if (kind === 'envelope' && deck.facilityEnvelope.id === id) return true
+    if (kind === 'structuralVoid' && deck.structuralVoids.some(value => value.id === id)) return true
+    if (kind === 'zone' && deck.zonePolygons.some(value => value.id === id)) return true
+    if (kind === 'room' && deck.rooms.some(value => value.id === id)) return true
+    if (kind === 'port' && deck.rooms.some(room => room.ports.some(value => value.id === id))) {
+      return true
+    }
+    if (kind === 'door' && deck.doors.some(value => value.id === id)) return true
+    if ((kind === 'route' || kind === 'corridor') && deck.routes.some(value => value.id === id)) {
+      return true
+    }
+    if (kind === 'junction' && deck.junctions.some(value => value.id === id)) return true
+    if (kind === 'layer' && deck.layers.some(value => value.id === id)) return true
+  }
+  return false
+}
+
+function reconciledViewState(state: EditorStore, document: MapDocumentV2) {
+  const activeDeckId = document.decks.some(deck => deck.id === state.activeDeckId)
+    ? state.activeDeckId
+    : (document.decks[0]?.id ?? null)
+  const selection =
+    state.selection !== null &&
+    state.selection.ids.every(id => entityExists(document, state.selection!.kind, id))
+      ? state.selection
+      : null
+  const hover =
+    state.hover !== null && entityExists(document, state.hover.kind, state.hover.id)
+      ? state.hover
+      : null
+  return { activeDeckId, selection, hover }
+}
+
+function historyFailure(
+  code: EditorDiagnostic['code'],
+  message: string
+): readonly EditorDiagnostic[] {
+  return [{ code, message }]
+}
+
+const MAX_HISTORY_ENTRIES = 50
+
+const createEditorState: StateCreator<EditorStore> = (set, get) => ({
   ...initialState,
 
-  // ========================================================================
-  // Project Actions
-  // ========================================================================
-  
-  newProject: (name: string) => {
-    const projectId = uuid()
-    const deckId = uuid()
-    
-    const newDecks: Deck[] = [{
-      id: deckId,
-      name: 'Deck 1',
-      level: 1,
-      rooms: [],
-      corridors: [],
-    }]
-    
+  bootstrapDocument: suppliedDocument => {
+    if (get().document !== null) return false
+    const document = normalizeMapDocumentV2(suppliedDocument)
+    const savedDocumentJson = normalizedDocumentJson(document)
     set({
-      project: {
-        id: projectId,
-        name,
-        description: '',
-        version: '1.0.0',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
-        gridSize: 32,
-        decks: newDecks,
-        layers: [...DEFAULT_LAYERS],
-        theme: MAP_THEMES[MapThemeId.Blueprint],
-        metadata: {},
-      },
-      activeDeckId: deckId,
+      document,
+      dependencyIndex: createMapDependencyIndex(document),
+      savedDocumentJson,
       isDirty: false,
-      history: [{
-        decks: JSON.parse(JSON.stringify(newDecks)),
-        timestamp: Date.now(),
-      }],
-      historyIndex: 0,
+      history: [],
+      redoHistory: [],
+      activeDeckId: document.decks[0]?.id ?? null,
+      preview: null,
+      diagnostics: [],
     })
+    return true
   },
 
-  loadProject: (project: MapProject) => {
+  loadDocumentBaseline: suppliedDocument => {
+    const document = normalizeMapDocumentV2(suppliedDocument)
+    const savedDocumentJson = normalizedDocumentJson(document)
     set({
-      project,
-      activeDeckId: project.decks[0]?.id ?? null,
-      layers: project.layers,
-      activeTheme: project.theme,
-      gridSize: project.gridSize,
+      document,
+      dependencyIndex: createMapDependencyIndex(document),
+      savedDocumentJson,
       isDirty: false,
-      history: [{
-        decks: JSON.parse(JSON.stringify(project.decks)),
-        timestamp: Date.now(),
-      }],
-      historyIndex: 0,
+      history: [],
+      redoHistory: [],
+      activeDeckId: document.decks[0]?.id ?? null,
+      preview: null,
+      diagnostics: [],
+      selection: null,
+      hover: null,
     })
   },
 
-  saveProject: () => {
-    const { project } = get()
-    if (!project) return null
-    
-    const updatedProject = {
-      ...project,
-      updatedAt: new Date().toISOString(),
+  markSaved: () => {
+    const document = get().document
+    if (document === null) return
+    set({ savedDocumentJson: normalizedDocumentJson(document), isDirty: false })
+  },
+
+  executeTransaction: transaction => {
+    const state = get()
+    if (state.document === null) {
+      const result = rejectedResult(
+        'document-not-loaded',
+        'A document must be bootstrapped before executing editor commands',
+        null
+      )
+      set({ preview: null, diagnostics: [diagnosticFromResult(result)] })
+      return result
     }
-    
-    set({ project: updatedProject, isDirty: false })
-    return updatedProject
-  },
 
-  // ========================================================================
-  // Deck Actions
-  // ========================================================================
-
-  addDeck: (name: string) => {
-    const { project } = get()
-    if (!project) return
-    
-    const deckId = uuid()
-    const newDeck: Deck = {
-      id: deckId,
-      name,
-      level: project.decks.length + 1,
-      rooms: [],
-      corridors: [],
-    }
-    
-    set({
-      project: {
-        ...project,
-        decks: [...project.decks, newDeck],
-      },
-      activeDeckId: deckId,
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  removeDeck: (deckId: string) => {
-    const { project, activeDeckId } = get()
-    if (!project || project.decks.length <= 1) return
-    
-    const newDecks = project.decks.filter(d => d.id !== deckId)
-    const newActiveDeckId = activeDeckId === deckId ? newDecks[0]?.id ?? null : activeDeckId
-    
-    set({
-      project: {
-        ...project,
-        decks: newDecks,
-      },
-      activeDeckId: newActiveDeckId,
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  setActiveDeck: (deckId: string) => {
-    set({ activeDeckId: deckId })
-  },
-
-  // ========================================================================
-  // Room Actions
-  // ========================================================================
-
-  addRoom: (room: Omit<Room, 'id'>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return ''
-    
-    const roomId = uuid()
-    const newRoom: Room = { ...room, id: roomId }
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? { ...deck, rooms: [...deck.rooms, newRoom] }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-    return roomId
-  },
-
-  updateRoom: (roomId: string, updates: Partial<Room>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? {
-                ...deck,
-                rooms: deck.rooms.map(room =>
-                  room.id === roomId ? { ...room, ...updates } : room
-                ),
-              }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  removeRoom: (roomId: string) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? { ...deck, rooms: deck.rooms.filter(r => r.id !== roomId) }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  // ========================================================================
-  // Corridor Actions
-  // ========================================================================
-
-  addCorridor: (corridor: Omit<Corridor, 'id'>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return ''
-    
-    const corridorId = uuid()
-    const newCorridor: Corridor = { ...corridor, id: corridorId }
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? { ...deck, corridors: [...deck.corridors, newCorridor] }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-    return corridorId
-  },
-
-  updateCorridor: (corridorId: string, updates: Partial<Corridor>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? {
-                ...deck,
-                corridors: deck.corridors.map(corridor =>
-                  corridor.id === corridorId ? { ...corridor, ...updates } : corridor
-                ),
-              }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  removeCorridor: (corridorId: string) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? { ...deck, corridors: deck.corridors.filter(c => c.id !== corridorId) }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  // ========================================================================
-  // Object Actions
-  // ========================================================================
-
-  addObject: (roomId: string, object: Omit<MapObject, 'id'>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return ''
-    
-    const objectId = uuid()
-    const newObject: MapObject = { ...object, id: objectId }
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? {
-                ...deck,
-                rooms: deck.rooms.map(room =>
-                  room.id === roomId
-                    ? { ...room, objects: [...room.objects, newObject] }
-                    : room
-                ),
-              }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-    return objectId
-  },
-
-  updateObject: (roomId: string, objectId: string, updates: Partial<MapObject>) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? {
-                ...deck,
-                rooms: deck.rooms.map(room =>
-                  room.id === roomId
-                    ? {
-                        ...room,
-                        objects: room.objects.map(obj =>
-                          obj.id === objectId ? { ...obj, ...updates } : obj
-                        ),
-                      }
-                    : room
-                ),
-              }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  removeObject: (roomId: string, objectId: string) => {
-    const { project, activeDeckId } = get()
-    if (!project || !activeDeckId) return
-    
-    set({
-      project: {
-        ...project,
-        decks: project.decks.map(deck => 
-          deck.id === activeDeckId
-            ? {
-                ...deck,
-                rooms: deck.rooms.map(room =>
-                  room.id === roomId
-                    ? { ...room, objects: room.objects.filter(o => o.id !== objectId) }
-                    : room
-                ),
-              }
-            : deck
-        ),
-      },
-      isDirty: true,
-    })
-    
-    get().pushHistory()
-  },
-
-  // ========================================================================
-  // Tool Actions
-  // ========================================================================
-
-  setActiveTool: (tool: EditorTool) => {
-    set({ activeTool: tool })
-  },
-
-  setActiveRoomType: (type: RoomType) => {
-    set({ activeRoomType: type })
-  },
-
-  // ========================================================================
-  // Selection Actions
-  // ========================================================================
-
-  select: (type: Selection['type'], ids: string[]) => {
-    set({ selection: { type, ids } })
-  },
-
-  clearSelection: () => {
-    set({ selection: { type: null, ids: [] } })
-  },
-
-  setHovered: (id: string | null) => {
-    set({ hoveredId: id })
-  },
-
-  // ========================================================================
-  // Drawing Actions
-  // ========================================================================
-
-  startDrawing: (point: Point) => {
-    const snappedPoint = get().snapPoint(point)
-    set({
-      isDrawing: true,
-      drawStartPoint: snappedPoint,
-      drawCurrentPoint: snappedPoint,
-    })
-  },
-
-  updateDrawing: (point: Point) => {
-    const snappedPoint = get().snapPoint(point)
-    set({ drawCurrentPoint: snappedPoint })
-  },
-
-  finishDrawing: () => {
-    const { drawStartPoint, drawCurrentPoint } = get()
-    
-    if (!drawStartPoint || !drawCurrentPoint) {
+    const prepared = prepareEditorTransaction(state.document, transaction)
+    if (prepared.status === 'rejected') {
       set({
-        isDrawing: false,
-        drawStartPoint: null,
-        drawCurrentPoint: null,
+        preview: null,
+        diagnostics: [
+          {
+            code: prepared.code,
+            message: prepared.message,
+            commandIndex: prepared.commandIndex,
+          },
+        ],
       })
-      return null
+      return prepared
     }
-    
-    const rect: Rect = {
-      x: Math.min(drawStartPoint.x, drawCurrentPoint.x),
-      y: Math.min(drawStartPoint.y, drawCurrentPoint.y),
-      width: Math.abs(drawCurrentPoint.x - drawStartPoint.x),
-      height: Math.abs(drawCurrentPoint.y - drawStartPoint.y),
+    if (prepared.status === 'noop') {
+      set({ diagnostics: [] })
+      return prepared
     }
-    
-    set({
-      isDrawing: false,
-      drawStartPoint: null,
-      drawCurrentPoint: null,
-    })
-    
-    return rect
-  },
 
-  cancelDrawing: () => {
-    set({
-      isDrawing: false,
-      drawStartPoint: null,
-      drawCurrentPoint: null,
-    })
-  },
-
-  // ========================================================================
-  // Viewport Actions
-  // ========================================================================
-
-  setViewport: (viewportUpdate: Partial<Viewport>) => {
-    const { viewport } = get()
-    set({ viewport: { ...viewport, ...viewportUpdate } })
-  },
-
-  zoomIn: () => {
-    const { viewport } = get()
-    set({ viewport: { ...viewport, zoom: Math.min(viewport.zoom * 1.2, 5) } })
-  },
-
-  zoomOut: () => {
-    const { viewport } = get()
-    set({ viewport: { ...viewport, zoom: Math.max(viewport.zoom / 1.2, 0.1) } })
-  },
-
-  resetViewport: () => {
-    set({ viewport: { x: 0, y: 0, zoom: 1 } })
-  },
-
-  // ========================================================================
-  // Layer Actions
-  // ========================================================================
-
-  setLayerVisibility: (layerId: LayerType, visible: boolean) => {
-    const { layers } = get()
-    set({
-      layers: layers.map(layer =>
-        layer.id === layerId ? { ...layer, isVisible: visible } : layer
-      ),
-    })
-  },
-
-  setLayerLocked: (layerId: LayerType, locked: boolean) => {
-    const { layers } = get()
-    set({
-      layers: layers.map(layer =>
-        layer.id === layerId ? { ...layer, isLocked: locked } : layer
-      ),
-    })
-  },
-
-  setActiveLayer: (layerId: LayerType) => {
-    set({ activeLayerId: layerId })
-  },
-
-  // ========================================================================
-  // Theme Actions
-  // ========================================================================
-
-  setTheme: (themeId: MapThemeId) => {
-    const theme = MAP_THEMES[themeId]
-    if (theme) {
-      set({ activeTheme: theme })
+    const beforeJson = normalizedDocumentJson(state.document)
+    // Accepted Phase 3 limitation: detached candidates currently produce an Immer root replacement.
+    const [patchedDocument, patches, inversePatches] = produceWithPatches(
+      state.document,
+      () => prepared.candidate
+    )
+    const document = normalizeMapDocumentV2(patchedDocument)
+    const afterJson = normalizedDocumentJson(document)
+    if (
+      prepared.baseHash !== normalizedDocumentHash(state.document) ||
+      prepared.nextHash !== normalizedDocumentHash(document) ||
+      afterJson !== normalizedDocumentJson(prepared.candidate)
+    ) {
+      const result = rejectedResult(
+        'commit-verification-failed',
+        'Prepared transaction did not match its Immer patch result',
+        state.document
+      )
+      set({ preview: null, diagnostics: [diagnosticFromResult(result)] })
+      return result
     }
-  },
 
-  // ========================================================================
-  // Grid Actions
-  // ========================================================================
-
-  toggleGrid: () => {
-    const { showGrid } = get()
-    set({ showGrid: !showGrid })
-  },
-
-  toggleSnapToGrid: () => {
-    const { snapToGrid } = get()
-    set({ snapToGrid: !snapToGrid })
-  },
-
-  setGridSize: (size: number) => {
-    set({ gridSize: Math.max(8, Math.min(128, size)) })
-  },
-
-  // ========================================================================
-  // History Actions
-  // ========================================================================
-
-  pushHistory: () => {
-    const { project, history, historyIndex } = get()
-    if (!project) return
-    
-    // Truncate future history if we're not at the end
-    const newHistory = historyIndex < history.length - 1
-      ? history.slice(0, historyIndex + 1)
-      : [...history]
-    
-    // Add current state to history
-    newHistory.push({
-      decks: JSON.parse(JSON.stringify(project.decks)),
-      timestamp: Date.now(),
-    })
-    
-    // Limit history size
-    if (newHistory.length > 50) {
-      newHistory.shift()
-      set({
-        history: newHistory,
-        historyIndex: newHistory.length - 1,
-      })
-    } else {
-      set({
-        history: newHistory,
-        historyIndex: newHistory.length - 1,
-      })
+    const entry: EditorHistoryEntry = {
+      transaction: structuredClone(transaction),
+      patches,
+      inversePatches,
+      beforeHash: prepared.baseHash,
+      beforeJson,
+      afterHash: prepared.nextHash,
+      afterJson,
     }
+    set({
+      document,
+      dependencyIndex: createMapDependencyIndex(document),
+      isDirty: afterJson !== state.savedDocumentJson,
+      history: [...state.history, entry].slice(-MAX_HISTORY_ENTRIES),
+      redoHistory: [],
+      ...reconciledViewState(state, document),
+      preview: null,
+      diagnostics: [],
+    })
+    return prepared
   },
 
   undo: () => {
-    const { project, history, historyIndex } = get()
-    if (historyIndex > 0 && project) {
-      const newIndex = historyIndex - 1
+    const state = get()
+    const entry = state.history[state.history.length - 1]
+    if (state.document === null || entry === undefined) return false
+    if (!fingerprintsMatch(state.document, entry.afterHash, entry.afterJson)) {
       set({
-        project: {
-          ...project,
-          decks: JSON.parse(JSON.stringify(history[newIndex].decks)),
-        },
-        historyIndex: newIndex,
-        isDirty: true,
+        diagnostics: historyFailure(
+          'undo-fingerprint-mismatch',
+          'Current document does not match the undo entry after fingerprint'
+        ),
       })
+      return false
+    }
+
+    try {
+      const document = normalizeMapDocumentV2(applyPatches(state.document, entry.inversePatches))
+      if (!fingerprintsMatch(document, entry.beforeHash, entry.beforeJson)) {
+        set({
+          diagnostics: historyFailure(
+            'undo-fingerprint-mismatch',
+            'Undo patch result does not match the entry before fingerprint'
+          ),
+        })
+        return false
+      }
+      const documentJson = normalizedDocumentJson(document)
+      set({
+        document,
+        dependencyIndex: createMapDependencyIndex(document),
+        isDirty: documentJson !== state.savedDocumentJson,
+        history: state.history.slice(0, -1),
+        redoHistory: [...state.redoHistory, entry],
+        ...reconciledViewState(state, document),
+        preview: null,
+        diagnostics: [],
+      })
+      return true
+    } catch {
+      set({
+        diagnostics: historyFailure('undo-patch-failed', 'Undo patches could not be applied'),
+      })
+      return false
     }
   },
 
   redo: () => {
-    const { project, history, historyIndex } = get()
-    if (historyIndex < history.length - 1 && project) {
-      const newIndex = historyIndex + 1
+    const state = get()
+    const entry = state.redoHistory[state.redoHistory.length - 1]
+    if (state.document === null || entry === undefined) return false
+    if (!fingerprintsMatch(state.document, entry.beforeHash, entry.beforeJson)) {
       set({
-        project: {
-          ...project,
-          decks: JSON.parse(JSON.stringify(history[newIndex].decks)),
-        },
-        historyIndex: newIndex,
-        isDirty: true,
+        diagnostics: historyFailure(
+          'redo-fingerprint-mismatch',
+          'Current document does not match the redo entry before fingerprint'
+        ),
       })
+      return false
+    }
+
+    try {
+      const document = normalizeMapDocumentV2(applyPatches(state.document, entry.patches))
+      if (!fingerprintsMatch(document, entry.afterHash, entry.afterJson)) {
+        set({
+          diagnostics: historyFailure(
+            'redo-fingerprint-mismatch',
+            'Redo patch result does not match the entry after fingerprint'
+          ),
+        })
+        return false
+      }
+      const documentJson = normalizedDocumentJson(document)
+      set({
+        document,
+        dependencyIndex: createMapDependencyIndex(document),
+        isDirty: documentJson !== state.savedDocumentJson,
+        history: [...state.history, entry],
+        redoHistory: state.redoHistory.slice(0, -1),
+        ...reconciledViewState(state, document),
+        preview: null,
+        diagnostics: [],
+      })
+      return true
+    } catch {
+      set({
+        diagnostics: historyFailure('redo-patch-failed', 'Redo patches could not be applied'),
+      })
+      return false
     }
   },
 
-  // ========================================================================
-  // Utility Functions
-  // ========================================================================
+  setActiveDeckId: activeDeckId => set({ activeDeckId }),
+  setViewport: viewport => set(state => ({ viewport: { ...state.viewport, ...viewport } })),
+  setSelection: selection => set({ selection }),
+  setHover: hover => set({ hover }),
 
-  getActiveDeck: () => {
-    const { project, activeDeckId } = get()
-    return project?.decks.find(d => d.id === activeDeckId) ?? null
-  },
-
-  snapPoint: (point: Point) => {
-    const { snapToGrid, gridSize } = get()
-    if (!snapToGrid) return point
-    return {
-      x: Math.round(point.x / gridSize) * gridSize,
-      y: Math.round(point.y / gridSize) * gridSize,
+  beginPreview: transaction => {
+    const document = get().document
+    if (document === null) {
+      const result = rejectedResult(
+        'document-not-loaded',
+        'A document must be bootstrapped before preparing a preview',
+        null
+      )
+      set({ preview: null, diagnostics: [diagnosticFromResult(result)] })
+      return result
     }
+
+    const prepared = prepareEditorTransaction(document, transaction)
+    if (prepared.status !== 'ready') {
+      set({
+        preview: null,
+        diagnostics:
+          prepared.status === 'rejected'
+            ? [
+                {
+                  code: prepared.code,
+                  message: prepared.message,
+                  commandIndex: prepared.commandIndex,
+                },
+              ]
+            : [],
+      })
+      return prepared
+    }
+
+    set({
+      preview: {
+        transaction: structuredClone(transaction),
+        baseHash: prepared.baseHash,
+        baseJson: normalizedDocumentJson(document),
+        candidate: prepared.candidate,
+        candidateHash: prepared.nextHash,
+        candidateJson: normalizedDocumentJson(prepared.candidate),
+      },
+      diagnostics: [],
+    })
+    return prepared
   },
-}))
 
-// ============================================================================
-// Selectors
-// ============================================================================
+  commitPreview: () => {
+    const { document, preview } = get()
+    if (preview === null) {
+      const result = rejectedResult(
+        'preview-not-started',
+        'There is no editor preview to commit',
+        document
+      )
+      set({ diagnostics: [diagnosticFromResult(result)] })
+      return result
+    }
+    if (
+      document === null ||
+      !fingerprintsMatch(document, preview.baseHash, preview.baseJson)
+    ) {
+      const result = rejectedResult(
+        'stale-preview',
+        'The document changed after this preview was prepared',
+        document
+      )
+      set({ preview: null, diagnostics: [diagnosticFromResult(result)] })
+      return result
+    }
 
-export const selectActiveDeck = (state: EditorStore) => 
-  state.project?.decks.find(d => d.id === state.activeDeckId) ?? null
+    const result = get().executeTransaction(preview.transaction)
+    set({ preview: null })
+    return result
+  },
 
-export const selectRooms = (state: EditorStore) => 
-  selectActiveDeck(state)?.rooms ?? []
+  cancelPreview: () => set({ preview: null, diagnostics: [] }),
+})
 
-export const selectCorridors = (state: EditorStore) => 
-  selectActiveDeck(state)?.corridors ?? []
+export const createEditorStore = () => createStore<EditorStore>()(createEditorState)
+export const useEditorStore = create<EditorStore>()(createEditorState)
 
-export const selectSelectedRooms = (state: EditorStore) => {
-  if (state.selection.type !== 'room') return []
-  const deck = selectActiveDeck(state)
-  return deck?.rooms.filter(r => state.selection.ids.includes(r.id)) ?? []
-}
-
-export const selectCanUndo = (state: EditorStore) => 
-  state.historyIndex > 0
-
-export const selectCanRedo = (state: EditorStore) => 
-  state.historyIndex < state.history.length - 1
+export const selectActiveDeck = (state: EditorStore) =>
+  state.document?.decks.find(deck => deck.id === state.activeDeckId) ?? null
+export const selectRooms = (state: EditorStore) => selectActiveDeck(state)?.rooms ?? []
+export const selectRoutes = (state: EditorStore) => selectActiveDeck(state)?.routes ?? []
+export const selectCanUndo = (state: EditorStore) => state.history.length > 0
+export const selectCanRedo = (state: EditorStore) => state.redoHistory.length > 0

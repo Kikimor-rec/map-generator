@@ -99,7 +99,9 @@ Round to the nearest multiple of 512; an exact tie rounds toward the lower
 coordinate. Construct exactly two order candidates to that one projected
 intersection: horizontal-then-vertical and vertical-then-horizontal. For a
 wall-local room or door anchor, discard any candidate whose first leg does not
-follow the wall's outward normal. Every connector segment uses the same
+follow the wall's outward normal. A wall anchor always traverses one mandatory
+512-unit outward-normal edge before off-lattice projection, even when the anchor
+already lies on the lattice. Every connector segment uses the same
 collision predicate as A* edges. Choose the shortest valid connector, then
 lexical coordinate order. If no connector is valid, return `blocked-stub`.
 

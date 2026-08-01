@@ -1,0 +1,46 @@
+{
+  "version": "1.0.0",
+  "meta": {
+    "name": "Legacy mixed", "archetype": "outpost", "subtype": "mining",
+    "sizeTier": "xs", "seed": "legacy-mixed", "generatedAt": "2026-07-30T00:00:00.000Z"
+  },
+  "grid": { "cellSize": 40, "snapEnabled": true },
+  "zones": [{ "id": "work", "label": "Work", "color": "#ffffff" }],
+  "decks": [{
+    "index": 0, "label": "Legacy Deck", "gridWidth": 20, "gridHeight": 5,
+    "rooms": [
+      {
+        "id": "mixed-a", "roomType": "generic", "label": "A", "x": 0, "y": 40, "width": 80, "height": 80,
+        "gridX": 0, "gridY": 1, "gridWidth": 2, "gridHeight": 2, "zone": "work", "isExterior": false,
+        "ports": [{ "id": "mixed-port-a", "x": 80, "y": 80, "wall": "right", "connectorId": "arbitrary-physical" }]
+      },
+      {
+        "id": "mixed-b", "roomType": "generic", "label": "B", "x": 160, "y": 40, "width": 80, "height": 80,
+        "gridX": 4, "gridY": 1, "gridWidth": 2, "gridHeight": 2, "zone": "work", "isExterior": false,
+        "ports": [{ "id": "mixed-port-b", "x": 160, "y": 80, "wall": "left", "connectorId": "arbitrary-physical" }]
+      },
+      {
+        "id": "mixed-c", "roomType": "generic", "label": "C", "x": 320, "y": 40, "width": 80, "height": 80,
+        "gridX": 8, "gridY": 1, "gridWidth": 2, "gridHeight": 2, "zone": "work", "ports": [], "isExterior": false
+      },
+      {
+        "id": "mixed-d", "roomType": "generic", "label": "D", "x": 480, "y": 40, "width": 80, "height": 80,
+        "gridX": 12, "gridY": 1, "gridWidth": 2, "gridHeight": 2, "zone": "work", "ports": [], "isExterior": false
+      }
+    ],
+    "connectors": [
+      {
+        "id": "arbitrary-physical", "representation": "physical-topology-edge-v1",
+        "fromRoomId": "mixed-a", "toRoomId": "mixed-b", "kind": "corridor",
+        "path": [{ "x": 80, "y": 80 }, { "x": 160, "y": 80 }], "width": 20,
+        "startAnchor": { "kind": "roomPort", "roomId": "mixed-a", "portId": "mixed-port-a", "position": { "x": 80, "y": 80 } },
+        "endAnchor": { "kind": "roomPort", "roomId": "mixed-b", "portId": "mixed-port-b", "position": { "x": 160, "y": 80 } }
+      },
+      {
+        "id": "arbitrary-room-route", "fromRoomId": "mixed-c", "toRoomId": "mixed-d",
+        "kind": "service-route", "path": [{ "x": 400, "y": 80 }, { "x": 480, "y": 80 }], "width": 40
+      }
+    ],
+    "junctions": []
+  }]
+}

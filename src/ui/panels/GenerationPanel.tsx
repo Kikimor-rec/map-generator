@@ -5,7 +5,10 @@
 
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useEditor, actions } from '@store/EditorContext'
-import { DEFAULT_LAYERS, MAP_THEMES, MapThemeId } from '@core/types'
+import {
+  applyGeneratedMapToEditor,
+  useEditorStore,
+} from '@store/index'
 import {
   generateMap,
   convertToEditorFormat,
@@ -25,7 +28,6 @@ import {
 import type { GenerationWorkerResponse } from '../../workers/generationProtocol'
 import {
   aggregateGalleryAttempts,
-  buildGalleryProject,
   type GalleryFailureSummary,
   type GalleryGenerationAttempt,
   buildGenerationWorkerRequest,
@@ -109,9 +111,23 @@ function fitViewportForEditorData(editorData: any): { x: number; y: number; zoom
   }
 }
 
+function generatedApplyError(
+  result: ReturnType<typeof applyGeneratedMapToEditor>
+): string | null {
+  if ('status' in result) {
+    return result.status === 'ready' || result.status === 'noop' ? null : result.message
+  }
+  return result.diagnostics.map(diagnostic => diagnostic.message).join('; ')
+}
+
+function applyGeneratedMap(map: MapJSON) {
+  return applyGeneratedMapToEditor(useEditorStore, map)
+}
+
 export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const { dispatch } = useEditor()
   const activeRequestIdRef = useRef<string | null>(null)
+  const galleryRunIdRef = useRef(0)
 
   // Generation options
   const [archetype, setArchetype] = useState<Archetype>('ship')
@@ -161,7 +177,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
   // Preview mode: generate but don't apply yet
   const [previewData, setPreviewData] = useState<{
-    project: any
+    map: MapJSON
     seed: string
     roomCount: number
     corridorCount: number
@@ -231,7 +247,16 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   // Apply preview to editor
   const handleApplyPreview = useCallback(() => {
     if (!previewData) return
-    dispatch(actions.loadProject(previewData.project))
+    const result = applyGeneratedMap(previewData.map)
+    const error = generatedApplyError(result)
+    if (error) {
+      setGenState(state => ({
+        ...state,
+        error,
+      }))
+      return
+    }
+    useEditorStore.getState().setViewport(previewData.viewport)
     dispatch(actions.setViewport(previewData.viewport))
     addToSeedHistory(previewData.seed, previewData.roomCount)
     setPreviewData(null)
@@ -329,8 +354,6 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
           // This logic is moved from the main thread execution to here
           try {
             const editorData = convertToEditorFormat(mapData);
-            const name = mapData.meta.name;
-            const description = `${mapData.meta.archetype} - ${mapData.meta.subtype}`;
             const metaData = {
               generator: 'procedural',
               seed: mapData.meta.seed,
@@ -341,34 +364,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
               ttrpgMetrics: mapData.meta.ttrpgMetrics
             };
 
-            const newDeck = {
-              id: crypto.randomUUID(),
-              name: 'Deck 1',
-              level: 1,
-              rooms: editorData.rooms,
-              corridors: editorData.corridors,
-              junctions: editorData.junctions ?? [],
-              geometry: editorData.geometry,
-              pressure: editorData.pressure,
-            }
-
-            const newProject = {
-              id: crypto.randomUUID(),
-              name: name,
-              description: description,
-              version: '1.0.0',
-              createdAt: new Date().toISOString(),
-              updatedAt: new Date().toISOString(),
-              gridSize: 40,
-              decks: [newDeck],
-              layers: [...DEFAULT_LAYERS],
-              theme: MAP_THEMES[MapThemeId.Blueprint],
-              metadata: metaData,
-            }
-
             // Preview mode: show result before applying
             setPreviewData({
-              project: newProject,
+              map: mapData,
               seed: metaData.seed,
               roomCount: editorData.rooms.length,
               corridorCount: editorData.corridors.length,
@@ -463,14 +461,34 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
   const handleCancel = useCallback(() => {
     const requestId = activeRequestIdRef.current
-    if (workerRef.current && requestId) {
-      workerRef.current.postMessage({ type: 'CANCEL', requestId });
+    const worker = workerRef.current
+    activeRequestIdRef.current = null
+    workerRef.current = null
+    if (worker && requestId) {
+      worker.postMessage({ type: 'CANCEL', requestId });
     }
+    worker?.terminate()
+    galleryRunIdRef.current++
     setGenState(s => ({ ...s, isGenerating: false, error: 'Cancelled' }));
   }, []);
 
+  useEffect(() => {
+    if (isOpen) return
+    galleryRunIdRef.current++
+    const worker = workerRef.current
+    const requestId = activeRequestIdRef.current
+    if (worker && requestId) worker.postMessage({ type: 'CANCEL', requestId })
+    worker?.terminate()
+    workerRef.current = null
+    activeRequestIdRef.current = null
+    setGenState(state => state.isGenerating
+      ? { ...state, isGenerating: false, error: 'Cancelled' }
+      : state)
+  }, [isOpen])
+
   // Generate multiple raw variants, then rank them with the same evaluator as standard generation.
   const handleGenerateGallery = useCallback(async () => {
+    const galleryRunId = ++galleryRunIdRef.current
     setVariants([])
     setSelectedVariant(null)
     setPreviewData(null)
@@ -484,6 +502,10 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     const generateVariant = (index: number): Promise<void> => {
       return new Promise((resolve) => {
         setTimeout(() => {
+          if (galleryRunIdRef.current !== galleryRunId) {
+            resolve()
+            return
+          }
           const variantSeed = deriveGridCandidateSeed(masterSeed, index)
 
           try {
@@ -536,6 +558,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
     for (let index = 0; index < variantCount; index++) {
       await generateVariant(index)
+      if (galleryRunIdRef.current !== galleryRunId) return
     }
 
     const galleryResult = aggregateGalleryAttempts(attempts)
@@ -579,25 +602,21 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     const variant = variants[index]
     if (!variant) return
 
-    const config = ARCHETYPE_CONFIGS[archetype]
-    const name = `${config.label} (${variant.seed})`
-
-    const newProject = buildGalleryProject({
-      projectId: crypto.randomUUID(),
-      deckId: crypto.randomUUID(),
-      name,
-      description: `Generated ${archetype} - Variant ${index + 1}`,
-      timestamp: new Date().toISOString(),
-      seed: variant.seed,
-      score: variant.score,
-      editorData: variant.data,
-    })
-
-    dispatch(actions.loadProject(newProject))
-    dispatch(actions.setViewport(fitViewportForEditorData(variant.data)))
+    const result = applyGeneratedMap(variant.map)
+    const error = generatedApplyError(result)
+    if (error) {
+      setGenState(state => ({
+        ...state,
+        error,
+      }))
+      return
+    }
+    const viewport = fitViewportForEditorData(variant.data)
+    useEditorStore.getState().setViewport(viewport)
+    dispatch(actions.setViewport(viewport))
     setGenState(s => ({ ...s, lastSeed: variant.seed }))
     onClose()
-  }, [variants, archetype, dispatch, onClose])
+  }, [variants, dispatch, onClose])
 
 
   if (!isOpen) return null
@@ -1181,4 +1200,3 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     </div >
   )
 }
-

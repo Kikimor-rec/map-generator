@@ -137,11 +137,10 @@ still be read. Production `MapJSON` writers must always include it.
 
 ## Canonical document boundary
 
-Phase 1 continues to return the existing `MapJSON` bridge. Completing and
-extending `src/domain/mapDocumentV2.ts`, adding runtime parsing/migrations, and
-introducing `importGeneratedMap` remain Phase 2 work. Phase 1 does not change
-document versions or claim that `MapDocumentV2` is already the production
-format.
+Phase 1 continues to return the existing `MapJSON` bridge. Phase 2 subsequently
+completed `src/domain/mapDocumentV2.ts`, runtime parsing/migrations and the
+explicit `importGeneratedMap` boundary. The generator transport remains
+`MapJSON`; canonical persistence begins after that boundary.
 
 ## Invariants
 

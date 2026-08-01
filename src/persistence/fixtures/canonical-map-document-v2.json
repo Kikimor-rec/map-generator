@@ -1,0 +1,270 @@
+{
+  "format": "sci-fi-map-document",
+  "schemaVersion": 2,
+  "generatorVersion": "fixture-generator-1",
+  "units": {
+    "kind": "fixed-point-grid",
+    "unitsPerCell": 1024
+  },
+  "id": "fixture-document",
+  "archetype": "ship",
+  "decks": [
+    {
+      "id": "deck-1",
+      "name": "Main Deck",
+      "level": 0,
+      "facilityEnvelope": {
+        "id": "envelope-1",
+        "archetype": "ship",
+        "geometry": {
+          "polygons": [
+            {
+              "outer": [
+                { "x": 0, "y": 0 },
+                { "x": 10240, "y": 0 },
+                { "x": 10240, "y": 8192 },
+                { "x": 0, "y": 8192 }
+              ],
+              "holes": []
+            }
+          ]
+        }
+      },
+      "structuralVoids": [
+        {
+          "id": "void-1",
+          "kind": "future-reactor-keepout",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  { "x": 8192, "y": 6144 },
+                  { "x": 9216, "y": 6144 },
+                  { "x": 9216, "y": 7168 },
+                  { "x": 8192, "y": 7168 }
+                ],
+                "holes": []
+              }
+            ]
+          },
+          "traversable": false,
+          "visibleToPlayer": true
+        }
+      ],
+      "zonePolygons": [
+        {
+          "id": "zone-1",
+          "role": "future-docking-zone",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  { "x": 0, "y": 0 },
+                  { "x": 5120, "y": 0 },
+                  { "x": 5120, "y": 4096 },
+                  { "x": 0, "y": 4096 }
+                ],
+                "holes": []
+              }
+            ]
+          },
+          "adjacencyConstraints": [
+            { "kind": "prefer", "targetRole": "future-command-zone", "weight": 2 }
+          ]
+        }
+      ],
+      "rooms": [
+        {
+          "id": "airlock-room",
+          "type": " future-airlock-room ",
+          "name": "Docking Chamber",
+          "geometry": { "kind": "rect", "x": 1024, "y": 1024, "width": 2048, "height": 2048 },
+          "ports": [
+            { "id": "outer-port", "side": "west", "offset": 0.5, "mode": "fixed", "routeIds": [], "doorId": "outer-door" },
+            { "id": "inner-port", "side": "east", "offset": 0.5, "mode": "sliding", "routeIds": ["route-1"], "doorId": "inner-door" }
+          ],
+          "zoneId": "zone-1",
+          "exterior": true,
+          "tags": [" docking ", " airlock "],
+          "circulationRole": " threshold ",
+          "pressureCompartmentId": "airlock-compartment"
+        },
+        {
+          "id": "command-room",
+          "type": "future-command-room",
+          "name": "Command",
+          "geometry": {
+            "kind": "polygon",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    { "x": 5120, "y": 1024 },
+                    { "x": 8192, "y": 1024 },
+                    { "x": 8192, "y": 4096 },
+                    { "x": 5120, "y": 4096 }
+                  ],
+                  "holes": []
+                }
+              ]
+            }
+          },
+          "ports": [],
+          "zoneId": "zone-1",
+          "exterior": false,
+          "tags": [],
+          "pressureCompartmentId": "main-compartment"
+        }
+      ],
+      "doors": [
+        {
+          "id": "outer-door",
+          "roomId": "airlock-room",
+          "portId": "outer-port",
+          "semantic": "future-docking-hatch",
+          "routeIds": [],
+          "pressureBoundary": true,
+          "pressureRole": "outer-hatch",
+          "interlockGroupId": "interlock-1",
+          "fromCompartmentId": "airlock-compartment",
+          "toCompartmentId": "outside-compartment",
+          "exterior": true
+        },
+        {
+          "id": "inner-door",
+          "roomId": "airlock-room",
+          "portId": "inner-port",
+          "semantic": "future-secure-hatch",
+          "routeIds": ["route-1"],
+          "pressureBoundary": true,
+          "pressureRole": "inner-hatch",
+          "interlockGroupId": "interlock-1",
+          "fromCompartmentId": "airlock-compartment",
+          "toCompartmentId": "main-compartment",
+          "exterior": false
+        }
+      ],
+      "routes": [
+        {
+          "id": "route-1",
+          "kind": "future-primary-route",
+          "layerId": "layer-1",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": { "kind": "door", "roomId": "airlock-room", "doorId": "inner-door" },
+          "endAnchor": { "kind": "free", "position": { "x": 5120, "y": 2048 } },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              { "id": "route-point-1", "position": { "x": 3072, "y": 2048 }, "locked": true },
+              { "id": "route-point-2", "position": { "x": 5120, "y": 2048 }, "locked": false }
+            ],
+            "segmentIds": ["route-segment-1"]
+          },
+          "linkedRouteIds": []
+        },
+        {
+          "id": "route-target",
+          "kind": "future-primary-route",
+          "layerId": "layer-1",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": { "kind": "free", "position": { "x": 6144, "y": 1024 } },
+          "endAnchor": { "kind": "free", "position": { "x": 6144, "y": 3072 } },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              { "id": "target-point-1", "position": { "x": 6144, "y": 1024 }, "locked": false },
+              { "id": "target-point-2", "position": { "x": 6144, "y": 3072 }, "locked": false }
+            ],
+            "segmentIds": ["target-segment-1"]
+          },
+          "linkedRouteIds": ["route-branch"]
+        },
+        {
+          "id": "route-branch",
+          "kind": "future-secondary-route",
+          "layerId": "layer-1",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "corridorPoint",
+            "corridorId": "route-target",
+            "segmentId": "target-segment-1",
+            "offset": 0.5,
+            "sourcePointId": "production-point-byte-exact"
+          },
+          "endAnchor": { "kind": "free", "position": { "x": 7168, "y": 2048 } },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              { "id": "branch-point-1", "position": { "x": 6144, "y": 2048 }, "locked": false },
+              { "id": "branch-point-2", "position": { "x": 7168, "y": 2048 }, "locked": false }
+            ],
+            "segmentIds": ["branch-segment-1"]
+          },
+          "linkedRouteIds": ["route-target"]
+        }
+      ],
+      "junctions": [],
+      "pressure": {
+        "version": 1,
+        "outsideCompartmentId": "outside-compartment",
+        "externalEnvironment": "vacuum",
+        "compartments": [
+          { "id": "outside-compartment", "label": "Outside", "kind": "exterior", "nominalState": "vacuum", "roomIds": [] },
+          { "id": "airlock-compartment", "label": "Airlock", "kind": "airlock", "nominalState": "cycling", "roomIds": ["airlock-room"] },
+          { "id": "main-compartment", "label": "Main", "kind": "pressurized", "nominalState": "pressurized", "roomIds": ["command-room"] }
+        ],
+        "exteriorHatchDoorIds": ["outer-door"],
+        "interlockGroups": [
+          { "id": "interlock-1", "chamberRoomId": "airlock-room", "innerDoorIds": ["inner-door"], "outerDoorId": "outer-door" }
+        ]
+      },
+      "layers": [
+        {
+          "id": "layer-1",
+          "role": "future-architecture-layer",
+          "name": "Architecture",
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "order": 0,
+          "elements": [
+            { "kind": "envelope", "id": "envelope-1" },
+            { "kind": "structuralVoid", "id": "void-1" },
+            { "kind": "zone", "id": "zone-1" },
+            { "kind": "room", "id": "airlock-room" },
+            { "kind": "room", "id": "command-room" },
+            { "kind": "port", "id": "outer-port" },
+            { "kind": "port", "id": "inner-port" },
+            { "kind": "door", "id": "outer-door" },
+            { "kind": "door", "id": "inner-door" },
+            { "kind": "route", "id": "route-1" },
+            { "kind": "route", "id": "route-target" },
+            { "kind": "route", "id": "route-branch" }
+          ]
+        }
+      ]
+    }
+  ],
+  "locks": [
+    {
+      "id": "lock-1",
+      "scope": "geometry",
+      "target": { "kind": "entity", "deckId": "deck-1", "entityKind": "room", "entityId": "airlock-room" },
+      "reason": "Preserve docking chamber"
+    }
+  ],
+  "provenance": {
+    "source": "canonical-fixture",
+    "sourceVersion": "1",
+    "seed": "fixture-seed",
+    "subtype": " deep-space-carrier ",
+    "sizeTier": " capital ",
+    "generatedAt": " 2026-07-30T18:00:00Z ",
+    "stages": [
+      { "name": "fixture", "version": "1" }
+    ]
+  }
+}

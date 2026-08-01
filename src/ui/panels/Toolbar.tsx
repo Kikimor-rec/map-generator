@@ -52,7 +52,10 @@ export function Toolbar() {
             <button
               className={`tool-button ${activeTool === tool.id ? 'active' : ''}`}
               onClick={() => dispatch(actions.setActiveTool(tool.id))}
-              title={`${tool.label} (${tool.shortcut})`}
+              disabled={state.isCanonical && tool.id !== EditorTool.Select && tool.id !== EditorTool.Pan}
+              title={state.isCanonical && tool.id !== EditorTool.Select && tool.id !== EditorTool.Pan
+                ? `${tool.label} is not migrated to canonical commands yet`
+                : `${tool.label} (${tool.shortcut})`}
             >
               <tool.Icon size={20} />
             </button>

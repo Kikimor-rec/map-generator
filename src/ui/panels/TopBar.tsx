@@ -1,6 +1,9 @@
 import { useState, useEffect } from 'react'
 import { useEditor, actions } from '@store/EditorContext'
-import { MapThemeId, MAP_THEMES, type MapProject } from '@core/types'
+import { MapThemeId, MAP_THEMES } from '@core/types'
+import { openCanonicalDocumentJson, saveCanonicalDocument, useEditorStore } from '@store/index'
+import { parseMapDocumentV2Json } from '../../persistence'
+import { projectCanonicalDocumentForCanvas } from '../canvas/canonicalCanvasProjection'
 import { GenerationPanel } from './GenerationPanel'
 import { SnapshotsPanel } from './SnapshotsPanel'
 import { CommandPalette } from './CommandPalette'
@@ -25,25 +28,27 @@ export function TopBar() {
   
   const { state, dispatch, canUndo, canRedo } = useEditor()
   const { project, isDirty, viewport, activeTheme } = state
+  const canonicalDocument = useEditorStore(value => value.document)
 
   const handleNewProject = () => {
+    if (canonicalDocument !== null) return
     const name = prompt('Project name:', 'New Spaceship')
-    if (name) {
-      dispatch(actions.newProject(name))
-    }
+    if (name) dispatch(actions.newProject(name))
   }
 
   const handleSave = () => {
     if (project) {
-      const projectData = { ...project, updatedAt: new Date().toISOString() }
-      const json = JSON.stringify(projectData, null, 2)
+      const json = canonicalDocument
+        ? saveCanonicalDocument(useEditorStore)
+        : JSON.stringify({ ...project, updatedAt: new Date().toISOString() }, null, 2)
       const blob = new Blob([json], { type: 'application/json' })
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${projectData.name.replace(/\s+/g, '_')}.json`
+      a.download = `${project.name.replace(/\s+/g, '_')}${canonicalDocument ? '.map-v2' : ''}.json`
       a.click()
       URL.revokeObjectURL(url)
+      if (canonicalDocument) useEditorStore.getState().markSaved()
     }
   }
 
@@ -57,10 +62,17 @@ export function TopBar() {
         const reader = new FileReader()
         reader.onload = (e) => {
           try {
-            const loadedProject = JSON.parse(e.target?.result as string) as MapProject
-            dispatch(actions.loadProject(loadedProject))
-          } catch (err) {
-            alert('Invalid project file')
+            const text = e.target?.result as string
+            const parsed = parseMapDocumentV2Json(text)
+            if (!parsed.ok) {
+              alert(parsed.diagnostics.map(diagnostic => diagnostic.message).join('; '))
+              return
+            }
+            projectCanonicalDocumentForCanvas(parsed.document)
+            const result = openCanonicalDocumentJson(useEditorStore, text)
+            if (!result.ok) alert(result.diagnostics.map(diagnostic => diagnostic.message).join('; '))
+          } catch (error) {
+            alert(error instanceof Error ? error.message : 'Invalid project file')
           }
         }
         reader.readAsText(file)
@@ -115,7 +127,12 @@ export function TopBar() {
         </h1>
         
         <div className="flex items-center gap-2">
-          <button onClick={handleNewProject} className="btn btn-secondary text-sm">
+          <button
+            onClick={handleNewProject}
+            className="btn btn-secondary text-sm"
+            disabled={canonicalDocument !== null}
+            title="Canonical new-document command is not migrated yet"
+          >
             📄 New
           </button>
           <button onClick={handleLoad} className="btn btn-secondary text-sm">
@@ -134,14 +151,17 @@ export function TopBar() {
           <button 
             onClick={() => setShowGenerationPanel(true)} 
             className="btn btn-cyber text-sm"
-            disabled={!project}
+            disabled={!project || canonicalDocument === null}
+            title={canonicalDocument === null
+              ? 'Legacy projects must be exported before canonical generation can replace them'
+              : undefined}
           >
             🚀 Generate
           </button>
           <button 
-            onClick={() => setShowSnapshotsPanel(true)} 
+            onClick={() => setShowSnapshotsPanel(true)}
             className="btn btn-secondary text-sm"
-            disabled={!project}
+            disabled={!project || canonicalDocument !== null}
             title="Save/Load map variants"
           >
             📸 Snapshots
@@ -153,7 +173,9 @@ export function TopBar() {
         {/* Undo/Redo */}
         <div className="flex items-center gap-1">
           <button 
-            onClick={() => dispatch(actions.undo())} 
+            onClick={() => canonicalDocument
+              ? useEditorStore.getState().undo()
+              : dispatch(actions.undo())}
             disabled={!canUndo}
             className="btn-icon disabled:opacity-30"
             title="Undo (Ctrl+Z)"
@@ -161,7 +183,9 @@ export function TopBar() {
             ↩️
           </button>
           <button 
-            onClick={() => dispatch(actions.redo())} 
+            onClick={() => canonicalDocument
+              ? useEditorStore.getState().redo()
+              : dispatch(actions.redo())}
             disabled={!canRedo}
             className="btn-icon disabled:opacity-30"
             title="Redo (Ctrl+Y)"

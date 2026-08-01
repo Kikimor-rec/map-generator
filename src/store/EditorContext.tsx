@@ -17,6 +17,11 @@ import {
   MAP_THEMES,
   DEFAULT_LAYERS,
 } from '@core/types'
+import { serializeMapDocumentV2 } from '../persistence'
+import { stableId } from '../domain'
+import { projectCanonicalDocumentForCanvas } from '../ui/canvas/canonicalCanvasProjection'
+import { CANONICAL_AUTOSAVE_KEY } from './editorDocumentController'
+import { useEditorStore } from './editorStore'
 
 // ============================================================================
 // State Types
@@ -36,6 +41,7 @@ interface HistoryEntry {
 }
 
 interface EditorState {
+  isCanonical: boolean
   // Project
   project: MapProject | null
   activeDeckId: string | null
@@ -77,6 +83,7 @@ interface EditorState {
 // ============================================================================
 
 const initialState: EditorState = {
+  isCanonical: false,
   project: null,
   activeDeckId: null,
   isDirty: false,
@@ -699,6 +706,30 @@ const AUTOSAVE_KEY = 'scifi-map-autosave'
 const AUTOSAVE_DELAY = 2000 // 2 seconds debounce
 const EDITOR_PREFERENCES_KEY = 'scifi-map-editor-preferences'
 
+const LEGACY_SEMANTIC_ACTIONS = new Set<EditorAction['type']>([
+  'NEW_PROJECT',
+  'LOAD_PROJECT',
+  'ADD_DECK',
+  'RENAME_DECK',
+  'DELETE_DECK',
+  'ADD_ROOM',
+  'UPDATE_ROOM',
+  'DELETE_ROOMS',
+  'ADD_CORRIDOR',
+  'UPDATE_CORRIDOR',
+  'DELETE_CORRIDORS',
+  'ADD_OBJECT',
+  'UPDATE_OBJECT',
+  'DELETE_OBJECT',
+  'UNDO',
+  'REDO',
+  'PUSH_HISTORY',
+  'APPLY_GENERATED_MAP',
+  'CREATE_SNAPSHOT',
+  'RESTORE_SNAPSHOT',
+  'DELETE_SNAPSHOT',
+])
+
 export function EditorProvider({ children }: { children: ReactNode }) {
   // Load initial state from localStorage if available
   const loadedState = React.useMemo(() => {
@@ -731,10 +762,111 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
-  const [state, dispatch] = useReducer(editorReducer, loadedState)
+  const [state, reducerDispatch] = useReducer(editorReducer, loadedState)
+  const canonicalCommittedDocument = useEditorStore(value => value.document)
+  const canonicalDocument = useEditorStore(value => value.preview?.candidate ?? value.document)
+  const canonicalActiveDeckId = useEditorStore(value => value.activeDeckId)
+  const canonicalDirty = useEditorStore(value => value.isDirty)
+  const canonicalCanUndo = useEditorStore(value => value.history.length > 0)
+  const canonicalCanRedo = useEditorStore(value => value.redoHistory.length > 0)
+  const canonicalViewport = useEditorStore(value => value.viewport)
+  const canonicalSelection = useEditorStore(value => value.selection)
+  const canonicalHover = useEditorStore(value => value.hover)
+  const projectedProject = React.useMemo(
+    () => canonicalDocument ? projectCanonicalDocumentForCanvas(canonicalDocument) : null,
+    [canonicalDocument]
+  )
+  const dispatch = React.useCallback<React.Dispatch<EditorAction>>(action => {
+    if (canonicalCommittedDocument !== null) {
+      if (action.type === 'UNDO') {
+        useEditorStore.getState().undo()
+        return
+      }
+      if (action.type === 'REDO') {
+        useEditorStore.getState().redo()
+        return
+      }
+      if (action.type === 'SET_ACTIVE_DECK') {
+        useEditorStore.getState().setActiveDeckId(stableId(action.deckId))
+      }
+      if (action.type === 'SET_VIEWPORT') {
+        useEditorStore.getState().setViewport(action.viewport)
+      }
+      if (action.type === 'ZOOM_IN' || action.type === 'ZOOM_OUT') {
+        const viewport = useEditorStore.getState().viewport
+        const factor = action.type === 'ZOOM_IN' ? 1.2 : 1 / 1.2
+        useEditorStore.getState().setViewport({
+          zoom: Math.max(0.1, Math.min(4, viewport.zoom * factor)),
+        })
+      }
+      if (action.type === 'RESET_VIEWPORT') {
+        useEditorStore.getState().setViewport({ x: 0, y: 0, zoom: 1 })
+      }
+      if (action.type === 'SELECT') {
+        useEditorStore.getState().setSelection(action.selection.type
+          ? { kind: action.selection.type, ids: action.selection.ids.map(stableId) }
+          : null)
+      }
+      if (action.type === 'CLEAR_SELECTION') {
+        useEditorStore.getState().setSelection(null)
+      }
+      if (action.type === 'SET_HOVERED') {
+        useEditorStore.getState().setHover(action.id
+          ? { kind: 'entity', id: stableId(action.id) }
+          : null)
+      }
+      if (
+        action.type === 'SET_ACTIVE_TOOL' &&
+        action.tool !== EditorTool.Select &&
+        action.tool !== EditorTool.Pan
+      ) return
+      if (LEGACY_SEMANTIC_ACTIONS.has(action.type)) return
+    }
+    reducerDispatch(action)
+  }, [canonicalCommittedDocument])
+
+  const publicState = React.useMemo<EditorState>(() => canonicalDocument && projectedProject
+    ? {
+        ...state,
+        isCanonical: true,
+        project: projectedProject,
+        activeDeckId: canonicalActiveDeckId ?? projectedProject.decks[0]?.id ?? null,
+        isDirty: canonicalDirty,
+        activeTool: state.activeTool === EditorTool.Pan ? EditorTool.Pan : EditorTool.Select,
+        selection: canonicalSelection
+          ? { type: canonicalSelection.kind as Selection['type'], ids: [...canonicalSelection.ids] }
+          : { type: null, ids: [] },
+        hoveredId: canonicalHover?.id ?? null,
+        viewport: canonicalViewport,
+        gridSize: projectedProject.gridSize,
+        layers: projectedProject.layers,
+      }
+    : state, [
+      state,
+      canonicalDocument,
+      projectedProject,
+      canonicalActiveDeckId,
+      canonicalDirty,
+      canonicalSelection,
+      canonicalHover,
+      canonicalViewport,
+    ])
 
   // Auto-save to localStorage when project changes
   useEffect(() => {
+    if (canonicalCommittedDocument) {
+      const timeoutId = setTimeout(() => {
+        try {
+          localStorage.setItem(
+            CANONICAL_AUTOSAVE_KEY,
+            serializeMapDocumentV2(canonicalCommittedDocument)
+          )
+        } catch (e) {
+          console.warn('Failed to auto-save canonical document:', e)
+        }
+      }, AUTOSAVE_DELAY)
+      return () => clearTimeout(timeoutId)
+    }
     if (!state.project) return
 
     const timeoutId = setTimeout(() => {
@@ -752,7 +884,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
     }, AUTOSAVE_DELAY)
 
     return () => clearTimeout(timeoutId)
-  }, [state.project, state.activeDeckId])
+  }, [canonicalCommittedDocument, state.project, state.activeDeckId])
 
   useEffect(() => {
     try {
@@ -765,16 +897,16 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, [state.preserveAttachments])
 
   // Computed values
-  const activeDeck = state.project?.decks.find(d => d.id === state.activeDeckId) ?? null
+  const activeDeck = publicState.project?.decks.find(d => d.id === publicState.activeDeckId) ?? null
   const rooms = activeDeck?.rooms ?? []
   const corridors = activeDeck?.corridors ?? []
   const junctions = activeDeck?.junctions ?? []
   const lineJumps = activeDeck?.lineJumps ?? []
-  const canUndo = state.historyIndex > 0
-  const canRedo = state.historyIndex < state.history.length - 1
+  const canUndo = canonicalDocument ? canonicalCanUndo : state.historyIndex > 0
+  const canRedo = canonicalDocument ? canonicalCanRedo : state.historyIndex < state.history.length - 1
 
   const value: EditorContextValue = {
-    state,
+    state: publicState,
     dispatch,
     activeDeck,
     rooms,

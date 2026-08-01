@@ -101,8 +101,21 @@ export function CommandPalette({ isOpen, onClose, onOpenGenerate, onOpenSnapshot
       })
     })
     
-    return commands
-  }, [dispatch, rooms, state.selection, state.viewport, onClose, onOpenGenerate, onOpenSnapshots])
+    if (state.isCanonical) {
+      return commands.filter(command =>
+        command.category !== 'room' &&
+        ![
+          'tool-room',
+          'tool-corridor',
+          'tool-door',
+          'tool-eraser',
+          'action-delete',
+          'generate-snapshots',
+        ].includes(command.id)
+      )
+    }
+    return commands.filter(command => command.id !== 'generate-map')
+  }, [dispatch, rooms, state.selection, state.viewport, state.isCanonical, onClose, onOpenGenerate, onOpenSnapshots])
   
   // Filter commands based on query
   const filteredCommands = useMemo(() => {

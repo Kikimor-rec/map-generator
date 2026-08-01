@@ -162,6 +162,8 @@ same compatibility barrel. They are not product extension points.
 
 ## Document model boundary
 
-Production currently returns `MapJSON`. `MapDocumentV2`, runtime parsers,
-migrations, and the explicit `importGeneratedMap` boundary remain Phase 2.
-Phase 1 does not change document version numbers or editor store models.
+Production generation returns `MapJSON` as its transport bridge. Phase 2 adds
+the complete `MapDocumentV2`, strict runtime parser and explicit
+`importGeneratedMap` boundary under `src/persistence`. Active imports require
+explicit representations and anchors; historical inference is isolated to the
+tagged legacy migration. Editor-store adoption remains Phase 3.

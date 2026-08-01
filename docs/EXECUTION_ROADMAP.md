@@ -149,6 +149,7 @@ A later docs-only commit or target-branch run may follow.
 
 **Outcome:** Generation, editing, persistence, validation, and output can share
 one model.
+**Status:** Complete (local Node 22 gate verified 2026-07-30).
 
 Scope:
 
@@ -168,9 +169,21 @@ Gate:
 - malformed import cannot replace the current document;
 - pressure and exterior-hatch chains survive serialization.
 
+**Evidence:**
+
+- complete model and invariants: `src/domain/mapDocumentV2.ts`;
+- strict runtime boundary: `src/persistence/mapDocumentParser.ts`;
+- active and legacy adapters: `src/persistence/generatedMapImporter.ts`;
+- canonical and legacy JSON fixtures: `src/persistence/fixtures/` and
+  `src/persistence/__fixtures__/legacy/`;
+- active ship, station and outpost canonical round trips plus malformed import,
+  stable ID, internal/exterior interlock and compatibility coverage: 36 test
+  files / 364 tests in the local Node 22 `npm run check` gate.
+
 ## Phase 3 — Atomic editor foundation
 
 **Outcome:** A generated map can be changed without hidden partial mutations.
+**Status:** Complete (local Node 22 gate verified 2026-07-30).
 
 Scope:
 
@@ -189,6 +202,31 @@ Gate:
 - undo restores the prior normalized document hash;
 - Escape, pointer cancellation, and `noPath` restore the entire original state;
 - UI code does not directly mutate canonical entities.
+
+**Local evidence (2026-07-30):**
+
+- typed commands, dependency index, patch-based Zustand history, detached
+  previews, strict generation/open/save controllers and room transform gesture
+  adapter are implemented;
+- generated route endpoints remain movable unless an explicit waypoint lock is
+  present; ship, station and outpost tests move an attached room and undo to the
+  exact imported hash;
+- `MapDocumentV2` has a detached one-way projection for the existing Pixi
+  canvas, with fixed-point scaling and explicit rejection of unsupported polygon
+  rooms;
+- production generation apply, strict open/save/autosave, undo/redo and
+  rectangular room move/resize use the canonical store; previews render through
+  the detached projection and never write back to `MapProject`;
+- Escape, `pointercancel`, window blur, visibility loss and tool changes discard
+  active room previews; one mouseup commits one transaction;
+- retained legacy autosaves open in an explicit compatibility mode where
+  canonical generation is disabled rather than silently replacing legacy data;
+- unsupported canonical create/delete/corridor/door/snapshot tools are disabled
+  until their command slices are migrated;
+- `npm run check` passes under Node 22: 43 test files / 421 tests, lint with no
+  errors, typecheck, production generator boundary and build;
+- independent final review found no remaining high/medium correctness issue in
+  the Phase 3 production integration.
 
 ## Phase 4 — Intuitive room, corridor, and door editing
 
@@ -378,5 +416,10 @@ conflict, this roadmap and an accepted ADR take precedence.
 **Completed:** Phase 0 — Ground truth and guardrails (verified by Ubuntu/Node 22 CI).
 **Completed:** Phase 1 — One production generation path (verified by remote CI
 for implementation commit `1acc317`).
-**Next:** Phase 2 — Canonical document and import boundary.
+**Completed:** Phase 2 — Canonical document and import boundary (local Node 22
+gate: 36 files / 364 tests).
+**Completed:** Phase 3 — Atomic editor foundation (local Node 22 gate: 43 files /
+421 tests).
+**Next:** Phase 4 — Direct room rerouting, followed by corridor-point,
+endpoint-editing and door-editing slices.
 **First external testing target:** Phase 5 — Canonical Blueprint Editor.

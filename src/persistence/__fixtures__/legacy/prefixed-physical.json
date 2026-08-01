@@ -1,0 +1,33 @@
+{
+  "version": "1.0.0",
+  "meta": {
+    "name": "Legacy prefixed physical", "archetype": "station", "subtype": "research",
+    "sizeTier": "xs", "seed": "legacy-prefixed-physical", "generatedAt": "2026-07-30T00:00:00.000Z"
+  },
+  "grid": { "cellSize": 40, "snapEnabled": true },
+  "zones": [{ "id": "operations", "label": "Operations", "color": "#ffffff" }],
+  "decks": [{
+    "index": 0, "label": "Legacy Deck", "gridWidth": 10, "gridHeight": 5,
+    "rooms": [
+      {
+        "id": "physical-room-a", "roomType": "bridge", "label": "A",
+        "x": 0, "y": 40, "width": 80, "height": 80, "gridX": 0, "gridY": 1,
+        "gridWidth": 2, "gridHeight": 2, "zone": "operations", "isExterior": false,
+        "ports": [{ "id": "physical-port-a", "x": 80, "y": 80, "wall": "right", "connectorId": "old-logical-id", "doorType": "xeno-seal" }]
+      },
+      {
+        "id": "physical-room-b", "roomType": "engineering", "label": "B",
+        "x": 160, "y": 40, "width": 80, "height": 80, "gridX": 4, "gridY": 1,
+        "gridWidth": 2, "gridHeight": 2, "zone": "operations", "isExterior": false,
+        "ports": [{ "id": "physical-port-b", "x": 160, "y": 80, "wall": "left", "connectorId": "old-logical-id" }]
+      }
+    ],
+    "connectors": [{
+      "id": "corridor-edge-7", "fromRoomId": "physical-room-a", "toRoomId": "physical-room-b",
+      "kind": "corridor", "path": [{ "x": 80, "y": 80 }, { "x": 160, "y": 80 }], "width": 20,
+      "startAnchor": { "kind": "roomPort", "roomId": "physical-room-a", "portId": "physical-port-a", "position": { "x": 80, "y": 80 } },
+      "endAnchor": { "kind": "roomPort", "roomId": "physical-room-b", "portId": "physical-port-b", "position": { "x": 160, "y": 80 } }
+    }],
+    "junctions": []
+  }]
+}

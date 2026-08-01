@@ -1,3 +1,6 @@
+export * from './documentFingerprint'
+export * from './editorCommands'
 export * from './geometryUnits'
+export * from './mapDependencyIndex'
 export * from './mapDocumentV2'
 export type { IntPoint, MultiPolygon, Polygon, Ring } from '../geometry/types'

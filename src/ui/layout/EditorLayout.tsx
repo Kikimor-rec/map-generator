@@ -2,6 +2,11 @@ import { useEffect, useCallback } from 'react'
 import { MapCanvas } from '@ui/canvas'
 import { Toolbar, TopBar, RightPanel, DeckTabs, StatusBar } from '@ui/panels'
 import { useEditor, actions } from '@store/EditorContext'
+import {
+  CANONICAL_AUTOSAVE_KEY,
+  saveCanonicalDocument,
+  useEditorStore,
+} from '@store/index'
 import { EditorTool, type Room, type Corridor } from '@core/types'
 
 // Clipboard for copy/paste (module-level to persist across renders)
@@ -40,6 +45,7 @@ export function EditorLayout() {
       // Delete/Backspace - delete selected objects
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
+        if (state.isCanonical) return
         const selection = state.selection
         if (selection.ids.length > 0) {
           if (selection.type === 'room') {
@@ -56,6 +62,7 @@ export function EditorLayout() {
       // Arrow keys - nudge selected objects (Shift = 10x faster)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault()
+        if (state.isCanonical) return
         const selection = state.selection
         if (selection.ids.length > 0 && state.project) {
           const step = e.shiftKey ? 40 : 4 // Shift = 10x movement
@@ -103,7 +110,15 @@ export function EditorLayout() {
         // Ctrl+S - Save to localStorage
         if (e.key === 's') {
           e.preventDefault()
-          if (state.project) {
+          if (state.isCanonical) {
+            try {
+              const text = saveCanonicalDocument(useEditorStore)
+              localStorage.setItem(CANONICAL_AUTOSAVE_KEY, text)
+              useEditorStore.getState().markSaved()
+            } catch (err) {
+              console.error('Failed to save:', err)
+            }
+          } else if (state.project) {
             try {
               const saveData = {
                 project: state.project,
@@ -160,20 +175,24 @@ export function EditorLayout() {
         if (e.key === 'z') {
           e.preventDefault()
           if (e.shiftKey) {
-            dispatch(actions.redo())
+            if (state.isCanonical) useEditorStore.getState().redo()
+            else dispatch(actions.redo())
           } else {
-            dispatch(actions.undo())
+            if (state.isCanonical) useEditorStore.getState().undo()
+            else dispatch(actions.undo())
           }
           return
         }
         if (e.key === 'y') {
           e.preventDefault()
-          dispatch(actions.redo())
+          if (state.isCanonical) useEditorStore.getState().redo()
+          else dispatch(actions.redo())
           return
         }
         // Ctrl+D - Duplicate
         if (e.key === 'd') {
           e.preventDefault()
+          if (state.isCanonical) return
           const selection = state.selection
           if (selection.ids.length > 0 && selection.type === 'room' && state.project) {
             // Duplicate rooms with offset
@@ -231,6 +250,7 @@ export function EditorLayout() {
         // Ctrl+V - Paste
         if (e.key === 'v') {
           e.preventDefault()
+          if (state.isCanonical) return
           if (clipboard.items.length > 0) {
             const offset = 40 // Offset pasted items
             
@@ -324,7 +344,7 @@ export function EditorLayout() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [dispatch, state.selection, state.project, state.activeDeckId, state.activeTool])
+  }, [dispatch, state.selection, state.project, state.activeDeckId, state.activeTool, state.isCanonical])
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-space-900">

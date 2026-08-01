@@ -212,5 +212,6 @@ and generated endpoint-door adaptation. A deck-wide prefix check or
 `every(...)` classification is invalid.
 
 This discriminator belongs to the current `MapJSON` compatibility bridge.
-Migration to `MapDocumentV2` and its canonical import boundary remains Phase 2;
-Phase 1 does not change document versions or editable corridor behavior.
+Phase 2 imports it into `MapDocumentV2`: active input requires an explicit
+discriminator, while these fallback rules are restricted to explicitly tagged
+legacy input. Editable corridor commands remain a later editor phase.

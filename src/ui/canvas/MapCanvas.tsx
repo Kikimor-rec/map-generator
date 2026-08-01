@@ -1,6 +1,8 @@
 import { useRef, useEffect, useCallback, useState } from 'react'
 import { Application, Graphics, Container, Text, TextStyle, Rectangle, Polygon } from 'pixi.js'
 import { useEditor, actions } from '@store/EditorContext'
+import { useEditorStore } from '@store/index'
+import { stableId } from '../../domain'
 import { DuplicateIcon, TrashIcon, BringToFrontIcon, SendToBackIcon, SelectAllIcon, RoomIcon } from '@ui/components/Icons'
 import { EditorTool, CorridorStyle, DoorType, type Rect, type Point, type Room, type Door, type Corridor, type CorridorAttachment, type CorridorJunction, type CorridorLineJump, ROOM_TYPE_CONFIGS } from '@core/types'
 import { snapToRoomWall, autoRouteCorridor, checkCorridorRoomCollision } from '@core/corridorPathfinding'
@@ -16,6 +18,11 @@ import {
   type EndpointSnapCandidate,
 } from '@core/editorInteractions'
 import { beginRightMousePan, idleRightMousePan, updateRightMousePan } from './rightMousePan'
+import {
+  canvasDeltaToCanonical,
+  canvasRectToCanonical,
+  createRoomTransformGestureAdapter,
+} from './roomTransformGesture'
 import {
   buildBlueprintSectionLines,
   buildDeckGeometryRenderPaths,
@@ -358,6 +365,11 @@ export function MapCanvas() {
   const previewRef = useRef<Graphics | null>(null)
   const rightMousePanRef = useRef(idleRightMousePan())
   const gestureCancelledRef = useRef(false)
+  const canonicalRoomGestureRef = useRef<ReturnType<typeof createRoomTransformGestureAdapter> | null>(null)
+  if (canonicalRoomGestureRef.current === null) {
+    canonicalRoomGestureRef.current = createRoomTransformGestureAdapter(useEditorStore)
+  }
+  const canonicalRoomGesture = canonicalRoomGestureRef.current
   const [isReady, setIsReady] = useState(false)
   
   // Space key for temporary pan mode
@@ -914,6 +926,13 @@ export function MapCanvas() {
             gestureCancelledRef.current = false
             const worldPos = screenToWorld(e.global.x, e.global.y)
             const altKey = Boolean((e.data.originalEvent as unknown as PointerEvent)?.altKey)
+            if (state.isCanonical && activeDeck) {
+              canonicalRoomGesture.begin({
+                deckId: stableId(activeDeck.id),
+                roomId: stableId(room.id),
+                mode: 'move',
+              })
+            }
             setDragState({
               isDragging: true,
               roomId: room.id,
@@ -960,6 +979,13 @@ export function MapCanvas() {
             if (e.button !== 0) return
             e.stopPropagation()
             const worldPos = screenToWorld(e.global.x, e.global.y)
+            if (state.isCanonical && activeDeck) {
+              canonicalRoomGesture.begin({
+                deckId: stableId(activeDeck.id),
+                roomId: stableId(room.id),
+                mode: 'resize',
+              })
+            }
             setResizeState({
               isResizing: true,
               roomId: room.id,
@@ -973,7 +999,7 @@ export function MapCanvas() {
         }
       }
     }
-  }, [activeDeck, rooms, corridors, selection, hoveredId, activeTheme, activeTool, dispatch, isReady, screenToWorld, gridSize, preserveAttachments])
+  }, [activeDeck, rooms, corridors, selection, hoveredId, activeTheme, activeTool, dispatch, isReady, screenToWorld, gridSize, preserveAttachments, state.isCanonical, canonicalRoomGesture])
 
   // Draw corridors
   useEffect(() => {
@@ -1651,6 +1677,14 @@ export function MapCanvas() {
         newX = Math.round(newX / gridSize) * gridSize
         newY = Math.round(newY / gridSize) * gridSize
       }
+
+      if (state.isCanonical) {
+        canonicalRoomGesture.updateMove(canvasDeltaToCanonical({
+          x: newX - dragState.roomSnapshot.bounds.x,
+          y: newY - dragState.roomSnapshot.bounds.y,
+        }, gridSize))
+        return
+      }
       
       const movedRoom = moveRoomWithContents(dragState.roomSnapshot, {
         x: newX - dragState.roomSnapshot.bounds.x,
@@ -1896,6 +1930,11 @@ export function MapCanvas() {
         bounds.width = Math.round(bounds.width / gridSize) * gridSize
         bounds.height = Math.round(bounds.height / gridSize) * gridSize
       }
+
+      if (state.isCanonical) {
+        canonicalRoomGesture.updateResize(canvasRectToCanonical(bounds, gridSize))
+        return
+      }
       
       dispatch(actions.updateRoom(resizeState.roomId, { bounds }))
       return
@@ -1935,7 +1974,7 @@ export function MapCanvas() {
         zoom: viewport.zoom,
       }))
     }
-  }, [isDrawing, activeTool, viewport, screenToWorld, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, corridors, rooms, junctions, state.snapToGrid, gridSize, corridorDrawState.isDrawing, isSpacePressed, marqueeState.isActive])
+  }, [isDrawing, activeTool, viewport, screenToWorld, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, corridors, rooms, junctions, state.snapToGrid, state.isCanonical, gridSize, corridorDrawState.isDrawing, isSpacePressed, marqueeState.isActive, canonicalRoomGesture])
 
   const handleMouseUp = useCallback(() => {
     if (gestureCancelledRef.current) {
@@ -1945,6 +1984,19 @@ export function MapCanvas() {
 
     // End drag operation
     if (dragState.isDragging) {
+      if (state.isCanonical) {
+        const result = canonicalRoomGesture.commit()
+        if (result?.status === 'rejected') console.warn(result.message)
+        setDragState({
+          isDragging: false,
+          roomId: null,
+          startPos: null,
+          roomSnapshot: null,
+          attachedCorridorSnapshots: [],
+          detachAttachments: false,
+        })
+        return
+      }
       const movedRoomId = dragState.roomId
       let blocked = false
       if (movedRoomId) {
@@ -2036,6 +2088,18 @@ export function MapCanvas() {
     
     // End resize operation
     if (resizeState.isResizing) {
+      if (state.isCanonical) {
+        const result = canonicalRoomGesture.commit()
+        if (result?.status === 'rejected') console.warn(result.message)
+        setResizeState({
+          isResizing: false,
+          roomId: null,
+          handle: null,
+          startPos: null,
+          roomStartBounds: null,
+        })
+        return
+      }
       setResizeState({ isResizing: false, roomId: null, handle: null, startPos: null, roomStartBounds: null })
       dispatch(actions.pushHistory())
       return
@@ -2120,7 +2184,7 @@ export function MapCanvas() {
         dispatch(actions.pushHistory())
       }
     }
-  }, [activeTool, isDrawing, activeRoomType, gridSize, drawStartPoint, drawCurrentPoint, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, marqueeState, rooms, corridors])
+  }, [activeTool, isDrawing, activeRoomType, gridSize, drawStartPoint, drawCurrentPoint, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, marqueeState, rooms, corridors, state.isCanonical, canonicalRoomGesture])
 
   useEffect(() => {
     window.addEventListener('mouseup', handleMouseUp)
@@ -2128,6 +2192,63 @@ export function MapCanvas() {
       window.removeEventListener('mouseup', handleMouseUp)
     }
   }, [handleMouseUp])
+
+  const handlePointerCancel = useCallback(() => {
+    if (!state.isCanonical || (!dragState.isDragging && !resizeState.isResizing)) return
+    canonicalRoomGesture.cancel('pointercancel')
+    gestureCancelledRef.current = true
+    setDragState({
+      isDragging: false,
+      roomId: null,
+      startPos: null,
+      roomSnapshot: null,
+      attachedCorridorSnapshots: [],
+      detachAttachments: false,
+    })
+    setResizeState({
+      isResizing: false,
+      roomId: null,
+      handle: null,
+      startPos: null,
+      roomStartBounds: null,
+    })
+  }, [state.isCanonical, dragState.isDragging, resizeState.isResizing, canonicalRoomGesture])
+
+  useEffect(() => {
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') handlePointerCancel()
+    }
+    window.addEventListener('blur', handlePointerCancel)
+    document.addEventListener('visibilitychange', handleVisibilityChange)
+    return () => {
+      window.removeEventListener('blur', handlePointerCancel)
+      document.removeEventListener('visibilitychange', handleVisibilityChange)
+    }
+  }, [handlePointerCancel])
+
+  useEffect(() => {
+    if (!state.isCanonical || canonicalRoomGesture.getActiveGesture() === null) return
+    canonicalRoomGesture.cancel('tool-change')
+    setDragState({
+      isDragging: false,
+      roomId: null,
+      startPos: null,
+      roomSnapshot: null,
+      attachedCorridorSnapshots: [],
+      detachAttachments: false,
+    })
+    setResizeState({
+      isResizing: false,
+      roomId: null,
+      handle: null,
+      startPos: null,
+      roomStartBounds: null,
+    })
+  }, [activeTool, state.isCanonical, canonicalRoomGesture])
+
+  useEffect(() => () => {
+    canonicalRoomGesture.cancel('tool-change')
+  }, [canonicalRoomGesture])
 
   const handleWheel = useCallback((e: WheelEvent) => {
     e.preventDefault()
@@ -2298,9 +2419,13 @@ export function MapCanvas() {
       let cancelledGesture = false
 
       if (dragState.isDragging && dragState.roomId && dragState.roomSnapshot) {
-        dispatch(actions.updateRoom(dragState.roomId, dragState.roomSnapshot))
-        for (const snapshot of dragState.attachedCorridorSnapshots) {
-          dispatch(actions.updateCorridor(snapshot.id, snapshot))
+        if (state.isCanonical) {
+          canonicalRoomGesture.cancel('escape')
+        } else {
+          dispatch(actions.updateRoom(dragState.roomId, dragState.roomSnapshot))
+          for (const snapshot of dragState.attachedCorridorSnapshots) {
+            dispatch(actions.updateCorridor(snapshot.id, snapshot))
+          }
         }
         setDragState({
           isDragging: false,
@@ -2349,9 +2474,13 @@ export function MapCanvas() {
       }
 
       if (resizeState.isResizing && resizeState.roomId && resizeState.roomStartBounds) {
-        dispatch(actions.updateRoom(resizeState.roomId, {
-          bounds: resizeState.roomStartBounds,
-        }))
+        if (state.isCanonical) {
+          canonicalRoomGesture.cancel('escape')
+        } else {
+          dispatch(actions.updateRoom(resizeState.roomId, {
+            bounds: resizeState.roomStartBounds,
+          }))
+        }
         setResizeState({
           isResizing: false,
           roomId: null,
@@ -2378,6 +2507,7 @@ export function MapCanvas() {
     }
     
     if (e.key === 'Delete' || e.key === 'Backspace') {
+      if (state.isCanonical) return
       // Handle deletion of selected items
       if (selection.type === 'corridor-segment' && selection.ids.length > 0) {
         // Delete selected segments from corridors
@@ -2422,11 +2552,12 @@ export function MapCanvas() {
     if (e.key === 's' && !e.ctrlKey && !e.metaKey) {
       dispatch(actions.toggleSnapToGrid())
     }
-  }, [selection, dispatch, corridorDrawState, finishCorridorDrawing, corridors, dragState, corridorDragState, corridorPointEdit, resizeState])
+  }, [selection, dispatch, corridorDrawState, finishCorridorDrawing, corridors, dragState, corridorDragState, corridorPointEdit, resizeState, state.isCanonical, canonicalRoomGesture])
   
   // Handle context menu (right click)
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
     e.preventDefault()
+    if (state.isCanonical) return
 
     const completedGesture = rightMousePanRef.current
     rightMousePanRef.current = idleRightMousePan()
@@ -2520,7 +2651,7 @@ export function MapCanvas() {
       targetType: 'canvas',
       targetId: null,
     })
-  }, [rooms, corridors, selection, dispatch, screenToWorld, viewport.zoom])
+  }, [rooms, corridors, selection, dispatch, screenToWorld, viewport.zoom, state.isCanonical])
   
   // Close context menu
   const closeContextMenu = useCallback(() => {
@@ -2710,6 +2841,7 @@ export function MapCanvas() {
         className="canvas-container w-full h-full"
         onMouseDown={handleMouseDown}
         onMouseMove={handleMouseMove}
+        onPointerCancel={handlePointerCancel}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
       />

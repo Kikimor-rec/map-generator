@@ -96,7 +96,7 @@
 | A* авто-роутинг | ✅ | corridorRouter.ts |
 | Плавные углы | ⚠️ | Aggregate corridor skin в MapCanvas; true fillet/boolean outline ещё нужен |
 | T-образные пересечения | ⚠️ | Junction топология есть; normal view скрывает markers, selected/debug view показывает |
-| Система портов | ⚠️ | Типы N/E/S/W, fixed/sliding есть; canonical end-to-end anchors ещё не внедрены |
+| Система портов | ⚠️ | Canonical N/E/S/W wall-local anchors работают для generated room transforms; interactive corridor endpoint editor ещё legacy |
 | Waypoints (locked/auto) | ⚠️ | Типы есть, locked waypoints + reroute Phase 3 |
 | Line Jumps | ⚠️ | Типы arc/gap/sharp определены, рендеринг не реализован |
 | Straightness/wander параметр | ❌ | Контроль прямолинейности (связан с bendPenalty) |
@@ -105,13 +105,13 @@
 | Задача | Статус | Примечания |
 |--------|--------|------------|
 | Единый backlog и acceptance matrix | ✅ | `docs/EDITOR_UX_BACKLOG.md` |
-| Canonical endpoint anchors | ⚠️ | Generated exact anchors и manual endpoint snap готовы; stable corridor-point schema/migration остаются |
+| Canonical endpoint anchors | ⚠️ | Schema, import, stable corridor-point references и read-only production canvas projection готовы; endpoint gesture migration впереди |
 | Preserve attachments default + Alt override + постоянный toggle | ⚠️ | Persistent toggle, room/endpoint Alt-инверсия и snap preview готовы; explicit actions и остальные drag machines впереди |
 | Dependent room/door/object move и resize | ⚠️ | Move world-position contents готов; local schema/resize впереди |
 | Dirty incremental reroute | ⚠️ | Attached room routes + room obstacles + whole-gesture noPath rollback готовы; hull/void/locked впереди |
 | Locked waypoints при reroute | ❌ | Auto geometry меняется, locked geometry сохраняется |
-| Atomic undo, Esc rollback и pointer capture | ⚠️ | Room/endpoint snapshots, Esc rollback и window mouseup готовы; pointercancel/no-op/единая command model впереди |
-| Orthogonal model invariant | ⚠️ | Generated/imported/endpoint-edit paths H/V; schema validator и segment-drag ещё нужны |
+| Atomic undo, Esc rollback и pointer capture | ⚠️ | Production room move/resize использует canonical preview/commit, Esc, pointercancel, blur и visibility rollback; corridor gestures впереди |
+| Orthogonal model invariant | ⚠️ | Canonical schema validator и generated/imported H/V paths готовы; production segment-drag ещё legacy |
 | Facility envelope/hull/background composition epic | ⚠️ | Generated envelope есть; manual modular ship/station/base workflow отсутствует |
 
 ### 2.5 Внутренние стены и перегородки

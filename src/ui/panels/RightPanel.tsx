@@ -69,7 +69,7 @@ export function RightPanel() {
       {selectedRoom && (
         <div className="panel m-2">
           <div className="panel-header">Room Properties</div>
-          <div className="p-3 space-y-3">
+          <fieldset disabled={state.isCanonical} className="p-3 space-y-3 disabled:opacity-60">
             {/* Name */}
             <div>
               <label className="label">Name</label>
@@ -177,7 +177,7 @@ export function RightPanel() {
             >
               Reset to Default Colors
             </button>
-          </div>
+          </fieldset>
         </div>
       )}
 
@@ -192,6 +192,7 @@ export function RightPanel() {
             >
               <button
                 onClick={() => dispatch(actions.toggleLayer(layer.id))}
+                disabled={state.isCanonical}
                 className={`w-5 h-5 flex items-center justify-center rounded ${
                   layer.isVisible ? 'text-cyber-green' : 'text-space-500'
                 }`}

@@ -1,17 +1,45 @@
 import { useEffect } from 'react'
-import { EditorProvider, useEditor, actions } from '@store/EditorContext'
+import { EditorProvider, useEditor } from '@store/EditorContext'
+import {
+  CANONICAL_AUTOSAVE_KEY,
+  createBlankCanonicalDocument,
+  restoreCanonicalAutosave,
+  useEditorStore,
+} from '@store/index'
 import { EditorLayout } from '@ui/layout/EditorLayout'
 import { ErrorBoundary } from '@ui/ErrorBoundary'
+import { parseMapDocumentV2Json } from './persistence'
+import { projectCanonicalDocumentForCanvas } from './ui/canvas/canonicalCanvasProjection'
 
 function AppContent() {
-  const { state, dispatch } = useEditor()
+  const { state } = useEditor()
 
-  // Create initial project on mount
   useEffect(() => {
-    if (!state.project) {
-      dispatch(actions.newProject('New Spaceship'))
+    if (useEditorStore.getState().document !== null) return
+    const autosave = localStorage.getItem(CANONICAL_AUTOSAVE_KEY)
+    if (autosave) {
+      const parsed = parseMapDocumentV2Json(autosave)
+      if (parsed.ok) {
+        try {
+          projectCanonicalDocumentForCanvas(parsed.document)
+          const restored = restoreCanonicalAutosave(useEditorStore, autosave)
+          if (restored === true) return
+        } catch (error) {
+          console.warn('Canonical autosave cannot be rendered by this editor:', error)
+        }
+      }
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    const legacyAutosave = localStorage.getItem('scifi-map-autosave')
+    if (legacyAutosave) {
+      try {
+        const parsed = JSON.parse(legacyAutosave)
+        if (parsed?.project && Array.isArray(parsed.project.decks)) return
+      } catch {
+        // Invalid legacy data must not prevent a valid canonical bootstrap.
+      }
+    }
+    useEditorStore.getState().bootstrapDocument(createBlankCanonicalDocument())
+  }, [])
 
   if (!state.project) {
     return (

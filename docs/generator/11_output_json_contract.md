@@ -1,16 +1,16 @@
 # 11 — Выходной MapJSON контракт
 
 Этот раздел описывает текущий legacy-compatible `MapJSON`, который остаётся
-production bridge после Phase 1. `MapDocumentV2`, runtime parsing, migrations и
-`importGeneratedMap` остаются Phase 2; текущая production generation не выдаёт
-`MapDocumentV2` и не меняет версию документа.
+production transport bridge. Phase 2 реализует `MapDocumentV2`, runtime parsing,
+legacy migration и `importGeneratedMap`; сам генератор по-прежнему выдаёт
+`MapJSON`, после чего persistence boundary создаёт canonical document.
 
 Существующие координаты rooms/connectors остаются в прежнем формате. Только
 optional `deck.geometry` использует canonical geometry units:
 `1 grid cell = 1024 geometry units`.
 
 ## 11.1 Верхний уровень
-- `version`: string (например `"mapjson-1.0"`)
+- `version`: exact string `"1.0.0"`
 - `meta`:
   - `seed`, `archetype`, `subtype`, `styleProfile`, `sizeTier`
   - `ttrpgMetrics` (реализованный компактный срез из 08.6)
@@ -255,3 +255,23 @@ The production worker transports the same document only as:
 ```
 
 There is no alternate `bestCandidate` document shape.
+
+## 11.12 Canonical Phase 2 import boundary
+
+`MapJSON` remains the generator transport bridge. Product persistence uses
+`MapDocumentV2` after the pure `importGeneratedMap` boundary in
+`src/persistence/generatedMapImporter.ts`.
+
+Active `{ format: "map-json-v1" }` input requires:
+
+- exact bridge version `1.0.0`;
+- deck geometry and pressure topology;
+- explicit connector representation and endpoint anchors;
+- orthogonal paths whose anchor coordinates match their path endpoints and
+  referenced ports or junctions.
+
+Historical connector-prefix inference, room-route endpoint synthesis and
+diagonal-path orthogonalization are restricted to explicitly tagged
+`legacy-map-json-v1` input and recorded in document provenance. Canonical
+coordinates use fixed-point units, stable source entity IDs are preserved, and
+invalid input returns diagnostics without changing editor state.

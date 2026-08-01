@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createMapDocumentV2,
+  normalizedDocumentHash,
+  normalizedDocumentJson,
+  stableId,
+  type MapDocumentV2,
+} from '../../../domain'
+import { createEditorStore } from '../../../store/editorStore'
+import {
+  canvasDeltaToCanonical,
+  canvasRectToCanonical,
+  createRoomTransformGestureAdapter,
+} from '../roomTransformGesture'
+
+function document(): MapDocumentV2 {
+  return createMapDocumentV2({
+    id: 'document',
+    archetype: 'ship',
+    provenance: { source: 'gesture-test', sourceVersion: '1', stages: [] },
+    decks: [
+      {
+        id: 'deck',
+        name: 'Deck',
+        level: 0,
+        facilityEnvelope: {
+          id: 'hull',
+          archetype: 'ship',
+          geometry: {
+            polygons: [
+              {
+                outer: [
+                  { x: -100, y: -100 },
+                  { x: 100, y: -100 },
+                  { x: 100, y: 100 },
+                  { x: -100, y: 100 },
+                ],
+                holes: [],
+              },
+            ],
+          },
+        },
+        rooms: [
+          {
+            id: 'room-a',
+            type: 'operations',
+            name: 'A',
+            geometry: { kind: 'rect', x: 0, y: 0, width: 10, height: 10 },
+            ports: [
+              {
+                id: 'port-a',
+                side: 'east',
+                offset: 0.5,
+                mode: 'fixed',
+                routeIds: ['route'],
+              },
+            ],
+          },
+          {
+            id: 'room-b',
+            type: 'storage',
+            name: 'B',
+            geometry: { kind: 'rect', x: 40, y: 0, width: 10, height: 10 },
+            ports: [],
+          },
+        ],
+        routes: [
+          {
+            id: 'route',
+            kind: 'corridor',
+            layerId: 'routes',
+            width: 1,
+            clearance: 0,
+            startAnchor: { kind: 'roomPort', roomId: 'room-a', portId: 'port-a' },
+            endAnchor: { kind: 'free', position: { x: 30, y: 5 } },
+            path: {
+              kind: 'orthogonal',
+              points: [
+                { id: 'point-a', position: { x: 10, y: 5 }, locked: false },
+                { id: 'point-b', position: { x: 30, y: 5 }, locked: false },
+              ],
+              segmentIds: ['segment'],
+            },
+            linkedRouteIds: [],
+          },
+        ],
+        layers: [
+          {
+            id: 'routes',
+            role: 'routes',
+            name: 'Routes',
+            visible: true,
+            locked: false,
+            opacity: 1,
+            order: 0,
+            elements: [{ kind: 'route', id: 'route' }],
+          },
+        ],
+      },
+    ],
+  })
+}
+
+const begin = (mode: 'move' | 'resize') => ({
+  deckId: stableId('deck'),
+  roomId: stableId('room-a'),
+  mode,
+})
+
+describe('room transform gesture adapter', () => {
+  it('converts canvas transforms to safe canonical fixed-point geometry', () => {
+    expect(canvasDeltaToCanonical({ x: 40, y: -20 }, 40)).toEqual({ x: 1024, y: -512 })
+    expect(canvasRectToCanonical({ x: 40, y: 20, width: 80, height: 40 }, 40)).toEqual({
+      kind: 'rect', x: 1024, y: 512, width: 2048, height: 1024,
+    })
+    expect(() => canvasDeltaToCanonical({ x: 1, y: 1 }, 0)).toThrow(/grid size/)
+  })
+
+  it('replaces move previews from the gesture origin and commits only the final update', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    let commitCalls = 0
+    const commitPreview = store.getState().commitPreview
+    store.setState({
+      commitPreview: () => {
+        commitCalls++
+        return commitPreview()
+      },
+    })
+    const gesture = createRoomTransformGestureAdapter(store)
+
+    expect(gesture.begin(begin('move'))).toMatchObject({ mode: 'move', baseHash: expect.any(String) })
+    expect(gesture.updateMove({ x: 2, y: 0 })?.status).toBe('ready')
+    expect(gesture.updateMove({ x: 5, y: 0 })?.status).toBe('ready')
+    expect(gesture.updateMove({ x: 9, y: 0 })?.status).toBe('ready')
+    expect(store.getState().preview?.transaction.commands).toEqual([
+      {
+        type: 'MoveRoom',
+        deckId: 'deck',
+        roomId: 'room-a',
+        delta: { x: 9, y: 0 },
+      },
+    ])
+    expect(store.getState().document!.decks[0].rooms[0].geometry).toMatchObject({ x: 0 })
+    expect(store.getState().history).toEqual([])
+
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(gesture.commit()).toBeNull()
+    expect(commitCalls).toBe(1)
+    expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().document!.decks[0].rooms[0].geometry).toMatchObject({ x: 9 })
+  })
+
+  it.each(['escape', 'pointercancel'] as const)(
+    '%s cancellation restores exact committed JSON and hash',
+    reason => {
+      const store = createEditorStore()
+      store.getState().bootstrapDocument(document())
+      const beforeJson = normalizedDocumentJson(store.getState().document!)
+      const beforeHash = normalizedDocumentHash(store.getState().document!)
+      const gesture = createRoomTransformGestureAdapter(store)
+      gesture.begin(begin('move'))
+      gesture.updateMove({ x: 7, y: 0 })
+
+      expect(gesture.cancel(reason)).toBe(true)
+      expect(gesture.cancel(reason)).toBe(false)
+      expect(store.getState().preview).toBeNull()
+      expect(store.getState().history).toEqual([])
+      expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
+      expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+    }
+  )
+
+  it('does not cancel a preview that replaced the gesture-owned preview', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    const first = createRoomTransformGestureAdapter(store)
+    const second = createRoomTransformGestureAdapter(store)
+    first.begin(begin('move'))
+    first.updateMove({ x: 2, y: 0 })
+    second.begin(begin('move'))
+    second.updateMove({ x: 5, y: 0 })
+    const secondPreview = store.getState().preview
+
+    expect(first.cancel('escape')).toBe(true)
+    expect(store.getState().preview).toBe(secondPreview)
+    expect(second.commit()?.status).toBe('ready')
+    expect(store.getState().document!.decks[0].rooms[0].geometry).toMatchObject({ x: 5 })
+  })
+
+  it('leaves committed state unchanged when route reconciliation rejects an update', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    const beforeJson = normalizedDocumentJson(store.getState().document!)
+    const beforeHash = normalizedDocumentHash(store.getState().document!)
+    const history = store.getState().history
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin(begin('move'))
+
+    expect(gesture.updateMove({ x: 0, y: 1 })).toMatchObject({
+      status: 'rejected',
+      code: 'route-reconciliation-required',
+    })
+    expect(gesture.commit()).toBeNull()
+    expect(store.getState().history).toBe(history)
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('rejects an update when committed document state changed after begin', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin(begin('move'))
+    store.getState().executeTransaction({
+      commands: [
+        {
+          type: 'MoveRoom',
+          deckId: stableId('deck'),
+          roomId: stableId('room-b'),
+          delta: { x: 2, y: 0 },
+        },
+      ],
+    })
+    const changedHash = normalizedDocumentHash(store.getState().document!)
+    const history = store.getState().history
+
+    expect(gesture.updateMove({ x: 5, y: 0 })).toMatchObject({
+      status: 'rejected',
+      code: 'stale-preview',
+    })
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(changedHash)
+    expect(store.getState().history).toBe(history)
+    expect(store.getState().preview).toBeNull()
+  })
+
+  it('does not stale when only view state changes', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin(begin('move'))
+    store.getState().setViewport({ x: 20, y: 30, zoom: 2 })
+    store.getState().setSelection({ kind: 'room', ids: [stableId('room-a')] })
+
+    expect(gesture.updateMove({ x: 4, y: 0 })?.status).toBe('ready')
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().viewport).toEqual({ x: 20, y: 30, zoom: 2 })
+  })
+
+  it('previews and atomically commits a full rectangular resize', () => {
+    const store = createEditorStore()
+    store.getState().bootstrapDocument(document())
+    const gesture = createRoomTransformGestureAdapter(store)
+    gesture.begin(begin('resize'))
+    const geometry = { kind: 'rect' as const, x: -2, y: 0, width: 12, height: 10 }
+
+    expect(gesture.updateResize(geometry)?.status).toBe('ready')
+    expect(store.getState().preview?.transaction.commands).toEqual([
+      { type: 'ResizeRoom', deckId: 'deck', roomId: 'room-a', geometry },
+    ])
+    expect(store.getState().history).toEqual([])
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().document!.decks[0].rooms[0].geometry).toEqual(geometry)
+    expect(store.getState().history).toHaveLength(1)
+  })
+})
