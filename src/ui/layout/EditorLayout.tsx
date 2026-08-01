@@ -358,7 +358,7 @@ export function EditorLayout() {
         <Toolbar />
 
         {/* Center - Canvas and deck tabs */}
-        <div className="flex flex-col flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-col flex-1 overflow-hidden">
           {/* Deck tabs */}
           <DeckTabs />
 
@@ -382,7 +382,9 @@ export function EditorLayout() {
         </div>
 
         {/* Right panel */}
-        <RightPanel />
+        <div className="hidden md:flex">
+          <RightPanel />
+        </div>
       </div>
 
       {/* Status bar */}

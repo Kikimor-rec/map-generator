@@ -270,8 +270,10 @@ Gate:
   warnings, typecheck passed, 2 production generator entry points checked, and
   build passed with 637 modules transformed;
 - browser verification at desktop `1440x900` and mobile `390x844`, screenshots
-  and console inspection remain pending parent verification. Automated evidence
-  does not satisfy or claim this visual gate;
+  and console inspection remain pending parent rerun. Desktop functional flows
+  passed without console/page errors; the initial mobile run measured a 26px
+  canvas/alert from the always-visible inspector. Responsive panel/top-bar code
+  is automated-gate green, but does not satisfy or claim the visual gate;
 - locked internal span rerouting and cyclic `corridorPoint` materialization and
   anchor remapping remain Phase 4 follow-ups.
 

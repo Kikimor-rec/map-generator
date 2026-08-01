@@ -136,7 +136,10 @@
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
 - Browser visual verification at `1440x900` and `390x844`, screenshots and console
-  inspection are pending parent verification. No visual evidence is claimed here.
+  inspection remains pending parent rerun. The parent desktop functional journey
+  passed with no console/page errors, while the first mobile run measured a 26px
+  canvas/alert caused by the always-visible inspector. The responsive panel and
+  top-bar fix is automated-gate green but is not claimed visually verified here.
 - Direct eligible-room rerouting is the completed automated slice. Locked-span
   rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
 

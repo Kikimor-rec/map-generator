@@ -91,6 +91,7 @@ describe('EditorDiagnosticBanner', () => {
 
     expect(markup).toContain('role="alert"')
     expect(markup).toContain('aria-live="assertive"')
+    expect(markup).toContain('translate="no"')
     expect(markup).toContain('pointer-events-none')
     expect(markup).toContain('break-all')
     expect(markup).toContain('break-words')

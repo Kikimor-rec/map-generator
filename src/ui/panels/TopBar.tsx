@@ -119,14 +119,14 @@ export function TopBar() {
   }
 
   return (
-    <div className="flex items-center justify-between px-4 py-2 bg-space-900 border-b border-space-700">
+    <div className="flex w-full shrink-0 items-center justify-between gap-6 overflow-x-auto overflow-y-hidden px-4 py-2 bg-space-900 border-b border-space-700">
       {/* Left section - Logo and File menu */}
-      <div className="flex items-center gap-4">
-        <h1 className="font-display text-lg text-cyber-blue font-bold tracking-wider">
+      <div className="flex shrink-0 items-center gap-4">
+        <h1 className="shrink-0 whitespace-nowrap font-display text-lg text-cyber-blue font-bold tracking-wider">
           SCI-FI MAP
         </h1>
         
-        <div className="flex items-center gap-2">
+        <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
           <button
             onClick={handleNewProject}
             className="btn btn-secondary text-sm"
@@ -171,7 +171,7 @@ export function TopBar() {
         <div className="h-6 border-l border-space-600 mx-2" />
 
         {/* Undo/Redo */}
-        <div className="flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <button 
             onClick={() => canonicalDocument
               ? useEditorStore.getState().undo()
@@ -196,7 +196,7 @@ export function TopBar() {
       </div>
 
       {/* Center - Project name */}
-      <div className="flex items-center gap-2">
+      <div className="flex shrink-0 items-center gap-2 whitespace-nowrap">
         <span className="text-space-300 text-sm">
           {project?.name || 'No project'}
         </span>
@@ -206,7 +206,7 @@ export function TopBar() {
       </div>
 
       {/* Right section - Zoom and Theme */}
-      <div className="flex items-center gap-4">
+      <div className="flex shrink-0 items-center gap-4">
         {/* Zoom controls */}
         <div className="flex items-center gap-2">
           <button onClick={() => dispatch(actions.zoomOut())} className="btn-icon" title="Zoom Out">

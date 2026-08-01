@@ -17,7 +17,7 @@ export function EditorDiagnosticBannerContent({ model }: EditorDiagnosticBannerC
         aria-live="assertive"
         className="flex w-full max-w-xl flex-col gap-1 border-l-2 border-amber-400 bg-space-900/95 px-3 py-2 text-xs text-amber-100 shadow-lg shadow-space-950/40 sm:flex-row sm:items-baseline sm:gap-2"
       >
-        <span className="block min-w-0 break-all font-mono text-amber-300">
+        <span translate="no" className="block min-w-0 break-all font-mono text-amber-300">
           Route {model.routeId} / {model.reason}
         </span>
         <span className="block min-w-0 break-words text-space-200">{model.hint}</span>
