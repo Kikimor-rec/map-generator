@@ -1,3 +1,4 @@
+export * from './canonicalRouteRouter'
 export * from './documentFingerprint'
 export * from './editorCommands'
 export * from './geometryUnits'
