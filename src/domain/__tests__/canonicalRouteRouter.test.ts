@@ -599,31 +599,55 @@ describe('direct canonical path routing', () => {
     ])
   })
 
-  it('is independent of room and route array ordering', () => {
+  it('chooses a byte-identical path across reordered broad equal-cost frontiers', () => {
     const rooms: Room[] = [
       {
         id: stableId('room-z'), type: 'generic', name: 'Z',
-        geometry: { kind: 'rect', x: 5 * U, y: 4 * U, width: U, height: 2 * U },
+        geometry: { kind: 'rect', x: 6 * U, y: 3 * U, width: U, height: 3 * U },
         ports: [], exterior: false, tags: [],
       },
       {
         id: stableId('room-a'), type: 'generic', name: 'A',
-        geometry: { kind: 'rect', x: 4 * U, y: 4 * U, width: U, height: 2 * U },
+        geometry: { kind: 'rect', x: 5 * U, y: 3 * U, width: U, height: 3 * U },
         ports: [], exterior: false, tags: [],
       },
     ]
-    const oldPoints = [{ x: 2 * U, y: 5 * U }, { x: 8 * U, y: 5 * U }]
-    const { deck, route } = directRouteDeck(oldPoints, { rooms })
+    const structuralVoids: StructuralVoid[] = [
+      {
+        id: stableId('void-z'), kind: 'keepout',
+        geometry: canonicalRectangle(6 * U, 6 * U, 7 * U, 9 * U),
+        traversable: false, visibleToPlayer: true,
+      },
+      {
+        id: stableId('void-a'), kind: 'keepout',
+        geometry: canonicalRectangle(5 * U, 6 * U, 6 * U, 9 * U),
+        traversable: false, visibleToPlayer: true,
+      },
+    ]
+    const oldPoints = [{ x: 2 * U, y: 6 * U }, { x: 10 * U, y: 6 * U }]
+    const { deck, route } = directRouteDeck(oldPoints, { rooms, structuralVoids })
     const unrelated = createDirectRerouteFixture().decks[0].routes[1]
     const forward = routeDirectCanonicalPath({
       deck: { ...deck, routes: [route, unrelated] }, route,
       start: oldPoints[0], end: oldPoints[1],
     })
     const reversed = routeDirectCanonicalPath({
-      deck: { ...deck, rooms: [...rooms].reverse(), routes: [unrelated, route] }, route,
+      deck: {
+        ...deck,
+        rooms: [...rooms].reverse(),
+        structuralVoids: [...structuralVoids].reverse(),
+        routes: [unrelated, route],
+      },
+      route,
       start: oldPoints[0], end: oldPoints[1],
     })
 
+    expect(positions(forward)).toEqual([
+      oldPoints[0],
+      { x: 2 * U, y: 10 * U },
+      { x: 10 * U, y: 10 * U },
+      oldPoints[1],
+    ])
     expect(JSON.stringify(reversed)).toBe(JSON.stringify(forward))
   })
 

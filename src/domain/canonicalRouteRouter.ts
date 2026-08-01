@@ -748,6 +748,8 @@ function compareDirectionTraces(left: DirectionTrace, right: DirectionTrace): nu
   )
 }
 
+// A fixed connector root plus fixed-length lattice moves make each full trace identify one state.
+// The lexical key remains a defensive total-order fallback.
 function comparePathCost(left: SearchNode, right: SearchNode): number {
   return compareBigInts(left.length, right.length)
     || compareNumbers(left.bends, right.bends)
