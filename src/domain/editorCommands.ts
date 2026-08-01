@@ -1,5 +1,6 @@
 import { normalizedDocumentHash, normalizedDocumentJson } from './documentFingerprint'
 import {
+  CANONICAL_ROUTE_LATTICE_UNITS,
   rerouteCanonicalRoomRoutes,
   type RouteNoPathContext,
 } from './canonicalRouteRouter'
@@ -428,6 +429,39 @@ function reconcileRoomRoutes(
   return [...changed].sort()
 }
 
+function usesLegacySubLatticeRoomReconciliation(deck: MapDeck, roomId: StableId): boolean {
+  const directlyAttached = deck.routes.some(route =>
+    [route.startAnchor, route.endAnchor].some(anchor =>
+      (anchor.kind === 'roomPort' || anchor.kind === 'door') && anchor.roomId === roomId
+    )
+  )
+  if (!directlyAttached) return false
+
+  const points = deck.facilityEnvelope.geometry.polygons.flatMap(polygon => [
+    polygon.outer,
+    ...(polygon.holes ?? []),
+  ]).flat()
+  if (points.length === 0 || points.some(point =>
+    !Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)
+  )) return false
+
+  let minX = BigInt(points[0].x)
+  let minY = BigInt(points[0].y)
+  let maxX = minX
+  let maxY = minY
+  for (const point of points.slice(1)) {
+    const x = BigInt(point.x)
+    const y = BigInt(point.y)
+    if (x < minX) minX = x
+    if (y < minY) minY = y
+    if (x > maxX) maxX = x
+    if (y > maxY) maxY = y
+  }
+  const lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
+  // Sub-lattice legacy decks retain intentionally limited Phase 3 endpoint reconciliation.
+  return maxX - minX < lattice && maxY - minY < lattice
+}
+
 function addId(values: readonly StableId[], id: StableId): readonly StableId[] {
   return values.includes(id) ? values : [...values, id]
 }
@@ -605,18 +639,8 @@ function applyCommand(document: MapDocumentV2, command: EditorCommand): MapDocum
     const originalDocument = room.geometry.kind === 'rect'
       ? structuredClone(document) as MapDocumentV2
       : undefined
-    let useLegacyRoomReconciliation = false
-    if (originalDocument !== undefined) {
-      const originalDeck = getDeck(originalDocument, deck.id)
-      const baseline = rerouteCanonicalRoomRoutes(originalDocument, originalDeck, room.id)
-      if (!baseline.ok) {
-        if (baseline.code === 'route-no-path') {
-          useLegacyRoomReconciliation = true
-        } else {
-          throw new CommandRejection(baseline.code, baseline.message)
-        }
-      }
-    }
+    const useLegacyRoomReconciliation = room.geometry.kind === 'rect'
+      && usesLegacySubLatticeRoomReconciliation(deck, room.id)
     if (command.type === 'ResizeRoom') {
       ;(room as { geometry: RectRoomGeometry }).geometry = command.geometry
     } else if (room.geometry.kind === 'rect') {

@@ -16,6 +16,7 @@ import {
   type RoutePortal,
 } from '../canonicalRouteRouter'
 import {
+  canonicalRectangle,
   createDirectRerouteFixture,
   createPinnedStructuralVoidRerouteFixture,
 } from '../../testing/canonicalRoutingFixtures'
@@ -323,6 +324,21 @@ const legacySmallDocument = () => {
   }
   return createMapDocumentV2(value)
 }
+const narrowLongDocument = () => {
+  const value = content()
+  value.decks[0].facilityEnvelope.geometry = {
+    polygons: [{
+      outer: [
+        { x: -100, y: -1000 },
+        { x: 100, y: -1000 },
+        { x: 100, y: 1000 },
+        { x: -100, y: 1000 },
+      ],
+      holes: [],
+    }],
+  }
+  return createMapDocumentV2(value)
+}
 const dependentRoomTransformDocument = () => {
   const value = structuredClone(createDirectRerouteFixture())
   const deck = value.decks[0]
@@ -495,6 +511,73 @@ describe('prepareEditorTransaction', () => {
     expect(result.candidate.decks[0].routes[0].path.points[0].position).toEqual({ x: 15, y: 5 })
     expect(result.candidate.decks[0].routes[0].path.points).toHaveLength(2)
     expect(normalizedDocumentJson(base)).toBe(baseJson)
+  })
+
+  it('does not infer legacy fallback from a canonical-scale baseline obstacle', () => {
+    const base = createDirectRerouteFixture({
+      structuralVoids: [{
+        id: ids('void-barrier'),
+        kind: 'keepout',
+        geometry: canonicalRectangle(8 * U, 0, 9 * U, 12 * U),
+        traversable: false,
+        visibleToPlayer: true,
+      }],
+    })
+    const baseJson = normalizedDocumentJson(base)
+    const baseHash = normalizedDocumentHash(base)
+
+    const result = prepareEditorTransaction(base, {
+      commands: [{
+        type: 'MoveRoom',
+        deckId: ids('deck-main'),
+        roomId: ids('room-left'),
+        delta: { x: 0, y: U },
+      }],
+    })
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 4 * U, y: 6 * U }, end: { x: 12 * U, y: 5 * U } },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+      baseHash,
+      nextHash: baseHash,
+      candidate: base,
+    })
+    expect(normalizedDocumentJson(result.candidate)).toBe(baseJson)
+  })
+
+  it('does not fallback when either envelope axis can contain a lattice edge', () => {
+    const base = narrowLongDocument()
+    const baseHash = normalizedDocumentHash(base)
+
+    const result = prepareEditorTransaction(base, {
+      commands: [{
+        type: 'MoveRoom',
+        deckId: ids('deck'),
+        roomId: ids('room'),
+        delta: { x: 5, y: 0 },
+      }],
+    })
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck',
+        reason: 'blocked-stub',
+        repairHints: ['cancel', 'move-room'],
+      },
+      baseHash,
+      nextHash: baseHash,
+      candidate: base,
+    })
   })
 
   it.each([
