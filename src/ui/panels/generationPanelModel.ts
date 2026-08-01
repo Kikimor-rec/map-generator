@@ -50,6 +50,11 @@ export interface CanvasDimensions {
   height: number
 }
 
+export const FALLBACK_CANVAS_DIMENSIONS: Readonly<CanvasDimensions> = Object.freeze({
+  width: 980,
+  height: 720,
+})
+
 export interface ViewportFitGeometry {
   rooms?: readonly {
     bounds: { x: number; y: number; width: number; height: number }
@@ -88,6 +93,12 @@ export function fitViewportForEditorData(
   editorData: ViewportFitGeometry,
   canvas: CanvasDimensions,
 ): FittedViewport {
+  const hasValidCanvasDimensions = Number.isFinite(canvas.width) && canvas.width > 0
+    && Number.isFinite(canvas.height) && canvas.height > 0
+  const effectiveCanvas = hasValidCanvasDimensions
+    ? canvas
+    : FALLBACK_CANVAS_DIMENSIONS
+  const { width: canvasWidth, height: canvasHeight } = effectiveCanvas
   const points: Array<{ x: number; y: number }> = []
   for (const room of editorData.rooms ?? []) {
     const borderRadius = ROOM_BORDER_WIDTH / 2
@@ -122,7 +133,7 @@ export function fitViewportForEditorData(
   }
 
   if (points.length === 0) {
-    return { x: canvas.width / 2, y: canvas.height / 2, zoom: 1 }
+    return { x: canvasWidth / 2, y: canvasHeight / 2, zoom: 1 }
   }
 
   const minX = Math.min(...points.map(point => point.x))
@@ -131,13 +142,13 @@ export function fitViewportForEditorData(
   const maxY = Math.max(...points.map(point => point.y))
   const width = Math.max(Number.MIN_VALUE, maxX - minX)
   const height = Math.max(Number.MIN_VALUE, maxY - minY)
-  const availableWidth = Math.max(Number.MIN_VALUE, canvas.width - VIEWPORT_PADDING * 2)
-  const availableHeight = Math.max(Number.MIN_VALUE, canvas.height - VIEWPORT_PADDING * 2)
+  const availableWidth = Math.max(1, canvasWidth - VIEWPORT_PADDING * 2)
+  const availableHeight = Math.max(1, canvasHeight - VIEWPORT_PADDING * 2)
   const zoom = Math.min(MAX_VIEWPORT_ZOOM, availableWidth / width, availableHeight / height)
 
   return {
-    x: canvas.width / 2 - (minX / 2 + maxX / 2) * zoom,
-    y: canvas.height / 2 - (minY / 2 + maxY / 2) * zoom,
+    x: canvasWidth / 2 - (minX / 2 + maxX / 2) * zoom,
+    y: canvasHeight / 2 - (minY / 2 + maxY / 2) * zoom,
     zoom,
   }
 }

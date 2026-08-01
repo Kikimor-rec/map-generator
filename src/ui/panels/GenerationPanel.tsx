@@ -32,6 +32,7 @@ import {
   type GalleryFailureSummary,
   type GalleryGenerationAttempt,
   buildGenerationWorkerRequest,
+  FALLBACK_CANVAS_DIMENSIONS,
   fitViewportForEditorData,
   formatGallerySelectionSummary,
   getGenerationProfilePresentation,
@@ -84,12 +85,11 @@ const STYLE_PROFILES: Array<{ value: StyleProfile; label: string }> = [
   { value: 'futurism', label: 'Futurism' },
 ]
 
-const FALLBACK_CANVAS_DIMENSIONS: CanvasDimensions = { width: 980, height: 720 }
-
 function getCanvasDimensions(): CanvasDimensions {
   const bounds = document.querySelector<HTMLElement>('.canvas-container')
     ?.getBoundingClientRect()
-  return bounds && bounds.width > 0 && bounds.height > 0
+  return bounds && Number.isFinite(bounds.width) && bounds.width > 0
+    && Number.isFinite(bounds.height) && bounds.height > 0
     ? { width: bounds.width, height: bounds.height }
     : FALLBACK_CANVAS_DIMENSIONS
 }

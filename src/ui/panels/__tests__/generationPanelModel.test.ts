@@ -45,6 +45,35 @@ function expectWorldPointsInsideCanvas(
   return screenPoints
 }
 
+function expectFiniteCenteredProjection(
+  points: readonly { x: number; y: number }[],
+  viewport: { x: number; y: number; zoom: number },
+  canvas: { width: number; height: number },
+) {
+  const screenPoints = points.map(point => ({
+    x: point.x * viewport.zoom + viewport.x,
+    y: point.y * viewport.zoom + viewport.y,
+  }))
+  const minX = Math.min(...screenPoints.map(point => point.x))
+  const minY = Math.min(...screenPoints.map(point => point.y))
+  const maxX = Math.max(...screenPoints.map(point => point.x))
+  const maxY = Math.max(...screenPoints.map(point => point.y))
+  const tolerance = 1e-9
+
+  expect(Number.isFinite(viewport.zoom)).toBe(true)
+  expect(viewport.zoom).toBeGreaterThan(0)
+  expect(viewport.zoom).toBeLessThanOrEqual(1)
+  expect(screenPoints.every(point => Number.isFinite(point.x) && Number.isFinite(point.y))).toBe(true)
+  expect(minX).toBeGreaterThanOrEqual(-tolerance)
+  expect(minY).toBeGreaterThanOrEqual(-tolerance)
+  expect(maxX).toBeLessThanOrEqual(canvas.width + tolerance)
+  expect(maxY).toBeLessThanOrEqual(canvas.height + tolerance)
+  expect((minX + maxX) / 2).toBeCloseTo(canvas.width / 2)
+  expect((minY + maxY) / 2).toBeCloseTo(canvas.height / 2)
+
+  return { minX, minY, maxX, maxY }
+}
+
 describe('generation panel viewport fit', () => {
   it.each([
     ['desktop', { width: 980, height: 720 }],
@@ -75,6 +104,41 @@ describe('generation panel viewport fit', () => {
       { x: -1.25, y: -1.25 },
       { x: 10005, y: 107 },
     ], viewport, canvas)
+  })
+
+  it.each([26, 96])('degrades padding to a centered one-pixel fit on a %spx canvas', size => {
+    const canvas = { width: size, height: size }
+    const viewport = fitViewportForEditorData({
+      rooms: [{ bounds: { x: 0, y: 0, width: 100, height: 100 } }],
+      corridors: [],
+    }, canvas)
+    const projected = expectFiniteCenteredProjection([
+      { x: -1.25, y: -1.25 },
+      { x: 105, y: 107 },
+    ], viewport, canvas)
+
+    expect(projected.maxX - projected.minX).toBeLessThanOrEqual(1 + 1e-9)
+    expect(projected.maxY - projected.minY).toBeLessThanOrEqual(1 + 1e-9)
+  })
+
+  it('keeps huge safe-coordinate geometry finite on a constrained canvas', () => {
+    const canvas = { width: 26, height: 26 }
+    const viewport = fitViewportForEditorData({
+      rooms: [{ bounds: { x: 0, y: 0, width: 1e300, height: 1e300 } }],
+      corridors: [],
+    }, canvas)
+
+    expectFiniteCenteredProjection([
+      { x: -1.25, y: -1.25 },
+      { x: 1e300, y: 1e300 },
+    ], viewport, canvas)
+  })
+
+  it('uses deterministic dimensions when supplied canvas dimensions are invalid', () => {
+    expect(fitViewportForEditorData(
+      { rooms: [], corridors: [] },
+      { width: 333, height: 0 },
+    )).toEqual({ x: 490, y: 360, zoom: 1 })
   })
 
   it('keeps the normal room border and positive shadow inside padding', () => {

@@ -134,10 +134,13 @@
   `--maxWorkers=2`.
 - Generation viewport fit RED: 3 focused tests failed because the pure helper was
   absent; a follow-up 2-test RED proved corridor width must be included. GREEN is
-  now 1 file / 17 tests after 5 review-hardening REDs covered an adversarial
-  10,000-unit mobile extent, normal room border/shadow and clamped corridor wall/
-  shadow presentation bounds.
-- Full `npm run check`: 45 files / 551 tests passed; ESLint reported 0 errors and
+  now 1 file / 21 tests after 5 presentation-hardening failures, 4 initial small-
+  canvas RED failures and a 1-test pair-fallback refinement RED. Coverage includes
+  a 10,000-unit mobile extent, normal room border/shadow,
+  clamped corridor wall/shadow bounds, and finite positive zoom for 26px, 96px,
+  invalid-dimension fallback and `1e300` safe-coordinate geometry. Fit uses up to 48px
+  padding, degrading to a centred 1px fitted span when that padding is impossible.
+- Full `npm run check`: 45 files / 555 tests passed; ESLint reported 0 errors and
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
 - Browser visual verification at `1440x900` and `390x844`, screenshots and console

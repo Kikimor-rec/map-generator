@@ -267,10 +267,11 @@ Gate:
 - combined Phase 4 command: 7 files / 175 tests passed under Podman Node 22 with
   `--maxWorkers=2`;
 - generation viewport fit: focused RED was 3 missing-helper failures; GREEN is
-  now 1 file / 17 tests after a 2-test corridor-width RED and 5 review-hardening
-  REDs for a 10,000-unit mobile extent plus normal room and corridor presentation
-  shadows;
-- full `npm run check`: 45 files / 551 tests, 0 lint errors and 126 pre-existing
+  now 1 file / 21 tests after corridor/presentation REDs, 4 initial small-canvas
+  failures and a 1-test pair-fallback refinement RED for 26px, 96px, invalid
+  dimensions and `1e300` safe-coordinate geometry. Fit
+  uses up to 48px padding and degrades to a centred 1px fitted span when needed;
+- full `npm run check`: 45 files / 555 tests, 0 lint errors and 126 pre-existing
   warnings, typecheck passed, 2 production generator entry points checked, and
   build passed with 637 modules transformed;
 - browser verification at desktop `1440x900` and mobile `390x844`, screenshots
