@@ -130,7 +130,7 @@
   approved closed-boundary contract. Rectangle and polygon side/vertex tangency
   now have focused mutation-checked tests; only exact outward portal centreline
   remains carved.
-- Combined Phase 4 suite: 7 files / 175 tests passed under Podman Node 22 with
+- Combined Phase 4 suite: 7 files / 177 tests passed under Podman Node 22 with
   `--maxWorkers=2`.
 - Generation viewport fit RED: 3 focused tests failed because the pure helper was
   absent; a follow-up 2-test RED proved corridor width must be included. GREEN is
@@ -140,7 +140,14 @@
   clamped corridor wall/shadow bounds, and finite positive zoom for 26px, 96px,
   invalid-dimension fallback and `1e300` safe-coordinate geometry. Fit uses up to 48px
   padding, degrading to a centred 1px fitted span when that padding is impossible.
-- Full `npm run check`: 45 files / 555 tests passed; ESLint reported 0 errors and
+- Final whole-range review caps synchronous canonical A* at 4,096 non-stale live
+  states whose neighbors are expanded. The generated ship/station/outpost pins
+  and exact 4,096-expansion route pass; a one-row open route requiring 4,097
+  expansions fails twice with byte-identical `route-no-path / obstacle` output.
+  Benchmark mode remained green at 247.3ms for 40x40 no-path, 404.5ms for 80x80
+  no-path and 1.2ms for huge-span lookup. Duplicate gesture updates now retain
+  the gesture-origin `baseHash` and owned candidate `nextHash`.
+- Full `npm run check`: 45 files / 557 tests passed; ESLint reported 0 errors and
   126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
   and build (637 modules transformed) passed.
 - Browser visual verification passed at desktop `1440x900` and mobile `390x844`.
@@ -156,6 +163,9 @@
   console errors and page errors were both zero.
 - Direct eligible-room rerouting is the completed local vertical slice. Locked-span
   rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
+- The deterministic expansion ceiling can reject a valid route beyond 4,096
+  expansions, but does so atomically without a partial path. Future profiling or
+  moving canonical routing to a worker may justify revisiting the cap.
 
 ### 2.5 Внутренние стены и перегородки
 | Задача | Статус | Примечания |

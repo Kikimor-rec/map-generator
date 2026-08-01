@@ -26,6 +26,9 @@ import {
 
 export const CANONICAL_ROUTE_LATTICE_UNITS = 512 as const
 
+// Keep synchronous previews bounded; corpus and benchmark evidence is recorded in the roadmap.
+const CANONICAL_ROUTE_MAX_EXPANSIONS = 4096
+
 export type RouteNoPathReason =
   | 'blocked-stub'
   | 'outside-envelope'
@@ -898,13 +901,18 @@ function envelopeLatticeBounds(envelope: MultiPolygon): {
   }
 }
 
+type SearchLatticeResult =
+  | { readonly status: 'found'; readonly points: readonly IntPoint[] }
+  | { readonly status: 'no-path' }
+  | { readonly status: 'budget-exhausted' }
+
 function searchLattice(
   startConnector: readonly IntPoint[],
   endConnector: readonly IntPoint[],
   route: Route,
   bounds: ReturnType<typeof envelopeLatticeBounds>,
   edgeIsTraversable: (start: IntPoint, end: IntPoint) => boolean,
-): readonly IntPoint[] | undefined {
+): SearchLatticeResult {
   const goal = endConnector[endConnector.length - 1]
   const heuristic = (point: IntPoint) => {
     const dx = BigInt(point.x) - BigInt(goal.x)
@@ -928,6 +936,7 @@ function searchLattice(
   queue.push(initial)
   bestByState.set(initial.lexicalKey, initial)
   let bestTerminal: SearchNode | undefined
+  let expansions = 0
 
   while (queue.size > 0) {
     const current = queue.pop()!
@@ -941,6 +950,10 @@ function searchLattice(
       }
       continue
     }
+    if (expansions >= CANONICAL_ROUTE_MAX_EXPANSIONS) {
+      return { status: 'budget-exhausted' }
+    }
+    expansions += 1
 
     for (const candidate of [...directions].sort((left, right) => left.order - right.order)) {
       const nextX = BigInt(current.point.x) + BigInt(candidate.dx * CANONICAL_ROUTE_LATTICE_UNITS)
@@ -958,7 +971,9 @@ function searchLattice(
       queue.push(node)
     }
   }
-  return bestTerminal === undefined ? undefined : reconstructPoints(bestTerminal)
+  return bestTerminal === undefined
+    ? { status: 'no-path' }
+    : { status: 'found', points: reconstructPoints(bestTerminal) }
 }
 
 interface TerminalRoutingInput extends TerminalConnectorInput {
@@ -1073,11 +1088,12 @@ function noPath(
   request: DirectRouteRequest,
   reason: RouteNoPathReason,
   blockerEntityIds: readonly StableId[],
+  message = `No canonical path for route ${request.route.id}: ${reason}`,
 ): DirectRouteResult {
   return {
     ok: false,
     code: 'route-no-path',
-    message: `No canonical path for route ${request.route.id}: ${reason}`,
+    message,
     context: {
       deckId: request.deck.id,
       routeId: request.route.id,
@@ -1087,6 +1103,15 @@ function noPath(
       repairHints: ['cancel', 'move-room'],
     },
   }
+}
+
+function budgetExhausted(request: DirectRouteRequest): DirectRouteResult {
+  return noPath(
+    request,
+    'obstacle',
+    [],
+    `Canonical routing search budget exhausted for route ${request.route.id}`,
+  )
 }
 
 export function coordinateSequenceDigest(points: readonly IntPoint[]): string {
@@ -1185,11 +1210,12 @@ function routeDirectCanonicalPathWithGeometry(
       || (startInput.portal !== undefined && startIsTraversable(start, end))
       || (endInput.portal !== undefined && endIsTraversable(end, start))
   const bounds = envelopeLatticeBounds(geometry.envelope)
-  const points = searchLattice(
+  const search = searchLattice(
     startConnectors[0], endConnectors[0], request.route, bounds, edgeIsTraversable,
   )
-  if (points === undefined) return noPath(request, 'obstacle', [])
-  return { ok: true, path: buildPath(request.route, compactPath(points)) }
+  if (search.status === 'budget-exhausted') return budgetExhausted(request)
+  if (search.status === 'no-path') return noPath(request, 'obstacle', [])
+  return { ok: true, path: buildPath(request.route, compactPath(search.points)) }
 }
 
 export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {

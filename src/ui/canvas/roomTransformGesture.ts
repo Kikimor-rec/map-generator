@@ -229,7 +229,7 @@ export function createRoomTransformGestureAdapter(
     if (ownedPreview !== null && isSameTransformCommand(ownedPreview, command)) {
       return {
         status: 'noop',
-        baseHash: ownedPreview.candidateHash,
+        baseHash: gesture.baseHash,
         nextHash: ownedPreview.candidateHash,
         candidate: ownedPreview.candidate,
       }

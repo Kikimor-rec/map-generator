@@ -163,11 +163,19 @@ describe('room transform gesture adapter', () => {
     const beginPreview = vi.fn(store.getState().beginPreview)
     store.setState({ beginPreview })
     const gesture = createRoomTransformGestureAdapter(store)
-    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' })
+    const snapshot = gesture.begin({
+      deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move',
+    })!
 
     expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('ready')
     const preview = store.getState().preview
-    expect(gesture.updateMove({ x: 0, y: U })?.status).toBe('noop')
+    const duplicate = gesture.updateMove({ x: 0, y: U })
+    expect(duplicate).toMatchObject({
+      status: 'noop',
+      baseHash: snapshot.baseHash,
+      nextHash: preview?.candidateHash,
+      candidate: preview?.candidate,
+    })
 
     expect(beginPreview).toHaveBeenCalledTimes(1)
     expect(store.getState().preview).toBe(preview)

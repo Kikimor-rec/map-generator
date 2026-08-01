@@ -31,6 +31,7 @@ import {
 } from '../../testing/canonicalRoutingFixtures'
 
 const U = 512
+const EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS = 4096
 
 describe('canonical route search priority', () => {
   const directionTraces = () => {
@@ -984,6 +985,46 @@ describe('direct canonical path routing', () => {
         repairHints: ['cancel', 'move-room'],
       },
     })
+  })
+
+  it('atomically rejects an open route that exceeds the deterministic expansion budget', () => {
+    const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS + 1
+    const start = { x: 2 * U, y: 2 * U }
+    const end = { x: (edgeCount + 2) * U, y: 2 * U }
+    const { deck, route } = directRouteDeck([start, end], {
+      envelope: canonicalRectangle(U, U, (edgeCount + 3) * U, 3 * U),
+    })
+    const request = { deck, route, start, end }
+    const expected = {
+      ok: false,
+      code: 'route-no-path',
+      message: 'Canonical routing search budget exhausted for route route-direct',
+      context: {
+        deckId: stableId('deck-main'),
+        routeId: stableId('route-direct'),
+        span: { start, end },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    }
+
+    const first = routeDirectCanonicalPath(request)
+    const second = routeDirectCanonicalPath(request)
+
+    expect(first).toEqual(expected)
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+  })
+
+  it('still returns a complete path after using the full live expansion budget', () => {
+    const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS
+    const start = { x: 2 * U, y: 2 * U }
+    const end = { x: (edgeCount + 2) * U, y: 2 * U }
+    const { deck, route } = directRouteDeck([start, end], {
+      envelope: canonicalRectangle(U, U, (edgeCount + 3) * U, 3 * U),
+    })
+
+    expect(positions(routeDirectCanonicalPath({ deck, route, start, end }))).toEqual([start, end])
   })
 
   it('bounds deterministic no-path search on a moderate lattice', () => {
