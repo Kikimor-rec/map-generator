@@ -19,11 +19,56 @@ import {
   terminalConnectorCandidates,
 } from '../canonicalRouteRouter'
 import {
+  compareCanonicalRouteSearchPriorities,
+  type CanonicalRouteDirectionTrace,
+  type CanonicalRouteSearchPriority,
+} from '../canonicalRouteSearchPriority'
+import {
   canonicalRectangle,
   createDirectRerouteFixture,
 } from '../../testing/canonicalRoutingFixtures'
 
 const U = 512
+
+describe('canonical route search priority', () => {
+  const directionTraces = () => {
+    const root: CanonicalRouteDirectionTrace = { id: 0, depth: 0, order: -1, ancestors: [] }
+    const east: CanonicalRouteDirectionTrace = { id: 1, depth: 1, order: 0, ancestors: [root] }
+    return {
+      eastThenSouth: { id: 2, depth: 2, order: 1, ancestors: [east, root] },
+      eastThenNorth: { id: 3, depth: 2, order: 3, ancestors: [east, root] },
+    } satisfies Record<string, CanonicalRouteDirectionTrace>
+  }
+
+  const priority = (
+    directionTrace: CanonicalRouteSearchPriority['directionTrace'],
+    lexicalKey: string,
+  ): CanonicalRouteSearchPriority => ({
+    length: 4096n,
+    bends: 2,
+    newEdges: 3,
+    directionTrace,
+    lexicalKey,
+  })
+
+  it('uses the lexical state key after all earlier costs tie', () => {
+    const completeTrace = directionTraces().eastThenSouth
+
+    expect(compareCanonicalRouteSearchPriorities(
+      priority(completeTrace, '1024,512,east'),
+      priority(completeTrace, '512,512,east'),
+    )).toBeLessThan(0)
+  })
+
+  it('uses an earlier complete direction-trace difference before the lexical state key', () => {
+    const { eastThenSouth, eastThenNorth } = directionTraces()
+
+    expect(compareCanonicalRouteSearchPriorities(
+      priority(eastThenSouth, '4096,0,east'),
+      priority(eastThenNorth, '0,0,east'),
+    )).toBeLessThan(0)
+  })
+})
 
 function directRouteDeck(
   points: readonly { readonly x: number; readonly y: number }[],

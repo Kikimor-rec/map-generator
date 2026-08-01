@@ -14,6 +14,12 @@ import type {
   WallSide,
 } from './mapDocumentV2'
 import { stableId } from './mapDocumentV2'
+import {
+  compareCanonicalRouteQueuePriorities,
+  compareCanonicalRouteSearchPriorities,
+  type CanonicalRouteDirectionTrace,
+  type CanonicalRouteQueuePriority,
+} from './canonicalRouteSearchPriority'
 
 export const CANONICAL_ROUTE_LATTICE_UNITS = 512 as const
 
@@ -606,21 +612,14 @@ const directions: readonly {
 
 const directionOrder = new Map(directions.map(item => [item.direction, item.order]))
 
-interface DirectionTrace {
-  readonly id: number
-  readonly depth: number
-  readonly order: number
-  readonly ancestors: readonly DirectionTrace[]
-}
-
 interface DirectionTraceFactory {
-  readonly root: DirectionTrace
-  extend(parent: DirectionTrace, order: number): DirectionTrace
+  readonly root: CanonicalRouteDirectionTrace
+  extend(parent: CanonicalRouteDirectionTrace, order: number): CanonicalRouteDirectionTrace
 }
 
 function createDirectionTraceFactory(): DirectionTraceFactory {
-  const root: DirectionTrace = { id: 0, depth: 0, order: -1, ancestors: [] }
-  const traces = new Map<string, DirectionTrace>()
+  const root: CanonicalRouteDirectionTrace = { id: 0, depth: 0, order: -1, ancestors: [] }
+  const traces = new Map<string, CanonicalRouteDirectionTrace>()
   let nextId = 1
   return {
     root,
@@ -635,7 +634,7 @@ function createDirectionTraceFactory(): DirectionTraceFactory {
         if (ancestor === undefined) break
         ancestors.push(ancestor)
       }
-      const trace: DirectionTrace = {
+      const trace: CanonicalRouteDirectionTrace = {
         id: nextId,
         depth: parent.depth + 1,
         order,
@@ -648,12 +647,7 @@ function createDirectionTraceFactory(): DirectionTraceFactory {
   }
 }
 
-interface SearchNode {
-  readonly length: bigint
-  readonly bends: number
-  readonly newEdges: number
-  readonly directionTrace: DirectionTrace
-  readonly lexicalKey: string
+interface SearchNode extends CanonicalRouteQueuePriority {
   readonly point: IntPoint
   readonly incoming?: Direction
   readonly predecessor?: SearchNode
@@ -703,67 +697,12 @@ class MinHeap<T> {
   }
 }
 
-function compareNumbers(left: number, right: number): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
-
-function compareBigInts(left: bigint, right: bigint): number {
-  return left < right ? -1 : left > right ? 1 : 0
-}
-
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
 function searchStateKey(point: IntPoint, incoming: Direction | undefined): string {
   return `${point.x},${point.y},${incoming ?? 'none'}`
-}
-
-function directionTraceAtDepth(trace: DirectionTrace, depth: number): DirectionTrace {
-  let current = trace
-  let distance = trace.depth - depth
-  let bit = 0
-  while (distance > 0) {
-    if (distance % 2 === 1) current = current.ancestors[bit]
-    distance = Math.floor(distance / 2)
-    bit += 1
-  }
-  return current
-}
-
-function compareDirectionTraces(left: DirectionTrace, right: DirectionTrace): number {
-  if (left === right) return 0
-  const maximumPrefix = Math.min(left.depth, right.depth)
-  let low = 0
-  let high = maximumPrefix
-  while (low < high) {
-    const middle = Math.ceil((low + high) / 2)
-    if (directionTraceAtDepth(left, middle) === directionTraceAtDepth(right, middle)) low = middle
-    else high = middle - 1
-  }
-  if (low === maximumPrefix) return compareNumbers(left.depth, right.depth)
-  return compareNumbers(
-    directionTraceAtDepth(left, low + 1).order,
-    directionTraceAtDepth(right, low + 1).order,
-  )
-}
-
-// A fixed connector root plus fixed-length lattice moves make each full trace identify one state.
-// The lexical key remains a defensive total-order fallback.
-function comparePathCost(left: SearchNode, right: SearchNode): number {
-  return compareBigInts(left.length, right.length)
-    || compareNumbers(left.bends, right.bends)
-    || compareNumbers(left.newEdges, right.newEdges)
-    || compareDirectionTraces(left.directionTrace, right.directionTrace)
-    || compareStrings(left.lexicalKey, right.lexicalKey)
-}
-
-function compareSearchNodes(left: SearchNode, right: SearchNode): number {
-  return compareBigInts(left.estimatedLength, right.estimatedLength)
-    || compareNumbers(left.bends, right.bends)
-    || compareNumbers(left.newEdges, right.newEdges)
-    || compareDirectionTraces(left.directionTrace, right.directionTrace)
-    || compareStrings(left.lexicalKey, right.lexicalKey)
 }
 
 function directionBetween(start: IntPoint, end: IntPoint): Direction {
@@ -961,7 +900,7 @@ function searchLattice(
   const edgeWasPresent = createPreviousEdgeLookup(route)
   const directionTraces = createDirectionTraceFactory()
   const initial = connectorStartNode(startConnector, edgeWasPresent, heuristic, directionTraces)
-  const queue = new MinHeap<SearchNode>(compareSearchNodes)
+  const queue = new MinHeap<SearchNode>(compareCanonicalRouteQueuePriorities)
   const bestByState = new Map<string, SearchNode>()
   const traversableByEdge = new Map<string, boolean>()
   const edgeCanTraverse = (edgeStart: IntPoint, edgeEnd: IntPoint) => {
@@ -982,7 +921,8 @@ function searchLattice(
     if (bestTerminal !== undefined && current.estimatedLength > bestTerminal.length) break
     if (samePoint(current.point, goal)) {
       const terminal = appendTerminalConnector(current, endConnector, edgeWasPresent, directionTraces)
-      if (bestTerminal === undefined || comparePathCost(terminal, bestTerminal) < 0) {
+      if (bestTerminal === undefined
+        || compareCanonicalRouteSearchPriorities(terminal, bestTerminal) < 0) {
         bestTerminal = terminal
       }
       continue
@@ -998,7 +938,8 @@ function searchLattice(
       const node = extendSearchNode(current, next, edgeWasPresent, heuristic(next), directionTraces)
       const key = node.lexicalKey
       const previous = bestByState.get(key)
-      if (previous !== undefined && comparePathCost(node, previous) >= 0) continue
+      if (previous !== undefined
+        && compareCanonicalRouteSearchPriorities(node, previous) >= 0) continue
       bestByState.set(key, node)
       queue.push(node)
     }
