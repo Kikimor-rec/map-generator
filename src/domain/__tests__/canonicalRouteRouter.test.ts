@@ -101,19 +101,25 @@ describe('conservative routing geometry', () => {
   })
 
   it('checks complete edges against rooms rather than endpoints only', () => {
+    const document = createDirectRerouteFixture()
     const predicate = createRouteSegmentTraversabilityPredicate({
-      geometry: geometryFor(),
+      geometry: geometryFor(document),
       route: routeFor(256, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
     })
 
     expect(predicate({ x: 512, y: 2048 }, { x: 7680, y: 2048 })).toBe(false)
   })
 
   it('carves only the exact outward endpoint portal and rejects owner re-entry', () => {
+    const document = createDirectRerouteFixture()
     const route = routeFor(256, 0)
     const predicate = createRouteSegmentTraversabilityPredicate({
-      geometry: geometryFor(),
+      geometry: geometryFor(document),
       route,
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
       portal: {
         roomId: stableId('room-left'),
         terminal: { x: 2048, y: 2560 },
@@ -127,9 +133,12 @@ describe('conservative routing geometry', () => {
   })
 
   it('erodes the envelope by padding', () => {
+    const document = createDirectRerouteFixture()
     const predicate = createRouteSegmentTraversabilityPredicate({
-      geometry: geometryFor(),
+      geometry: geometryFor(document),
       route: routeFor(256, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
     })
     expect(predicate({ x: 64, y: 512 }, { x: 64, y: 1024 })).toBe(false)
     expect(predicate({ x: 128, y: 512 }, { x: 128, y: 1024 })).toBe(true)
@@ -155,9 +164,13 @@ describe('conservative routing geometry', () => {
 
     expect(createRouteSegmentTraversabilityPredicate({
       geometry: geometryFor(blocked), route: routeFor(128, 0),
+      deckRoutes: blocked.decks[0].routes,
+      deckLayers: blocked.decks[0].layers,
     })(...edge)).toBe(false)
     expect(createRouteSegmentTraversabilityPredicate({
       geometry: geometryFor(passable), route: routeFor(128, 0),
+      deckRoutes: passable.decks[0].routes,
+      deckLayers: passable.decks[0].layers,
     })(...edge)).toBe(true)
   })
 
@@ -259,6 +272,8 @@ describe('conservative routing geometry', () => {
     const predicate = createRouteSegmentTraversabilityPredicate({
       geometry,
       route: routeFor(128, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
     })
     expect(predicate({ x: 2560, y: 1024 }, { x: 4608, y: 1024 })).toBe(false)
   })

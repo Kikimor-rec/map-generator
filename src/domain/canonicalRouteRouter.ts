@@ -486,8 +486,8 @@ export function createRouteSegmentTraversabilityPredicate(
       && lock.target.kind === 'entity'
       && lock.target.deckId === input.geometry.deckId
   )
-  const deckRoutes = input.deckRoutes ?? []
-  const deckLayers = input.deckLayers ?? []
+  const deckRoutes = input.deckRoutes
+  const deckLayers = input.deckLayers
   const lockedRouteIds = new Set(input.geometry.lockedRouteIds)
   const lockedLayerIds = new Set(documentGeometryLocks.flatMap(lock =>
     lock.target.kind === 'entity' && lock.target.entityKind === 'layer'
