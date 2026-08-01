@@ -1076,6 +1076,16 @@ function movedRoomDeck(
   }
 }
 
+function fractionalRoomPortDeck(document: MapDocumentV2): MapDeck {
+  const moved = movedRoomDeck(document, 'room-left', { x: U, y: 0 })
+  return {
+    ...moved,
+    rooms: moved.rooms.map(room => room.id === 'room-left' && room.geometry.kind === 'rect'
+      ? { ...room, geometry: { ...room.geometry, height: 2049 } }
+      : room),
+  }
+}
+
 describe('dirty canonical room rerouting', () => {
   const isolatedCache = () => createCanonicalRoutingGeometryCache()
 
@@ -1187,13 +1197,7 @@ describe('dirty canonical room rerouting', () => {
 
   it('atomically rejects a fractional resolved room-port terminal without throwing', () => {
     const original = createDirectRerouteFixture()
-    const moved = movedRoomDeck(original, 'room-left', { x: U, y: 0 })
-    const candidate = {
-      ...moved,
-      rooms: moved.rooms.map(room => room.id === 'room-left' && room.geometry.kind === 'rect'
-        ? { ...room, geometry: { ...room.geometry, height: 2049 } }
-        : room),
-    }
+    const candidate = fractionalRoomPortDeck(original)
     const originalJson = JSON.stringify(original)
     const candidateJson = JSON.stringify(candidate)
     let result: ReturnType<typeof rerouteCanonicalRoomRoutes> | undefined
@@ -1208,6 +1212,60 @@ describe('dirty canonical room rerouting', () => {
       code: 'route-reconciliation-required',
       message: 'Route route-direct has an unsupported non-integer canonical anchor',
     })
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it.each([
+    ['attached endpoint', { attachedLockedEndpoint: true }],
+    ['internal point', { internalLockedPoint: true }],
+  ] as const)('prioritizes a locked %s over a fractional anchor rejection', (_, options) => {
+    const original = createDirectRerouteFixture(options)
+    const candidate = fractionalRoomPortDeck(original)
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'path-point-locked',
+      message: 'Route route-direct contains a locked path point',
+    })
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it('does not expose an earlier lexical route replacement when a later route fails', () => {
+    const original = createDirectRerouteFixture({ collisionOnlyRoute: true })
+    const moved = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+    const successfulProbe = rerouteCanonicalRoomRoutes(
+      original, moved, stableId('room-left'), isolatedCache(),
+    )
+    expect(successfulProbe.ok).toBe(true)
+    if (!successfulProbe.ok) throw new Error(successfulProbe.message)
+    expect(successfulProbe.deck.routes.find(route => route.id === 'route-collision-only')?.path)
+      .not.toEqual(moved.routes.find(route => route.id === 'route-collision-only')?.path)
+
+    const candidate = {
+      ...moved,
+      facilityEnvelope: {
+        ...moved.facilityEnvelope,
+        geometry: canonicalRectangle(0, 0, 11 * U, 12 * U),
+      },
+    }
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: { routeId: 'route-direct', reason: 'outside-envelope' },
+    })
+    expect('deck' in result).toBe(false)
     expect(JSON.stringify(original)).toBe(originalJson)
     expect(JSON.stringify(candidate)).toBe(candidateJson)
   })

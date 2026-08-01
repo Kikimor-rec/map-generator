@@ -67,13 +67,18 @@ export function createCanonicalRoutingGeometryCache(
     readonly sourceDeckSignature: string
     readonly geometry: CanonicalRoutingStaticGeometry
   }>()
+  const sourceDeckSignatures = new WeakMap<MapDeck, string>()
   return {
     get size() {
       return entries.size
     },
     get(documentHash, deck) {
       const key = `${documentHash}\u0000${deck.id}`
-      const sourceDeckSignature = JSON.stringify(deck)
+      let sourceDeckSignature = sourceDeckSignatures.get(deck)
+      if (sourceDeckSignature === undefined) {
+        sourceDeckSignature = JSON.stringify(deck)
+        sourceDeckSignatures.set(deck, sourceDeckSignature)
+      }
       const existing = entries.get(key)
       if (existing?.sourceDeckSignature === sourceDeckSignature) return existing.geometry
 
@@ -1375,14 +1380,6 @@ export function rerouteCanonicalRoomRoutes(
   for (const route of dirtyRoutes) {
     const start = resolveRouteAnchorPosition(candidateDeck, route, route.startAnchor)
     const end = resolveRouteAnchorPosition(candidateDeck, route, route.endAnchor)
-    if (!Number.isSafeInteger(start.x) || !Number.isSafeInteger(start.y)
-      || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y)) {
-      return {
-        ok: false,
-        code: 'route-reconciliation-required',
-        message: `Route ${route.id} has an unsupported non-integer canonical anchor`,
-      }
-    }
     const points = route.path.points
     if (points.slice(1, -1).some(point => point.locked)
       || (points[0].locked && !samePoint(points[0].position, start))
@@ -1391,6 +1388,14 @@ export function rerouteCanonicalRoomRoutes(
         ok: false,
         code: 'path-point-locked',
         message: `Route ${route.id} contains a locked path point`,
+      }
+    }
+    if (!Number.isSafeInteger(start.x) || !Number.isSafeInteger(start.y)
+      || !Number.isSafeInteger(end.x) || !Number.isSafeInteger(end.y)) {
+      return {
+        ok: false,
+        code: 'route-reconciliation-required',
+        message: `Route ${route.id} has an unsupported non-integer canonical anchor`,
       }
     }
     terminals.set(route.id, { start, end })
