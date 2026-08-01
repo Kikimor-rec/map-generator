@@ -1,7 +1,8 @@
 import { pointInPolygonGeometry } from '../geometry/rasterize'
-import type { IntPoint, MultiPolygon, Ring } from '../geometry/types'
+import type { IntPoint, MultiPolygon, Polygon, Ring } from '../geometry/types'
 import type {
   MapDeck,
+  MapLayer,
   MapLock,
   RectRoomGeometry,
   Room,
@@ -43,8 +44,6 @@ export interface CanonicalRoutingStaticGeometry {
   readonly lockedRouteIds: readonly StableId[]
 }
 
-const lockedRoutesByGeometry = new WeakMap<CanonicalRoutingStaticGeometry, readonly Route[]>()
-
 export function createCanonicalRoutingGeometryCache(
   maxEntries = 8,
 ): CanonicalRoutingGeometryCache {
@@ -73,10 +72,6 @@ export function createCanonicalRoutingGeometryCache(
         rooms: deck.rooms,
         lockedRouteIds: Object.freeze(lockedRouteIds),
       })
-      lockedRoutesByGeometry.set(
-        geometry,
-        deck.routes.filter(route => lockedRouteIds.includes(route.id)),
-      )
       entries.set(key, geometry)
       if (entries.size > maxEntries) entries.delete(entries.keys().next().value!)
       return geometry
@@ -88,11 +83,18 @@ export function projectToHalfCell(value: number): number {
   if (!Number.isSafeInteger(value)) {
     throw new RangeError('Canonical routing coordinates must be safe integers')
   }
-  const lowerMultiple = Math.floor(value / CANONICAL_ROUTE_LATTICE_UNITS)
-  const remainder = value - lowerMultiple * CANONICAL_ROUTE_LATTICE_UNITS
-  return (remainder <= CANONICAL_ROUTE_LATTICE_UNITS / 2
-    ? lowerMultiple
-    : lowerMultiple + 1) * CANONICAL_ROUTE_LATTICE_UNITS
+  const lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
+  let lowerMultiple = BigInt(value) / lattice
+  let remainder = BigInt(value) % lattice
+  if (remainder < 0n) {
+    lowerMultiple -= 1n
+    remainder += lattice
+  }
+  const projected = (remainder <= lattice / 2n ? lowerMultiple : lowerMultiple + 1n) * lattice
+  if (projected > BigInt(Number.MAX_SAFE_INTEGER) || projected < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new RangeError('Projected canonical routing coordinate exceeds safe integer range')
+  }
+  return Number(projected)
 }
 
 export interface TerminalConnectorInput {
@@ -113,25 +115,36 @@ function samePoint(left: IntPoint, right: IntPoint): boolean {
   return left.x === right.x && left.y === right.y
 }
 
-function pathLength(points: readonly IntPoint[]): number {
-  let length = 0
+function pathLength(points: readonly IntPoint[]): bigint {
+  let length = 0n
   for (let index = 1; index < points.length; index += 1) {
-    length += Math.abs(points[index].x - points[index - 1].x)
-    length += Math.abs(points[index].y - points[index - 1].y)
+    const dx = BigInt(points[index].x) - BigInt(points[index - 1].x)
+    const dy = BigInt(points[index].y) - BigInt(points[index - 1].y)
+    length += (dx < 0n ? -dx : dx) + (dy < 0n ? -dy : dy)
   }
   return length
 }
 
 function comparePaths(left: readonly IntPoint[], right: readonly IntPoint[]): number {
-  const lengthDifference = pathLength(left) - pathLength(right)
-  if (lengthDifference !== 0) return lengthDifference
+  const leftLength = pathLength(left)
+  const rightLength = pathLength(right)
+  if (leftLength !== rightLength) return leftLength < rightLength ? -1 : 1
   for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const xDifference = left[index].x - right[index].x
-    if (xDifference !== 0) return xDifference
-    const yDifference = left[index].y - right[index].y
-    if (yDifference !== 0) return yDifference
+    if (left[index].x !== right[index].x) return left[index].x < right[index].x ? -1 : 1
+    if (left[index].y !== right[index].y) return left[index].y < right[index].y ? -1 : 1
   }
   return left.length - right.length
+}
+
+function safeAdd(left: number, right: number, label: string): number {
+  if (!Number.isSafeInteger(left) || !Number.isSafeInteger(right)) {
+    throw new RangeError(`${label} operands must be safe integers`)
+  }
+  const result = BigInt(left) + BigInt(right)
+  if (result > BigInt(Number.MAX_SAFE_INTEGER) || result < BigInt(Number.MIN_SAFE_INTEGER)) {
+    throw new RangeError(`${label} exceeds safe integer range`)
+  }
+  return Number(result)
 }
 
 function appendDistinct(points: IntPoint[], point: IntPoint): void {
@@ -145,11 +158,12 @@ function wallTerminalIsCornerSafe(input: TerminalConnectorInput): boolean {
     ? input.terminal.x
     : input.terminal.y
   const minimum = input.wallSide === 'north' || input.wallSide === 'south' ? room.x : room.y
-  const maximum = minimum + (
+  const maximum = safeAdd(minimum, (
     input.wallSide === 'north' || input.wallSide === 'south' ? room.width : room.height
-  )
-  return tangential - minimum >= input.safetyPadding
-    && maximum - tangential >= input.safetyPadding
+  ), 'Room wall extent')
+  const padding = BigInt(input.safetyPadding)
+  return BigInt(tangential) - BigInt(minimum) >= padding
+    && BigInt(maximum) - BigInt(tangential) >= padding
 }
 
 export function terminalConnectorCandidates(
@@ -159,6 +173,7 @@ export function terminalConnectorCandidates(
   if (!Number.isSafeInteger(input.safetyPadding) || input.safetyPadding < 0) {
     throw new RangeError('Terminal connector safety padding must be a non-negative integer')
   }
+  assertSafePoint(input.terminal, 'Terminal connector terminal')
   if (!wallTerminalIsCornerSafe(input)) return []
 
   const prefix: IntPoint[] = [input.terminal]
@@ -166,8 +181,16 @@ export function terminalConnectorCandidates(
   if (input.wallSide !== undefined) {
     const normal = wallNormals[input.wallSide]
     projectionStart = {
-      x: input.terminal.x + normal.x * CANONICAL_ROUTE_LATTICE_UNITS,
-      y: input.terminal.y + normal.y * CANONICAL_ROUTE_LATTICE_UNITS,
+      x: safeAdd(
+        input.terminal.x,
+        normal.x * CANONICAL_ROUTE_LATTICE_UNITS,
+        'Terminal connector x coordinate',
+      ),
+      y: safeAdd(
+        input.terminal.y,
+        normal.y * CANONICAL_ROUTE_LATTICE_UNITS,
+        'Terminal connector y coordinate',
+      ),
     }
     if (!segmentIsTraversable(input.terminal, projectionStart)) return []
     prefix.push(projectionStart)
@@ -203,7 +226,19 @@ export function terminalConnectorCandidates(
 }
 
 export function routeSafetyPadding(route: Pick<Route, 'width' | 'clearance'>): number {
-  return Math.ceil(route.width / 2 + route.clearance)
+  if (!Number.isSafeInteger(route.width) || route.width <= 0
+    || !Number.isFinite(route.clearance) || route.clearance < 0) {
+    throw new RangeError('Route width and clearance must be safe non-negative geometry values')
+  }
+  const halfWidth = route.width / 2
+  if (halfWidth > Number.MAX_SAFE_INTEGER - route.clearance) {
+    throw new RangeError('Route safety padding exceeds safe integer range')
+  }
+  const padding = Math.ceil(halfWidth + route.clearance)
+  if (!Number.isSafeInteger(padding)) {
+    throw new RangeError('Route safety padding exceeds safe integer range')
+  }
+  return padding
 }
 
 export interface RoutePortal {
@@ -216,20 +251,23 @@ export interface RouteSegmentTraversabilityInput {
   readonly geometry: CanonicalRoutingStaticGeometry
   readonly route: Route
   readonly portal?: RoutePortal
-  readonly deckRoutes?: readonly Route[]
+  readonly deckRoutes: readonly Route[]
+  readonly deckLayers: readonly MapLayer[]
   readonly documentLocks?: readonly MapLock[]
 }
 
 function roomPolygon(room: Room): MultiPolygon {
   if (room.geometry.kind === 'polygon') return room.geometry.geometry
   const { x, y, width, height } = room.geometry
+  const maxX = safeAdd(x, width, `Room ${room.id} x extent`)
+  const maxY = safeAdd(y, height, `Room ${room.id} y extent`)
   return {
     polygons: [{
       outer: [
         { x, y },
-        { x: x + width, y },
-        { x: x + width, y: y + height },
-        { x, y: y + height },
+        { x: maxX, y },
+        { x: maxX, y: maxY },
+        { x, y: maxY },
         { x, y },
       ],
       holes: [],
@@ -237,27 +275,23 @@ function roomPolygon(room: Room): MultiPolygon {
   }
 }
 
-function pointToSegmentSquared(point: IntPoint, start: IntPoint, end: IntPoint): number {
-  const dx = end.x - start.x
-  const dy = end.y - start.y
-  if (dx === 0 && dy === 0) {
-    return (point.x - start.x) ** 2 + (point.y - start.y) ** 2
+function assertSafePoint(point: IntPoint, label: string): void {
+  if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
+    throw new RangeError(`${label} must use safe integer coordinates`)
   }
-  const projection = Math.max(0, Math.min(1,
-    ((point.x - start.x) * dx + (point.y - start.y) * dy) / (dx * dx + dy * dy),
-  ))
-  const x = start.x + projection * dx
-  const y = start.y + projection * dy
-  return (point.x - x) ** 2 + (point.y - y) ** 2
 }
 
-function orientation(a: IntPoint, b: IntPoint, c: IntPoint): number {
-  const cross = (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-  return Math.sign(cross)
+function orientation(a: IntPoint, b: IntPoint, c: IntPoint): bigint {
+  return (BigInt(b.x) - BigInt(a.x)) * (BigInt(c.y) - BigInt(a.y))
+    - (BigInt(b.y) - BigInt(a.y)) * (BigInt(c.x) - BigInt(a.x))
 }
 
-function rangesOverlap(a: number, b: number, c: number, d: number): boolean {
-  return Math.max(Math.min(a, b), Math.min(c, d)) <= Math.min(Math.max(a, b), Math.max(c, d))
+function pointOnSegment(start: IntPoint, point: IntPoint, end: IntPoint): boolean {
+  return orientation(start, point, end) === 0n
+    && point.x >= Math.min(start.x, end.x)
+    && point.x <= Math.max(start.x, end.x)
+    && point.y >= Math.min(start.y, end.y)
+    && point.y <= Math.max(start.y, end.y)
 }
 
 function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
@@ -265,43 +299,129 @@ function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): 
   const second = orientation(a, b, d)
   const third = orientation(c, d, a)
   const fourth = orientation(c, d, b)
-  if (first !== second && third !== fourth) return true
-  return (first === 0 || second === 0 || third === 0 || fourth === 0)
-    && rangesOverlap(a.x, b.x, c.x, d.x)
-    && rangesOverlap(a.y, b.y, c.y, d.y)
+  if ((first > 0n) !== (second > 0n) && (third > 0n) !== (fourth > 0n)
+    && first !== 0n && second !== 0n && third !== 0n && fourth !== 0n) return true
+  if (first === 0n && pointOnSegment(a, c, b)) return true
+  if (second === 0n && pointOnSegment(a, d, b)) return true
+  if (third === 0n && pointOnSegment(c, a, d)) return true
+  return fourth === 0n && pointOnSegment(c, b, d)
 }
 
-function segmentDistanceSquared(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): number {
-  if (segmentsIntersect(a, b, c, d)) return 0
-  return Math.min(
-    pointToSegmentSquared(a, c, d),
-    pointToSegmentSquared(b, c, d),
-    pointToSegmentSquared(c, a, b),
-    pointToSegmentSquared(d, a, b),
-  )
+function compareSquared(left: bigint, right: bigint, inclusive: boolean): boolean {
+  return inclusive ? left <= right : left < right
+}
+
+function pointWithinSegmentDistance(
+  point: IntPoint,
+  start: IntPoint,
+  end: IntPoint,
+  padding: number,
+  inclusive: boolean,
+): boolean {
+  const dx = BigInt(end.x) - BigInt(start.x)
+  const dy = BigInt(end.y) - BigInt(start.y)
+  const px = BigInt(point.x) - BigInt(start.x)
+  const py = BigInt(point.y) - BigInt(start.y)
+  const lengthSquared = dx * dx + dy * dy
+  const paddingSquared = BigInt(padding) * BigInt(padding)
+  if (lengthSquared === 0n) {
+    return compareSquared(px * px + py * py, paddingSquared, inclusive)
+  }
+  const projection = px * dx + py * dy
+  if (projection <= 0n) {
+    return compareSquared(px * px + py * py, paddingSquared, inclusive)
+  }
+  if (projection >= lengthSquared) {
+    const ex = BigInt(point.x) - BigInt(end.x)
+    const ey = BigInt(point.y) - BigInt(end.y)
+    return compareSquared(ex * ex + ey * ey, paddingSquared, inclusive)
+  }
+  const cross = px * dy - py * dx
+  return compareSquared(cross * cross, paddingSquared * lengthSquared, inclusive)
+}
+
+function segmentsWithinDistance(
+  a: IntPoint,
+  b: IntPoint,
+  c: IntPoint,
+  d: IntPoint,
+  padding: number,
+  inclusive: boolean,
+): boolean {
+  if (segmentsIntersect(a, b, c, d)) return inclusive || padding > 0
+  return pointWithinSegmentDistance(a, c, d, padding, inclusive)
+    || pointWithinSegmentDistance(b, c, d, padding, inclusive)
+    || pointWithinSegmentDistance(c, a, b, padding, inclusive)
+    || pointWithinSegmentDistance(d, a, b, padding, inclusive)
 }
 
 function rings(geometry: MultiPolygon): readonly Ring[] {
   return geometry.polygons.flatMap(polygon => [polygon.outer, ...(polygon.holes ?? [])])
 }
 
-function minimumBoundaryDistanceSquared(
+function boundaryWithinDistance(
   start: IntPoint,
   end: IntPoint,
+  padding: number,
   geometry: MultiPolygon,
-): number {
-  let minimum = Number.POSITIVE_INFINITY
+  inclusive: boolean,
+): boolean {
   for (const ring of rings(geometry)) {
     for (let index = 0; index < ring.length; index += 1) {
-      minimum = Math.min(minimum, segmentDistanceSquared(
+      if (segmentsWithinDistance(
         start,
         end,
         ring[index],
         ring[(index + 1) % ring.length],
-      ))
+        padding,
+        inclusive,
+      )) return true
     }
   }
-  return minimum
+  return false
+}
+
+type ExactPointLocation = 'inside' | 'outside' | 'boundary'
+
+function classifyPointInRingExact(point: IntPoint, ring: Ring): ExactPointLocation {
+  let inside = false
+  for (let index = 0; index < ring.length; index += 1) {
+    const start = ring[index]
+    const end = ring[(index + 1) % ring.length]
+    if (pointOnSegment(start, point, end)) return 'boundary'
+    if ((start.y > point.y) === (end.y > point.y)) continue
+    const dy = BigInt(end.y) - BigInt(start.y)
+    const left = (BigInt(point.x) - BigInt(start.x)) * dy
+    const right = (BigInt(point.y) - BigInt(start.y))
+      * (BigInt(end.x) - BigInt(start.x))
+    if (dy > 0n ? left < right : left > right) inside = !inside
+  }
+  return inside ? 'inside' : 'outside'
+}
+
+function pointInPolygonExact(point: IntPoint, polygon: Polygon): boolean {
+  if (classifyPointInRingExact(point, polygon.outer) === 'outside') return false
+  return !(polygon.holes ?? []).some(
+    hole => classifyPointInRingExact(point, hole) !== 'outside',
+  )
+}
+
+function pointInGeometryExact(point: IntPoint, geometry: MultiPolygon): boolean {
+  return geometry.polygons.some(polygon => pointInPolygonExact(point, polygon))
+}
+
+const NUMBER_GEOMETRY_HEADROOM = 33_554_431
+
+function pointInGeometry(point: IntPoint, geometry: MultiPolygon): boolean {
+  const numberArithmeticIsSafe = Math.abs(point.x) <= NUMBER_GEOMETRY_HEADROOM
+    && Math.abs(point.y) <= NUMBER_GEOMETRY_HEADROOM
+    && rings(geometry).every(ring => ring.every(candidate =>
+      Math.abs(candidate.x) <= NUMBER_GEOMETRY_HEADROOM
+        && Math.abs(candidate.y) <= NUMBER_GEOMETRY_HEADROOM
+    ))
+  return numberArithmeticIsSafe
+    ? pointInPolygonGeometry(point, geometry)
+    : pointInGeometryExact(point, geometry)
 }
 
 function capsuleIntersectsGeometry(
@@ -310,11 +430,9 @@ function capsuleIntersectsGeometry(
   padding: number,
   geometry: MultiPolygon,
 ): boolean {
-  const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-  return pointInPolygonGeometry(start, geometry)
-    || pointInPolygonGeometry(end, geometry)
-    || pointInPolygonGeometry(midpoint, geometry)
-    || minimumBoundaryDistanceSquared(start, end, geometry) <= padding * padding
+  return pointInGeometry(start, geometry)
+    || pointInGeometry(end, geometry)
+    || boundaryWithinDistance(start, end, padding, geometry, true)
 }
 
 function capsuleInsideGeometry(
@@ -323,11 +441,10 @@ function capsuleInsideGeometry(
   padding: number,
   geometry: MultiPolygon,
 ): boolean {
-  const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-  return pointInPolygonGeometry(start, geometry)
-    && pointInPolygonGeometry(end, geometry)
-    && pointInPolygonGeometry(midpoint, geometry)
-    && minimumBoundaryDistanceSquared(start, end, geometry) >= padding * padding
+  return pointInGeometry(start, geometry)
+    && pointInGeometry(end, geometry)
+    && !boundaryWithinDistance(start, end, padding, geometry, false)
+    && !(padding === 0 && boundaryWithinDistance(start, end, 0, geometry, true))
 }
 
 function isPortalEgress(
@@ -339,20 +456,23 @@ function isPortalEgress(
 ): boolean {
   if (room.geometry.kind !== 'rect') return false
   const normal = wallNormals[portal.wallSide]
-  const delta = { x: end.x - start.x, y: end.y - start.y }
-  const startOffset = (start.x - portal.terminal.x) * normal.x
-    + (start.y - portal.terminal.y) * normal.y
-  const endOffset = (end.x - portal.terminal.x) * normal.x
-    + (end.y - portal.terminal.y) * normal.y
+  const deltaX = BigInt(end.x) - BigInt(start.x)
+  const deltaY = BigInt(end.y) - BigInt(start.y)
+  const normalX = BigInt(normal.x)
+  const normalY = BigInt(normal.y)
+  const startOffset = (BigInt(start.x) - BigInt(portal.terminal.x)) * normalX
+    + (BigInt(start.y) - BigInt(portal.terminal.y)) * normalY
+  const endOffset = (BigInt(end.x) - BigInt(portal.terminal.x)) * normalX
+    + (BigInt(end.y) - BigInt(portal.terminal.y)) * normalY
   const tangentialStart = normal.x === 0 ? start.x : start.y
   const tangentialEnd = normal.x === 0 ? end.x : end.y
   const tangentialTerminal = normal.x === 0 ? portal.terminal.x : portal.terminal.y
-  const outwardLimit = Math.ceil(padding / CANONICAL_ROUTE_LATTICE_UNITS)
-    * CANONICAL_ROUTE_LATTICE_UNITS + CANONICAL_ROUTE_LATTICE_UNITS
+  const lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
+  const outwardLimit = ((BigInt(padding) + lattice - 1n) / lattice + 1n) * lattice
   return tangentialStart === tangentialTerminal
     && tangentialEnd === tangentialTerminal
-    && delta.x * normal.y === delta.y * normal.x
-    && startOffset >= 0
+    && deltaX * normalY === deltaY * normalX
+    && startOffset >= 0n
     && endOffset > startOffset
     && startOffset <= outwardLimit
 }
@@ -361,20 +481,36 @@ export function createRouteSegmentTraversabilityPredicate(
   input: RouteSegmentTraversabilityInput,
 ): (start: IntPoint, end: IntPoint) => boolean {
   const padding = routeSafetyPadding(input.route)
-  const documentLockedRouteIds = new Set((input.documentLocks ?? []).flatMap(lock =>
+  const documentGeometryLocks = (input.documentLocks ?? []).filter(lock =>
     (lock.scope === 'geometry' || lock.scope === 'routes')
       && lock.target.kind === 'entity'
       && lock.target.deckId === input.geometry.deckId
-      && lock.target.entityKind === 'route'
+  )
+  const deckRoutes = input.deckRoutes ?? []
+  const deckLayers = input.deckLayers ?? []
+  const lockedRouteIds = new Set(input.geometry.lockedRouteIds)
+  const lockedLayerIds = new Set(documentGeometryLocks.flatMap(lock =>
+    lock.target.kind === 'entity' && lock.target.entityKind === 'layer'
       ? [lock.target.entityId]
       : [],
   ))
-  const lockedRoutes = [
-    ...(lockedRoutesByGeometry.get(input.geometry) ?? []),
-    ...(input.deckRoutes ?? []).filter(route => documentLockedRouteIds.has(route.id)),
-  ].filter((route, index, routes) => routes.findIndex(candidate => candidate.id === route.id) === index)
+  for (const lock of documentGeometryLocks) {
+    if (lock.target.kind === 'entity' && lock.target.entityKind === 'route') {
+      lockedRouteIds.add(lock.target.entityId)
+    }
+  }
+  for (const layer of deckLayers) {
+    if (layer.locked || lockedLayerIds.has(layer.id)) {
+      for (const route of deckRoutes) {
+        if (route.layerId === layer.id) lockedRouteIds.add(route.id)
+      }
+    }
+  }
+  const lockedRoutes = deckRoutes.filter(route => lockedRouteIds.has(route.id))
 
   return (start, end) => {
+    assertSafePoint(start, 'Route edge start')
+    assertSafePoint(end, 'Route edge end')
     if ((start.x !== end.x && start.y !== end.y) || samePoint(start, end)) return false
     if (!capsuleInsideGeometry(start, end, padding, input.geometry.envelope)) return false
 
@@ -389,14 +525,20 @@ export function createRouteSegmentTraversabilityPredicate(
     }
     for (const lockedRoute of lockedRoutes) {
       if (lockedRoute.id === input.route.id) continue
-      const combinedPadding = padding + routeSafetyPadding(lockedRoute)
+      const combinedPadding = safeAdd(
+        padding,
+        routeSafetyPadding(lockedRoute),
+        'Combined route safety padding',
+      )
       for (let index = 1; index < lockedRoute.path.points.length; index += 1) {
-        if (segmentDistanceSquared(
+        if (segmentsWithinDistance(
           start,
           end,
           lockedRoute.path.points[index - 1].position,
           lockedRoute.path.points[index].position,
-        ) <= combinedPadding * combinedPadding) return false
+          combinedPadding,
+          true,
+        )) return false
       }
     }
     return true

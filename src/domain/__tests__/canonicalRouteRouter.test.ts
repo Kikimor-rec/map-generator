@@ -25,6 +25,17 @@ describe('canonical routing lattice', () => {
     expect(projectToHalfCell(-768)).toBe(-1024)
   })
 
+  it('rejects projection and connector arithmetic that would leave safe integers', () => {
+    expect(projectToHalfCell(Number.MAX_SAFE_INTEGER - 511))
+      .toBe(Number.MAX_SAFE_INTEGER - 511)
+    expect(() => projectToHalfCell(Number.MAX_SAFE_INTEGER)).toThrow(RangeError)
+    expect(() => terminalConnectorCandidates({
+      terminal: { x: Number.MAX_SAFE_INTEGER - 511, y: 0 },
+      wallSide: 'east',
+      safetyPadding: 0,
+    }, () => true)).toThrow(RangeError)
+  })
+
   it('builds H/V and V/H connectors and sorts equal lengths lexically', () => {
     const candidates = terminalConnectorCandidates(
       { terminal: { x: 769, y: 769 }, safetyPadding: 0 },
@@ -83,6 +94,10 @@ describe('conservative routing geometry', () => {
   it('ceil-rounds capsule padding for odd widths', () => {
     expect(routeSafetyPadding(routeFor(513, 0))).toBe(257)
     expect(routeSafetyPadding(routeFor(511, 0.5))).toBe(256)
+    expect(() => routeSafetyPadding({
+      width: Number.MAX_SAFE_INTEGER,
+      clearance: Number.MAX_SAFE_INTEGER,
+    })).toThrow(RangeError)
   })
 
   it('checks complete edges against rooms rather than endpoints only', () => {
@@ -147,9 +162,10 @@ describe('conservative routing geometry', () => {
   })
 
   const lockedRoutePredicate = (document: MapDocumentV2) => createRouteSegmentTraversabilityPredicate({
-    geometry: geometryFor(document),
+    geometry: { ...geometryFor(document) },
     route: document.decks[0].routes[0],
     deckRoutes: document.decks[0].routes,
+    deckLayers: document.decks[0].layers,
     documentLocks: document.locks,
   })
 
@@ -180,6 +196,54 @@ describe('conservative routing geometry', () => {
     )).toBe(true)
   })
 
+  it.each(['geometry', 'routes'] as const)(
+    'treats a %s lock targeting a route layer as an obstacle',
+    scope => {
+      const fixture = createDirectRerouteFixture({ lockedObstacleRoute: true })
+      const document = normalizeMapDocumentV2({
+        ...fixture,
+        locks: fixture.locks.map(lock => ({
+          ...lock,
+          scope,
+          target: {
+            kind: 'entity' as const,
+            deckId: stableId('deck-main'),
+            entityKind: 'layer' as const,
+            entityId: stableId('layer-routes'),
+          },
+        })),
+      })
+      expect(lockedRoutePredicate(document)(
+        { x: 2048, y: 4096 },
+        { x: 2048, y: 5120 },
+      )).toBe(false)
+    },
+  )
+
+  it.each(['content', 'style'] as const)(
+    'does not treat a %s lock targeting a route layer as an obstacle',
+    scope => {
+      const fixture = createDirectRerouteFixture({ lockedObstacleRoute: true })
+      const document = normalizeMapDocumentV2({
+        ...fixture,
+        locks: fixture.locks.map(lock => ({
+          ...lock,
+          scope,
+          target: {
+            kind: 'entity' as const,
+            deckId: stableId('deck-main'),
+            entityKind: 'layer' as const,
+            entityId: stableId('layer-routes'),
+          },
+        })),
+      })
+      expect(lockedRoutePredicate(document)(
+        { x: 2048, y: 4096 },
+        { x: 2048, y: 5120 },
+      )).toBe(true)
+    },
+  )
+
   it('blocks an unrelated polygon room', () => {
     const document = createDirectRerouteFixture()
     const polygonRoom: Room = {
@@ -197,6 +261,105 @@ describe('conservative routing geometry', () => {
       route: routeFor(128, 0),
     })
     expect(predicate({ x: 2560, y: 1024 }, { x: 4608, y: 1024 })).toBe(false)
+  })
+
+  it('does not report a disjoint diagonal polygon edge as intersecting', () => {
+    const document = createDirectRerouteFixture()
+    const diagonalRoom: Room = {
+      id: stableId('diagonal-room'),
+      type: 'generic',
+      name: 'Diagonal',
+      geometry: {
+        kind: 'polygon',
+        geometry: {
+          polygons: [{
+            outer: [
+              { x: 20 * U, y: 0 },
+              { x: 5 * U, y: 10 * U },
+              { x: 20 * U, y: 10 * U },
+            ],
+            holes: [],
+          }],
+        },
+      },
+      ports: [],
+      exterior: false,
+      tags: [],
+    }
+    const geometry = {
+      ...geometryFor(document),
+      envelope: canonicalRectangle(-10 * U, -10 * U, 30 * U, 20 * U),
+      rooms: [diagonalRoom],
+    }
+    const predicate = createRouteSegmentTraversabilityPredicate({
+      geometry,
+      route: routeFor(1, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+    })
+
+    expect(predicate({ x: 0, y: 0 }, { x: 10 * U, y: 0 })).toBe(true)
+    expect(predicate({ x: 0, y: 8 * U }, { x: 20 * U, y: 8 * U })).toBe(false)
+    expect(predicate({ x: 10 * U, y: 0 }, { x: 20 * U, y: 0 })).toBe(false)
+  })
+
+  it('classifies near-safe-limit envelope geometry without precision loss', () => {
+    const document = createDirectRerouteFixture()
+    const max = Number.MAX_SAFE_INTEGER
+    const geometry = {
+      ...geometryFor(document),
+      rooms: [],
+      envelope: canonicalRectangle(max - 4096, 0, max, 4096),
+    }
+    const predicate = createRouteSegmentTraversabilityPredicate({
+      geometry,
+      route: routeFor(1, 0),
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+    })
+    expect(predicate(
+      { x: max - 3072, y: 2048 },
+      { x: max - 1024, y: 2048 },
+    )).toBe(true)
+  })
+
+  it('rejects edges crossing a concave notch or envelope hole', () => {
+    const document = createDirectRerouteFixture()
+    const route = routeFor(1, 0)
+    const concave = {
+      ...geometryFor(document),
+      rooms: [],
+      envelope: {
+        polygons: [{
+          outer: [
+            { x: 0, y: 0 }, { x: 8 * U, y: 0 }, { x: 8 * U, y: 8 * U },
+            { x: 5 * U, y: 8 * U }, { x: 5 * U, y: 3 * U },
+            { x: 3 * U, y: 3 * U }, { x: 3 * U, y: 8 * U }, { x: 0, y: 8 * U },
+          ],
+          holes: [],
+        }],
+      },
+    }
+    const holed = {
+      ...concave,
+      envelope: {
+        polygons: [{
+          outer: canonicalRectangle(0, 0, 8 * U, 8 * U).polygons[0].outer,
+          holes: [canonicalRectangle(3 * U, 3 * U, 5 * U, 5 * U).polygons[0].outer],
+        }],
+      },
+    }
+    const context = {
+      route,
+      deckRoutes: document.decks[0].routes,
+      deckLayers: document.decks[0].layers,
+    }
+    expect(createRouteSegmentTraversabilityPredicate({
+      ...context, geometry: concave,
+    })({ x: U, y: 6 * U }, { x: 7 * U, y: 6 * U })).toBe(false)
+    expect(createRouteSegmentTraversabilityPredicate({
+      ...context, geometry: holed,
+    })({ x: U, y: 4 * U }, { x: 7 * U, y: 4 * U })).toBe(false)
   })
 })
 
@@ -243,8 +406,10 @@ describe('canonical static geometry cache', () => {
     const geometry = createCanonicalRoutingGeometryCache().get('hash', deckWithLockedLayer)
     expect(geometry.lockedRouteIds).toEqual([stableId('route-unrelated')])
     expect(createRouteSegmentTraversabilityPredicate({
-      geometry,
+      geometry: { ...geometry },
       route: deckWithLockedLayer.routes[0],
+      deckRoutes: deckWithLockedLayer.routes,
+      deckLayers: deckWithLockedLayer.layers,
     })({ x: 2560, y: 4096 }, { x: 2560, y: 5120 })).toBe(false)
     expect(JSON.stringify(document)).not.toContain('lockedRouteIds')
   })

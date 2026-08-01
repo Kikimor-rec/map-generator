@@ -5,15 +5,6 @@ import {
   type MapDocumentV2Content,
   type StructuralVoid,
 } from '../domain/mapDocumentV2'
-import type { CanonicalRoutingGeometryCache } from '../domain/canonicalRouteRouter'
-
-type Assert<T extends true> = T
-type _CacheGetHasExactlyTwoParameters = Assert<
-  Parameters<CanonicalRoutingGeometryCache['get']>['length'] extends 2 ? true : false
->
-// @ts-expect-error Route edge predicate types are not part of the domain barrel.
-type _PublicRoutePredicateInput = import('../domain').RouteSegmentTraversabilityInput
-
 const U = 512
 
 export function canonicalRectangle(
