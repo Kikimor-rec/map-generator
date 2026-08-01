@@ -606,7 +606,7 @@ interface PathCost {
   readonly length: bigint
   readonly bends: number
   readonly newEdges: number
-  readonly directionOrders: readonly number[]
+  readonly directionOrder: number
   readonly coordinateKey: string
 }
 
@@ -672,19 +672,11 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
-function compareNumberSequences(left: readonly number[], right: readonly number[]): number {
-  for (let index = 0; index < Math.min(left.length, right.length); index += 1) {
-    const comparison = compareNumbers(left[index], right[index])
-    if (comparison !== 0) return comparison
-  }
-  return compareNumbers(left.length, right.length)
-}
-
 function comparePathCost(left: PathCost, right: PathCost): number {
   return compareBigInts(left.length, right.length)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareNumberSequences(left.directionOrders, right.directionOrders)
+    || compareNumbers(left.directionOrder, right.directionOrder)
     || compareStrings(left.coordinateKey, right.coordinateKey)
 }
 
@@ -692,7 +684,7 @@ function compareSearchNodes(left: SearchNode, right: SearchNode): number {
   return compareBigInts(left.estimatedLength, right.estimatedLength)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareNumberSequences(left.directionOrders, right.directionOrders)
+    || compareNumbers(left.directionOrder, right.directionOrder)
     || compareStrings(left.coordinateKey, right.coordinateKey)
     || compareStrings(
       `${left.point.x},${left.point.y},${left.incoming ?? ''}`,
@@ -722,13 +714,13 @@ function oldPathContainsEdge(route: Route, start: IntPoint, end: IntPoint): bool
 }
 
 function costForPoints(points: readonly IntPoint[], route: Route): PathCost {
-  const orders: number[] = []
   let bends = 0
   let newEdges = 0
+  let firstOrder = directions.length
   let previousDirection: Direction | undefined
   for (let index = 1; index < points.length; index += 1) {
     const direction = directionBetween(points[index - 1], points[index])
-    orders.push(directionOrder.get(direction)!)
+    if (previousDirection === undefined) firstOrder = directionOrder.get(direction)!
     if (previousDirection !== undefined && direction !== previousDirection) bends += 1
     if (!oldPathContainsEdge(route, points[index - 1], points[index])) newEdges += 1
     previousDirection = direction
@@ -737,7 +729,7 @@ function costForPoints(points: readonly IntPoint[], route: Route): PathCost {
     length: pathLength(points),
     bends,
     newEdges,
-    directionOrders: orders,
+    directionOrder: firstOrder,
     coordinateKey: points.map(point => `${point.x},${point.y}`).join(';'),
   }
 }
@@ -1020,7 +1012,6 @@ function buildPath(route: Route, points: readonly IntPoint[]): OrthogonalPath {
 export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
   assertSafePoint(request.start, 'Direct route start')
   assertSafePoint(request.end, 'Direct route end')
-  if (samePoint(request.start, request.end)) return noPath(request, 'obstacle', [])
   const padding = routeSafetyPadding(request.route)
   const geometry: CanonicalRoutingStaticGeometry = {
     deckId: request.deck.id,
@@ -1080,6 +1071,7 @@ export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRou
     const failure = connectorFailure(endInput, endClassifier, geometry)
     return noPath(request, failure.reason, failure.blockerEntityIds)
   }
+  if (samePoint(request.start, request.end)) return noPath(request, 'obstacle', [])
 
   const baseIsTraversable = createRouteSegmentTraversabilityPredicate(baseInput)
   const edgeIsTraversable = (start: IntPoint, end: IntPoint) =>

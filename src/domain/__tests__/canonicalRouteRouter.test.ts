@@ -85,6 +85,18 @@ function expectCanonicalPath(path: OrthogonalPath): void {
   }
 }
 
+function testCoordinateSequenceDigest(
+  points: readonly { readonly x: number; readonly y: number }[],
+): string {
+  const serialized = points.map(point => `${point.x},${point.y}`).join(';')
+  let hash = 0x811c9dc5
+  for (let index = 0; index < serialized.length; index += 1) {
+    hash ^= serialized.charCodeAt(index)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
+}
+
 describe('canonical routing lattice', () => {
   it('projects ties toward the lower coordinate using integer arithmetic', () => {
     expect(CANONICAL_ROUTE_LATTICE_UNITS).toBe(U)
@@ -536,7 +548,7 @@ describe('direct canonical path routing', () => {
     }))).toEqual([oldPoints[0], oldPoints[oldPoints.length - 1]])
   })
 
-  it('prefers fewer bends before direction order and previous-edge reuse', () => {
+  it('prefers fewer bends over an equal-length path that reuses a previous edge', () => {
     const blocker: Room = {
       id: stableId('room-blocker'),
       type: 'generic',
@@ -548,6 +560,7 @@ describe('direct canonical path routing', () => {
     }
     const oldPoints = [{ x: 2 * U, y: 5 * U }, { x: 8 * U, y: 5 * U }]
     const { deck, route } = directRouteDeck(oldPoints, { rooms: [blocker] })
+    expectCanonicalPath(route.path)
 
     expect(positions(routeDirectCanonicalPath({
       deck, route, start: oldPoints[0], end: oldPoints[1],
@@ -555,6 +568,33 @@ describe('direct canonical path routing', () => {
       { x: 2 * U, y: 5 * U },
       { x: 2 * U, y: 7 * U },
       { x: 8 * U, y: 7 * U },
+      { x: 8 * U, y: 5 * U },
+    ])
+  })
+
+  it('uses lexical coordinate keys after length, bends, reuse, and direction tie', () => {
+    const room = (id: string, x: number, y: number, width: number, height: number): Room => ({
+      id: stableId(id),
+      type: 'generic',
+      name: id,
+      geometry: { kind: 'rect', x, y, width, height },
+      ports: [], exterior: false, tags: [],
+    })
+    const rooms = [
+      room('room-blocker', 4 * U, 4 * U, 2 * U, 2 * U),
+      room('room-start-north', 1.5 * U, 3 * U, U, U),
+      room('room-start-south', 1.5 * U, 6 * U, U, U),
+    ]
+    const oldPoints = [{ x: 2 * U, y: 5 * U }, { x: 8 * U, y: 5 * U }]
+    const { deck, route } = directRouteDeck(oldPoints, { rooms })
+
+    expect(positions(routeDirectCanonicalPath({
+      deck, route, start: oldPoints[0], end: oldPoints[1],
+    }))).toEqual([
+      { x: 2 * U, y: 5 * U },
+      { x: 3 * U, y: 5 * U },
+      { x: 3 * U, y: 3 * U },
+      { x: 8 * U, y: 3 * U },
       { x: 8 * U, y: 5 * U },
     ])
   })
@@ -609,14 +649,17 @@ describe('direct canonical path routing', () => {
     expect(first.ok).toBe(true)
     if (!first.ok) throw new Error(first.message)
     expectCanonicalPath(first.path)
+    const digest = testCoordinateSequenceDigest(
+      first.path.points.map(point => point.position),
+    )
     expect(first.path.points.map(point => point.id)).toEqual([
       'preserved-start',
-      'path-point-route-direct-reroute-d908763c-1',
+      `path-point-route-direct-reroute-${digest}-1`,
       'preserved-end',
     ])
     expect(first.path.segmentIds).toEqual([
-      'path-segment-route-direct-reroute-d908763c-0',
-      'path-segment-route-direct-reroute-d908763c-1',
+      `path-segment-route-direct-reroute-${digest}-0`,
+      `path-segment-route-direct-reroute-${digest}-1`,
     ])
   })
 
@@ -652,6 +695,51 @@ describe('direct canonical path routing', () => {
         span: { start: oldPoints[0], end: oldPoints[0] },
         reason: 'obstacle',
         blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('attributes coincident terminals outside the eroded envelope before zero length', () => {
+    const oldPoints = [{ x: U, y: 2 * U }, { x: 4 * U, y: 2 * U }]
+    const { deck, route } = directRouteDeck(oldPoints)
+
+    expect(routeDirectCanonicalPath({
+      deck,
+      route,
+      start: oldPoints[0],
+      end: oldPoints[0],
+    })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'outside-envelope',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('attributes coincident terminals in blocking voids before zero length', () => {
+    const terminal = { x: 2 * U, y: 2 * U }
+    const oldPoints = [terminal, { x: 4 * U, y: 2 * U }]
+    const voids: StructuralVoid[] = ['void-z', 'void-a'].map(id => ({
+      id: stableId(id),
+      kind: 'keepout',
+      geometry: canonicalRectangle(U, U, 3 * U, 3 * U),
+      traversable: false,
+      visibleToPlayer: true,
+    }))
+    const { deck, route } = directRouteDeck(oldPoints, { structuralVoids: voids })
+
+    expect(routeDirectCanonicalPath({
+      deck, route, start: terminal, end: terminal,
+    })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      context: {
+        reason: 'structural-void',
+        blockerEntityIds: ['void-a', 'void-z'],
         repairHints: ['cancel', 'move-room'],
       },
     })
