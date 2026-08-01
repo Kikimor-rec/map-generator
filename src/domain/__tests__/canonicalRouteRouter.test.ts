@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { normalizedDocumentHash } from '../documentFingerprint'
-import type { MapDeck, MapDocumentV2, Room, Route, StructuralVoid } from '../mapDocumentV2'
+import type {
+  MapDeck,
+  MapDocumentV2,
+  OrthogonalPath,
+  Room,
+  Route,
+  StructuralVoid,
+} from '../mapDocumentV2'
 import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
@@ -64,6 +71,17 @@ function directRouteDeck(
         elements: [{ kind: 'route', id: route.id }],
       })),
     },
+  }
+}
+
+function expectCanonicalPath(path: OrthogonalPath): void {
+  expect(path.points.length).toBeGreaterThanOrEqual(2)
+  expect(path.segmentIds).toHaveLength(path.points.length - 1)
+  for (let index = 1; index < path.points.length; index += 1) {
+    const start = path.points[index - 1].position
+    const end = path.points[index].position
+    expect(start).not.toEqual(end)
+    expect(start.x === end.x || start.y === end.y).toBe(true)
   }
 }
 
@@ -436,20 +454,48 @@ describe('direct canonical path routing', () => {
   }
 
   it('orders equal shortest paths by fewer bends and east before south', () => {
+    const start = { x: 2 * U, y: 2 * U }
+    const end = { x: 4 * U, y: 4 * U }
     const { deck, route } = directRouteDeck([
-      { x: 2 * U, y: 2 * U },
-      { x: 4 * U, y: 4 * U },
+      start,
+      { x: U, y: 2 * U },
+      { x: U, y: 5 * U },
+      { x: 5 * U, y: 5 * U },
+      { x: 5 * U, y: 4 * U },
+      end,
     ])
+    expectCanonicalPath(route.path)
 
     expect(positions(routeDirectCanonicalPath({
       deck,
       route,
-      start: { x: 2 * U, y: 2 * U },
-      end: { x: 4 * U, y: 4 * U },
+      start,
+      end,
     }))).toEqual([
-      { x: 2 * U, y: 2 * U },
+      start,
       { x: 4 * U, y: 2 * U },
-      { x: 4 * U, y: 4 * U },
+      end,
+    ])
+  })
+
+  it('uses the lexically first shortest valid connector before A* bend costs', () => {
+    const start = { x: 769, y: 769 }
+    const end = { x: 2 * U, y: 4 * U }
+    const { deck, route } = directRouteDeck([
+      start,
+      { x: 769, y: 4 * U },
+      end,
+    ])
+    const result = routeDirectCanonicalPath({ deck, route, start, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expectCanonicalPath(result.path)
+    expect(result.path.points.map(point => point.position)).toEqual([
+      start,
+      { x: 769, y: 2 * U },
+      { x: 2 * U, y: 2 * U },
+      end,
     ])
   })
 
@@ -542,12 +588,19 @@ describe('direct canonical path routing', () => {
   })
 
   it('preserves endpoint IDs and derives exact stable IDs from the FNV-1a digest', () => {
+    const start = { x: 2 * U, y: 2 * U }
+    const end = { x: 4 * U, y: 4 * U }
     const { deck, route } = directRouteDeck([
-      { x: 2 * U, y: 2 * U },
-      { x: 4 * U, y: 4 * U },
+      start,
+      { x: U, y: 2 * U },
+      { x: U, y: 5 * U },
+      { x: 5 * U, y: 5 * U },
+      { x: 5 * U, y: 4 * U },
+      end,
     ])
+    expectCanonicalPath(route.path)
     const request = {
-      deck, route, start: { x: 2 * U, y: 2 * U }, end: { x: 4 * U, y: 4 * U },
+      deck, route, start, end,
     }
     const first = routeDirectCanonicalPath(request)
     const second = routeDirectCanonicalPath(request)
@@ -555,6 +608,7 @@ describe('direct canonical path routing', () => {
     expect(first).toEqual(second)
     expect(first.ok).toBe(true)
     if (!first.ok) throw new Error(first.message)
+    expectCanonicalPath(first.path)
     expect(first.path.points.map(point => point.id)).toEqual([
       'preserved-start',
       'path-point-route-direct-reroute-d908763c-1',
@@ -576,6 +630,31 @@ describe('direct canonical path routing', () => {
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(result.message)
     expect(result.path).toBe(route.path)
+  })
+
+  it('rejects coincident terminals instead of constructing a one-point path', () => {
+    const oldPoints = [{ x: 2 * U, y: 2 * U }, { x: 4 * U, y: 2 * U }]
+    const { deck, route } = directRouteDeck(oldPoints)
+    expectCanonicalPath(route.path)
+
+    expect(routeDirectCanonicalPath({
+      deck,
+      route,
+      start: oldPoints[0],
+      end: oldPoints[0],
+    })).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'No canonical path for route route-direct: obstacle',
+      context: {
+        deckId: stableId('deck-main'),
+        routeId: stableId('route-direct'),
+        span: { start: oldPoints[0], end: oldPoints[0] },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
   })
 
   it('returns blocked-stub for a wall terminal too close to its room corner', () => {

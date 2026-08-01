@@ -1020,6 +1020,7 @@ function buildPath(route: Route, points: readonly IntPoint[]): OrthogonalPath {
 export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
   assertSafePoint(request.start, 'Direct route start')
   assertSafePoint(request.end, 'Direct route end')
+  if (samePoint(request.start, request.end)) return noPath(request, 'obstacle', [])
   const padding = routeSafetyPadding(request.route)
   const geometry: CanonicalRoutingStaticGeometry = {
     deckId: request.deck.id,
@@ -1086,21 +1087,9 @@ export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRou
       || (startInput.portal !== undefined && startIsTraversable(start, end))
       || (endInput.portal !== undefined && endIsTraversable(end, start))
   const bounds = envelopeLatticeBounds(geometry.envelope)
-  let bestPoints: readonly IntPoint[] | undefined
-  let bestCost: PathCost | undefined
-  for (const startConnector of [...startConnectors].sort(comparePaths)) {
-    for (const endConnector of [...endConnectors].sort(comparePaths)) {
-      const points = searchLattice(
-        startConnector, endConnector, request.route, bounds, edgeIsTraversable,
-      )
-      if (points === undefined) continue
-      const cost = costForPoints(points, request.route)
-      if (bestCost === undefined || comparePathCost(cost, bestCost) < 0) {
-        bestPoints = points
-        bestCost = cost
-      }
-    }
-  }
-  if (bestPoints === undefined) return noPath(request, 'obstacle', [])
-  return { ok: true, path: buildPath(request.route, compactPath(bestPoints)) }
+  const points = searchLattice(
+    startConnectors[0], endConnectors[0], request.route, bounds, edgeIsTraversable,
+  )
+  if (points === undefined) return noPath(request, 'obstacle', [])
+  return { ok: true, path: buildPath(request.route, compactPath(points)) }
 }
