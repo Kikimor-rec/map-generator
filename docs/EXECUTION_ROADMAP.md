@@ -267,18 +267,19 @@ Gate:
 - combined Phase 4 command: 7 files / 175 tests passed under Podman Node 22 with
   `--maxWorkers=2`;
 - generation viewport fit: focused RED was 3 missing-helper failures; GREEN is
-  1 file / 14 tests after a follow-up 2-test corridor-width RED, covering desktop/
-  mobile 48px containment, centring and empty geometry fallback;
-- full `npm run check`: 45 files / 548 tests, 0 lint errors and 126 pre-existing
+  now 1 file / 17 tests after a 2-test corridor-width RED and 5 review-hardening
+  REDs for a 10,000-unit mobile extent plus normal room and corridor presentation
+  shadows;
+- full `npm run check`: 45 files / 551 tests, 0 lint errors and 126 pre-existing
   warnings, typecheck passed, 2 production generator entry points checked, and
   build passed with 637 modules transformed;
 - browser verification at desktop `1440x900` and mobile `390x844`, screenshots
   and console inspection remain pending parent rerun. Desktop functional flows
   passed without console/page errors. Mobile first measured a 26px canvas from
   the inspector, then a 333px canvas with generated geometry offscreen because
-  viewport fit retained fixed desktop dimensions. Responsive layout and live-
-  dimension viewport fit are automated-gate green, but do not satisfy or claim
-  the visual gate;
+  viewport fit retained fixed desktop dimensions. The parent subsequently verified
+  fresh-mobile live-canvas centring; presentation-bound hardening remains pending
+  parent visual rerun and does not yet satisfy the full visual gate;
 - locked internal span rerouting and cyclic `corridorPoint` materialization and
   anchor remapping remain Phase 4 follow-ups.
 

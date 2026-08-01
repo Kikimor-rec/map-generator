@@ -70,8 +70,19 @@ export interface FittedViewport {
 }
 
 const VIEWPORT_PADDING = 48
-const MIN_VIEWPORT_ZOOM = 0.05
 const MAX_VIEWPORT_ZOOM = 1
+
+// Keep these presentation bounds aligned with the normal, unselected MapCanvas skin.
+const ROOM_BORDER_WIDTH = 2.5
+const ROOM_SHADOW_OFFSET_X = 5
+const ROOM_SHADOW_OFFSET_Y = 7
+const CORRIDOR_MIN_FLOOR_WIDTH = 14
+const CORRIDOR_MAX_FLOOR_WIDTH = 28
+const CORRIDOR_DEFAULT_FLOOR_WIDTH = 20
+const CORRIDOR_WALL_WIDTH_ADDITION = 8
+const CORRIDOR_SHADOW_WIDTH_ADDITION = 12
+const CORRIDOR_SHADOW_OFFSET_X = 5
+const CORRIDOR_SHADOW_OFFSET_Y = 7
 
 export function fitViewportForEditorData(
   editorData: ViewportFitGeometry,
@@ -79,20 +90,33 @@ export function fitViewportForEditorData(
 ): FittedViewport {
   const points: Array<{ x: number; y: number }> = []
   for (const room of editorData.rooms ?? []) {
-    points.push({ x: room.bounds.x, y: room.bounds.y })
+    const borderRadius = ROOM_BORDER_WIDTH / 2
     points.push({
-      x: room.bounds.x + room.bounds.width,
-      y: room.bounds.y + room.bounds.height,
+      x: room.bounds.x - borderRadius,
+      y: room.bounds.y - borderRadius,
+    })
+    points.push({
+      x: room.bounds.x + room.bounds.width + Math.max(borderRadius, ROOM_SHADOW_OFFSET_X),
+      y: room.bounds.y + room.bounds.height + Math.max(borderRadius, ROOM_SHADOW_OFFSET_Y),
     })
   }
   for (const corridor of editorData.corridors ?? []) {
-    const halfWidth = Math.max(0, corridor.width ?? 0) / 2
+    const floorWidth = Math.min(
+      Math.max(corridor.width || CORRIDOR_DEFAULT_FLOOR_WIDTH, CORRIDOR_MIN_FLOOR_WIDTH),
+      CORRIDOR_MAX_FLOOR_WIDTH,
+    )
+    const wallRadius = (floorWidth + CORRIDOR_WALL_WIDTH_ADDITION) / 2
+    const shadowRadius = (floorWidth + CORRIDOR_SHADOW_WIDTH_ADDITION) / 2
+    const left = Math.min(-wallRadius, CORRIDOR_SHADOW_OFFSET_X - shadowRadius)
+    const right = Math.max(wallRadius, CORRIDOR_SHADOW_OFFSET_X + shadowRadius)
+    const top = Math.min(-wallRadius, CORRIDOR_SHADOW_OFFSET_Y - shadowRadius)
+    const bottom = Math.max(wallRadius, CORRIDOR_SHADOW_OFFSET_Y + shadowRadius)
     for (const segment of corridor.segments ?? []) {
       points.push(
-        { x: segment.start.x - halfWidth, y: segment.start.y - halfWidth },
-        { x: segment.start.x + halfWidth, y: segment.start.y + halfWidth },
-        { x: segment.end.x - halfWidth, y: segment.end.y - halfWidth },
-        { x: segment.end.x + halfWidth, y: segment.end.y + halfWidth },
+        { x: segment.start.x + left, y: segment.start.y + top },
+        { x: segment.start.x + right, y: segment.start.y + bottom },
+        { x: segment.end.x + left, y: segment.end.y + top },
+        { x: segment.end.x + right, y: segment.end.y + bottom },
       )
     }
   }
@@ -105,18 +129,15 @@ export function fitViewportForEditorData(
   const minY = Math.min(...points.map(point => point.y))
   const maxX = Math.max(...points.map(point => point.x))
   const maxY = Math.max(...points.map(point => point.y))
-  const width = Math.max(1, maxX - minX)
-  const height = Math.max(1, maxY - minY)
-  const availableWidth = Math.max(1, canvas.width - VIEWPORT_PADDING * 2)
-  const availableHeight = Math.max(1, canvas.height - VIEWPORT_PADDING * 2)
-  const zoom = Math.max(
-    MIN_VIEWPORT_ZOOM,
-    Math.min(MAX_VIEWPORT_ZOOM, availableWidth / width, availableHeight / height),
-  )
+  const width = Math.max(Number.MIN_VALUE, maxX - minX)
+  const height = Math.max(Number.MIN_VALUE, maxY - minY)
+  const availableWidth = Math.max(Number.MIN_VALUE, canvas.width - VIEWPORT_PADDING * 2)
+  const availableHeight = Math.max(Number.MIN_VALUE, canvas.height - VIEWPORT_PADDING * 2)
+  const zoom = Math.min(MAX_VIEWPORT_ZOOM, availableWidth / width, availableHeight / height)
 
   return {
-    x: canvas.width / 2 - ((minX + maxX) / 2) * zoom,
-    y: canvas.height / 2 - ((minY + maxY) / 2) * zoom,
+    x: canvas.width / 2 - (minX / 2 + maxX / 2) * zoom,
+    y: canvas.height / 2 - (minY / 2 + maxY / 2) * zoom,
     zoom,
   }
 }

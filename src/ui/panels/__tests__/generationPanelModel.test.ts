@@ -22,11 +22,28 @@ const generatedGeometry = {
 }
 
 const generatedGeometryPoints = [
-  { x: 100, y: 200 },
-  { x: 2900, y: 1800 },
-  { x: -50, y: 950 },
-  { x: 3250, y: 1050 },
+  { x: -18, y: 198.75 },
+  { x: 3225, y: 1807 },
 ]
+
+function expectWorldPointsInsideCanvas(
+  points: readonly { x: number; y: number }[],
+  viewport: { x: number; y: number; zoom: number },
+  canvas: { width: number; height: number },
+) {
+  const screenPoints = points.map(point => ({
+    x: point.x * viewport.zoom + viewport.x,
+    y: point.y * viewport.zoom + viewport.y,
+  }))
+  const tolerance = 1e-9
+
+  expect(Math.min(...screenPoints.map(point => point.x))).toBeGreaterThanOrEqual(48 - tolerance)
+  expect(Math.max(...screenPoints.map(point => point.x))).toBeLessThanOrEqual(canvas.width - 48 + tolerance)
+  expect(Math.min(...screenPoints.map(point => point.y))).toBeGreaterThanOrEqual(48 - tolerance)
+  expect(Math.max(...screenPoints.map(point => point.y))).toBeLessThanOrEqual(canvas.height - 48 + tolerance)
+
+  return screenPoints
+}
 
 describe('generation panel viewport fit', () => {
   it.each([
@@ -34,20 +51,59 @@ describe('generation panel viewport fit', () => {
     ['mobile', { width: 333, height: 607 }],
   ] as const)('fits and centers generated geometry in the %s canvas', (_name, canvas) => {
     const viewport = fitViewportForEditorData(generatedGeometry, canvas)
-    const screenPoints = generatedGeometryPoints.map(point => ({
-      x: point.x * viewport.zoom + viewport.x,
-      y: point.y * viewport.zoom + viewport.y,
-    }))
-    const tolerance = 1e-9
+    const screenPoints = expectWorldPointsInsideCanvas(
+      generatedGeometryPoints,
+      viewport,
+      canvas,
+    )
 
-    expect(Math.min(...screenPoints.map(point => point.x))).toBeGreaterThanOrEqual(48 - tolerance)
-    expect(Math.max(...screenPoints.map(point => point.x))).toBeLessThanOrEqual(canvas.width - 48 + tolerance)
-    expect(Math.min(...screenPoints.map(point => point.y))).toBeGreaterThanOrEqual(48 - tolerance)
-    expect(Math.max(...screenPoints.map(point => point.y))).toBeLessThanOrEqual(canvas.height - 48 + tolerance)
     expect((Math.min(...screenPoints.map(point => point.x)) + Math.max(...screenPoints.map(point => point.x))) / 2)
       .toBeCloseTo(canvas.width / 2)
     expect((Math.min(...screenPoints.map(point => point.y)) + Math.max(...screenPoints.map(point => point.y))) / 2)
       .toBeCloseTo(canvas.height / 2)
+  })
+
+  it('fits a safe large extent below the former mobile zoom floor', () => {
+    const canvas = { width: 333, height: 607 }
+    const viewport = fitViewportForEditorData({
+      rooms: [{ bounds: { x: 0, y: 0, width: 10000, height: 100 } }],
+      corridors: [],
+    }, canvas)
+
+    expect(viewport.zoom).toBeLessThan(0.05)
+    expectWorldPointsInsideCanvas([
+      { x: -1.25, y: -1.25 },
+      { x: 10005, y: 107 },
+    ], viewport, canvas)
+  })
+
+  it('keeps the normal room border and positive shadow inside padding', () => {
+    const canvas = { width: 333, height: 607 }
+    const viewport = fitViewportForEditorData({
+      rooms: [{ bounds: { x: 0, y: 0, width: 237, height: 511 } }],
+      corridors: [],
+    }, canvas)
+
+    expectWorldPointsInsideCanvas([
+      { x: -1.25, y: -1.25 },
+      { x: 242, y: 518 },
+    ], viewport, canvas)
+  })
+
+  it('keeps the clamped corridor wall and offset shadow inside padding', () => {
+    const canvas = { width: 333, height: 607 }
+    const viewport = fitViewportForEditorData({
+      rooms: [],
+      corridors: [{
+        width: 1,
+        segments: [{ start: { x: 0, y: 0 }, end: { x: 237, y: 0 } }],
+      }],
+    }, canvas)
+
+    expectWorldPointsInsideCanvas([
+      { x: -11, y: -11 },
+      { x: 255, y: 20 },
+    ], viewport, canvas)
   })
 
   it('centers empty geometry in the supplied canvas', () => {
