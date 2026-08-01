@@ -308,6 +308,21 @@ function content(
 }
 
 const document = (options?: Parameters<typeof content>[0]) => createMapDocumentV2(content(options))
+const legacySmallDocument = () => {
+  const value = content()
+  value.decks[0].facilityEnvelope.geometry = {
+    polygons: [{
+      outer: [
+        { x: -100, y: -100 },
+        { x: 100, y: -100 },
+        { x: 100, y: 100 },
+        { x: -100, y: 100 },
+      ],
+      holes: [],
+    }],
+  }
+  return createMapDocumentV2(value)
+}
 const dependentRoomTransformDocument = () => {
   const value = structuredClone(createDirectRerouteFixture())
   const deck = value.decks[0]
@@ -443,6 +458,43 @@ describe('prepareEditorTransaction', () => {
     expect(candidate.decks[0].doors).toEqual(base.decks[0].doors)
     expect(candidate.decks[0].pressure).toEqual(base.decks[0].pressure)
     expect(candidate.decks[0].routes[0].path.points[0].position).toEqual({ x: 4 * U, y: 6 * U })
+  })
+
+  it.each([
+    [
+      'move',
+      {
+        type: 'MoveRoom',
+        deckId: ids('deck'),
+        roomId: ids('room'),
+        delta: { x: 5, y: 0 },
+      },
+      { kind: 'rect', x: 5, y: 0, width: 10, height: 10 },
+    ],
+    [
+      'resize',
+      {
+        type: 'ResizeRoom',
+        deckId: ids('deck'),
+        roomId: ids('room'),
+        geometry: { kind: 'rect', x: 0, y: 0, width: 15, height: 10 },
+      },
+      { kind: 'rect', x: 0, y: 0, width: 15, height: 10 },
+    ],
+  ] as const)('preserves Phase 3 endpoint reconciliation for a legacy small room %s', (
+    _, command, geometry,
+  ) => {
+    const base = legacySmallDocument()
+    const baseJson = normalizedDocumentJson(base)
+
+    const result = prepareEditorTransaction(base, { commands: [command] })
+
+    expect(result.status).toBe('ready')
+    if (result.status !== 'ready') throw new Error(result.message)
+    expect(result.candidate.decks[0].rooms[0].geometry).toEqual(geometry)
+    expect(result.candidate.decks[0].routes[0].path.points[0].position).toEqual({ x: 15, y: 5 })
+    expect(result.candidate.decks[0].routes[0].path.points).toHaveLength(2)
+    expect(normalizedDocumentJson(base)).toBe(baseJson)
   })
 
   it.each([

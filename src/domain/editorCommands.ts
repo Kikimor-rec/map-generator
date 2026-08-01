@@ -397,6 +397,37 @@ function reconcileRouteDependents(
   return { affected, changed }
 }
 
+function reconcileRoomRoutes(
+  document: MapDocumentV2,
+  deck: MapDeck,
+  roomId: StableId
+): readonly StableId[] {
+  const affected = createMapDependencyIndex(document).routesAffectedByRoom(deck.id, roomId)
+  const directRouteIds = new Set<StableId>()
+  const changed = new Set<StableId>()
+  for (const routeId of affected) {
+    const route = getRoute(deck, routeId)
+    for (const endpoint of ['start', 'end'] as const) {
+      const anchor = endpointAnchor(route, endpoint)
+      if (
+        (anchor.kind !== 'roomPort' && anchor.kind !== 'door') ||
+        anchor.roomId !== roomId
+      ) {
+        continue
+      }
+      directRouteIds.add(route.id)
+      const next = anchorPosition(deck, route.id, anchor)
+      if (!pointEquals(next, endpointPoint(route, endpoint))) {
+        setEndpointPosition(route, endpoint, next)
+        changed.add(route.id)
+      }
+    }
+  }
+  const downstream = reconcileRouteDependents(document, deck, [...directRouteIds].sort())
+  for (const routeId of downstream.changed) changed.add(routeId)
+  return [...changed].sort()
+}
+
 function addId(values: readonly StableId[], id: StableId): readonly StableId[] {
   return values.includes(id) ? values : [...values, id]
 }
@@ -574,6 +605,18 @@ function applyCommand(document: MapDocumentV2, command: EditorCommand): MapDocum
     const originalDocument = room.geometry.kind === 'rect'
       ? structuredClone(document) as MapDocumentV2
       : undefined
+    let useLegacyRoomReconciliation = false
+    if (originalDocument !== undefined) {
+      const originalDeck = getDeck(originalDocument, deck.id)
+      const baseline = rerouteCanonicalRoomRoutes(originalDocument, originalDeck, room.id)
+      if (!baseline.ok) {
+        if (baseline.code === 'route-no-path') {
+          useLegacyRoomReconciliation = true
+        } else {
+          throw new CommandRejection(baseline.code, baseline.message)
+        }
+      }
+    }
     if (command.type === 'ResizeRoom') {
       ;(room as { geometry: RectRoomGeometry }).geometry = command.geometry
     } else if (room.geometry.kind === 'rect') {
@@ -593,6 +636,16 @@ function applyCommand(document: MapDocumentV2, command: EditorCommand): MapDocum
       }
     }
     if (originalDocument !== undefined) {
+      if (useLegacyRoomReconciliation) {
+        const changedRouteIds = reconcileRoomRoutes(originalDocument, deck, room.id)
+        assertUnlocked(
+          originalDocument,
+          deck,
+          changedRouteIds.map(id => ({ kind: 'route' as const, id })),
+          ['geometry', 'routes']
+        )
+        return document
+      }
       const rerouted = rerouteCanonicalRoomRoutes(originalDocument, deck, room.id)
       if (!rerouted.ok) {
         if (rerouted.code === 'route-no-path') {
