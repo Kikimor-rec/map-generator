@@ -203,6 +203,7 @@ export function createRoomTransformGestureAdapter(
     const gesture = active
     if (gesture === null || gesture.mode !== mode) return null
     if (!hasExpectedStore()) {
+      clearOwnedArtifacts()
       endGesture()
       return staleResult(store, gesture)
     }
@@ -253,7 +254,7 @@ export function createRoomTransformGestureAdapter(
   return {
     begin: input => {
       if (active !== null) {
-        if (hasExpectedStore()) clearOwnedArtifacts()
+        clearOwnedArtifacts()
         endGesture()
       }
       const state = store.getState()
@@ -304,6 +305,7 @@ export function createRoomTransformGestureAdapter(
     commit: () => {
       if (active === null) return null
       if (!hasExpectedStore()) {
+        clearOwnedArtifacts()
         endGesture()
         return null
       }
@@ -322,6 +324,7 @@ export function createRoomTransformGestureAdapter(
     cancel: _reason => {
       if (active === null) return false
       if (!hasExpectedStore()) {
+        clearOwnedArtifacts()
         endGesture()
         return false
       }
