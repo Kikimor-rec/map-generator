@@ -79,7 +79,7 @@
 | Инструмент Select | ✅ | Клик для выбора |
 | Подсветка выбранной комнаты | ✅ | Зелёная рамка + glow |
 | Подсветка при hover | ✅ | Голубая рамка |
-| Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular generated rooms preview/commit exact direct reroutes atomically; broader dependent contents, locks and topology remain in `EDITOR_UX_BACKLOG.md` |
+| Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular rooms preview/commit exact direct and internal locked-point span reroutes atomically; generated corpus/browser evidence and broader dependent contents, locks and topology remain incomplete |
 | Изменение размеров (resize handles) | ⚠️ | 8 маркеров есть; dependent geometry и collision contract не реализованы |
 | Удаление комнат (Delete key) | ✅ | Работает |
 | Множественное выделение | ⚠️ | Same-type selection есть; mixed/group drag и Shift-marquee неполны |
@@ -91,13 +91,13 @@
 | Инструмент Corridor (рисование) | ✅ | Клик для точек, двойной клик/Enter для завершения |
 | Preview при рисовании коридора | ✅ | Линии + точки |
 | Перемещение коридоров | ⚠️ | Whole-path translate есть; attachments, locks и collision-aware commit неполны |
-| Редактирование коридоров | ⚠️ | Drag точек/double-click есть; perpendicular segment drag и locked waypoints не готовы |
+| Редактирование коридоров | ⚠️ | Drag точек/double-click есть; manual locked-waypoint editing, perpendicular segment drag и locked segments не готовы |
 | Автопривязка к комнатам | ⚠️ | Manual wall attachment есть; generated grid corridors импортируются без editor attachments |
 | A* авто-роутинг | ✅ | corridorRouter.ts |
 | Плавные углы | ⚠️ | Aggregate corridor skin в MapCanvas; true fillet/boolean outline ещё нужен |
 | T-образные пересечения | ⚠️ | Junction топология есть; normal view скрывает markers, selected/debug view показывает |
 | Система портов | ⚠️ | Canonical N/E/S/W wall-local anchors работают для generated room transforms; interactive corridor endpoint editor ещё legacy |
-| Waypoints (locked/auto) | ⚠️ | Типы есть, locked waypoints + reroute Phase 3 |
+| Waypoints (locked/auto) | ⚠️ | Типы и room-transform reroute через internal locked points готовы локально; waypoint UI, locked segments и финальная corpus/browser проверка впереди |
 | Line Jumps | ⚠️ | Типы arc/gap/sharp определены, рендеринг не реализован |
 | Straightness/wander параметр | ❌ | Контроль прямолинейности (связан с bendPenalty) |
 
@@ -108,8 +108,8 @@
 | Canonical endpoint anchors | ⚠️ | Schema, import, stable corridor-point references и read-only production canvas projection готовы; endpoint gesture migration впереди |
 | Preserve attachments default + Alt override + постоянный toggle | ⚠️ | Persistent toggle, room/endpoint Alt-инверсия и snap preview готовы; explicit actions и остальные drag machines впереди |
 | Dependent room/door/object move и resize | ⚠️ | Move world-position contents готов; local schema/resize впереди |
-| Dirty incremental reroute | ⚠️ | Direct eligible room move/resize reroutes only computed dirty routes around rooms/envelope/non-traversable voids with exact preview/commit/undo and `noPath` banner; locked spans and `corridorPoint` remapping remain |
-| Locked waypoints при reroute | ❌ | Auto geometry меняется, locked geometry сохраняется |
+| Dirty incremental reroute | ⚠️ | Eligible room move/resize reroutes computed dirty routes through internal locked points with exact preview/commit/undo and failed-span `noPath`; `corridorPoint` remapping and Task 4 corpus/browser evidence remain |
+| Locked waypoints при reroute | ⚠️ | Internal locked point ID/position/order сохраняются при span reroute; displaced locked endpoints reject, locked segments и `corridorPoint` reconciliation не реализованы, final corpus/browser evidence ждёт Task 4 |
 | Atomic undo, Esc rollback и pointer capture | ⚠️ | Production room move/resize использует canonical preview/commit, Esc, pointercancel, blur и visibility rollback; corridor gestures впереди |
 | Orthogonal model invariant | ⚠️ | Canonical schema validator и generated/imported H/V paths готовы; production segment-drag ещё legacy |
 | Facility envelope/hull/background composition epic | ⚠️ | Generated envelope есть; manual modular ship/station/base workflow отсутствует |
@@ -161,8 +161,11 @@
   fitted all 18 rooms and 26 routes in the `333x607` canvas. Screenshots and the
   machine-readable result are in `/tmp/opencode/maptool-phase4-visual/`; browser
   console errors and page errors were both zero.
-- Direct eligible-room rerouting is the completed local vertical slice. Locked-span
-  rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
+- Direct eligible-room and internal locked-point span rerouting have local
+  router/command/store/gesture coverage. Task 4 generated corpus and browser
+  evidence is not complete; displaced locked endpoints still reject, while
+  locked segments and cyclic `corridorPoint` materialization/remapping remain out
+  of scope for this slice.
 - The deterministic expansion ceiling can reject a valid route beyond 4,096
   expansions, but does so atomically without a partial path. Future profiling or
   moving canonical routing to a worker may justify revisiting the cap.

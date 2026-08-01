@@ -16,7 +16,11 @@ import {
   canvasRectToCanonical,
   createRoomTransformGestureAdapter,
 } from '../roomTransformGesture'
-import { projectCanonicalDocumentForCanvas } from '../canonicalCanvasProjection'
+import {
+  CANONICAL_CANVAS_GRID_SIZE,
+  CANONICAL_UNITS_PER_CELL,
+  projectCanonicalDocumentForCanvas,
+} from '../canonicalCanvasProjection'
 
 const U = 512
 
@@ -458,7 +462,11 @@ describe('room transform gesture adapter', () => {
     const route = preview.candidate.decks[0].routes.find(value => value.id === 'route-direct')!
     const projected = projectCanonicalDocumentForCanvas(preview.candidate)
       .decks[0].corridors.find(value => value.id === 'route-direct')!
-    const projectedLocked = { x: locked.position.x / 25.6, y: locked.position.y / 25.6 }
+    const projectionScale = CANONICAL_CANVAS_GRID_SIZE / CANONICAL_UNITS_PER_CELL
+    const projectedLocked = {
+      x: locked.position.x * projectionScale,
+      y: locked.position.y * projectionScale,
+    }
     expect(route.path.points.length).toBeGreaterThan(2)
     expect(route.path.segmentIds).not.toEqual(['direct-segment-a', 'direct-segment-b'])
     expect(route.path.points.find(point => point.id === locked.id)).toEqual(locked)
