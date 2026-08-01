@@ -878,6 +878,28 @@ describe('direct canonical path routing', () => {
       }
     }
   }, 30_000)
+
+  it('does not expand previous-edge reuse proportional to huge coordinate spans', () => {
+    const start = { x: 2 * U, y: 4 * U }
+    const end = { x: 4 * U, y: 5 * U }
+    const farX = 500_000_000
+    const { deck, route } = directRouteDeck([
+      start,
+      { x: farX, y: start.y },
+      { x: farX, y: end.y },
+      end,
+    ])
+    const startedAt = performance.now()
+
+    expect(positions(routeDirectCanonicalPath({ deck, route, start, end }))).toEqual([
+      start,
+      { x: end.x, y: start.y },
+      end,
+    ])
+    if (process.env.BENCHMARK_CANONICAL_ROUTER === '1') {
+      console.info(`canonical-router huge-span: ${(performance.now() - startedAt).toFixed(1)}ms`)
+    }
+  }, 2_000)
 })
 
 describe('canonical static geometry cache', () => {

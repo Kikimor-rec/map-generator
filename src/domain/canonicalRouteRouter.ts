@@ -606,11 +606,54 @@ const directions: readonly {
 
 const directionOrder = new Map(directions.map(item => [item.direction, item.order]))
 
+interface DirectionTrace {
+  readonly id: number
+  readonly depth: number
+  readonly order: number
+  readonly ancestors: readonly DirectionTrace[]
+}
+
+interface DirectionTraceFactory {
+  readonly root: DirectionTrace
+  extend(parent: DirectionTrace, order: number): DirectionTrace
+}
+
+function createDirectionTraceFactory(): DirectionTraceFactory {
+  const root: DirectionTrace = { id: 0, depth: 0, order: -1, ancestors: [] }
+  const traces = new Map<string, DirectionTrace>()
+  let nextId = 1
+  return {
+    root,
+    extend(parent, order) {
+      const key = `${parent.id},${order}`
+      const existing = traces.get(key)
+      if (existing !== undefined) return existing
+      const ancestors = [parent]
+      for (let index = 1; ; index += 1) {
+        const previous = ancestors[index - 1]
+        const ancestor = previous.ancestors[index - 1]
+        if (ancestor === undefined) break
+        ancestors.push(ancestor)
+      }
+      const trace: DirectionTrace = {
+        id: nextId,
+        depth: parent.depth + 1,
+        order,
+        ancestors,
+      }
+      nextId += 1
+      traces.set(key, trace)
+      return trace
+    },
+  }
+}
+
 interface SearchNode {
   readonly length: bigint
   readonly bends: number
   readonly newEdges: number
-  readonly directionTrace: string
+  readonly directionTrace: DirectionTrace
+  readonly lexicalKey: string
   readonly point: IntPoint
   readonly incoming?: Direction
   readonly predecessor?: SearchNode
@@ -672,32 +715,53 @@ function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0
 }
 
-function coordinateTraceKey(node: SearchNode): string {
-  const points: string[] = []
-  for (let current: SearchNode | undefined = node; current !== undefined; current = current.predecessor) {
-    points.push(`${current.point.x},${current.point.y}`)
+function searchStateKey(point: IntPoint, incoming: Direction | undefined): string {
+  return `${point.x},${point.y},${incoming ?? 'none'}`
+}
+
+function directionTraceAtDepth(trace: DirectionTrace, depth: number): DirectionTrace {
+  let current = trace
+  let distance = trace.depth - depth
+  let bit = 0
+  while (distance > 0) {
+    if (distance % 2 === 1) current = current.ancestors[bit]
+    distance = Math.floor(distance / 2)
+    bit += 1
   }
-  return points.reverse().join(';')
+  return current
+}
+
+function compareDirectionTraces(left: DirectionTrace, right: DirectionTrace): number {
+  if (left === right) return 0
+  const maximumPrefix = Math.min(left.depth, right.depth)
+  let low = 0
+  let high = maximumPrefix
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2)
+    if (directionTraceAtDepth(left, middle) === directionTraceAtDepth(right, middle)) low = middle
+    else high = middle - 1
+  }
+  if (low === maximumPrefix) return compareNumbers(left.depth, right.depth)
+  return compareNumbers(
+    directionTraceAtDepth(left, low + 1).order,
+    directionTraceAtDepth(right, low + 1).order,
+  )
 }
 
 function comparePathCost(left: SearchNode, right: SearchNode): number {
   return compareBigInts(left.length, right.length)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareStrings(left.directionTrace, right.directionTrace)
-    || compareStrings(coordinateTraceKey(left), coordinateTraceKey(right))
+    || compareDirectionTraces(left.directionTrace, right.directionTrace)
+    || compareStrings(left.lexicalKey, right.lexicalKey)
 }
 
 function compareSearchNodes(left: SearchNode, right: SearchNode): number {
   return compareBigInts(left.estimatedLength, right.estimatedLength)
     || compareNumbers(left.bends, right.bends)
     || compareNumbers(left.newEdges, right.newEdges)
-    || compareStrings(left.directionTrace, right.directionTrace)
-    || compareStrings(coordinateTraceKey(left), coordinateTraceKey(right))
-    || compareStrings(
-      `${left.point.x},${left.point.y},${left.incoming ?? ''}`,
-      `${right.point.x},${right.point.y},${right.incoming ?? ''}`,
-    )
+    || compareDirectionTraces(left.directionTrace, right.directionTrace)
+    || compareStrings(left.lexicalKey, right.lexicalKey)
 }
 
 function directionBetween(start: IntPoint, end: IntPoint): Direction {
@@ -710,57 +774,75 @@ function directionBetween(start: IntPoint, end: IntPoint): Direction {
   return 'north'
 }
 
-function edgeKey(start: IntPoint, end: IntPoint): string {
-  const [first, second] = start.x < end.x || (start.x === end.x && start.y <= end.y)
-    ? [start, end]
-    : [end, start]
-  return `${first.x},${first.y};${second.x},${second.y}`
+interface SegmentIntervalIndex {
+  readonly starts: readonly number[]
+  readonly prefixMaximums: readonly number[]
+}
+
+function buildSegmentIntervalIndexes(
+  intervalsByAxis: ReadonlyMap<number, readonly (readonly [number, number])[]>,
+): ReadonlyMap<number, SegmentIntervalIndex> {
+  return new Map([...intervalsByAxis].map(([axis, intervals]) => {
+    const sorted = [...intervals].sort((left, right) => left[0] - right[0] || left[1] - right[1])
+    const prefixMaximums: number[] = []
+    for (let index = 0; index < sorted.length; index += 1) {
+      prefixMaximums.push(Math.max(prefixMaximums[index - 1] ?? -Infinity, sorted[index][1]))
+    }
+    return [axis, { starts: sorted.map(interval => interval[0]), prefixMaximums }]
+  }))
+}
+
+function intervalIndexContains(
+  index: SegmentIntervalIndex | undefined,
+  minimum: number,
+  maximum: number,
+): boolean {
+  if (index === undefined) return false
+  let low = 0
+  let high = index.starts.length - 1
+  let candidate = -1
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2)
+    if (index.starts[middle] <= minimum) {
+      candidate = middle
+      low = middle + 1
+    } else {
+      high = middle - 1
+    }
+  }
+  return candidate >= 0 && index.prefixMaximums[candidate] >= maximum
 }
 
 function createPreviousEdgeLookup(route: Route): (start: IntPoint, end: IntPoint) => boolean {
-  const oldSegments = route.path.points.slice(1).map((point, index) => ({
-    start: route.path.points[index].position,
-    end: point.position,
-  }))
-  const latticeEdges = new Set<string>()
-  const lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
-  for (const segment of oldSegments) {
-    if (segment.start.x !== segment.end.x && segment.start.y !== segment.end.y) continue
-    const horizontal = segment.start.y === segment.end.y
-    const minimum = BigInt(horizontal
-      ? Math.min(segment.start.x, segment.end.x)
-      : Math.min(segment.start.y, segment.end.y))
-    const maximum = BigInt(horizontal
-      ? Math.max(segment.start.x, segment.end.x)
-      : Math.max(segment.start.y, segment.end.y))
-    let quotient = minimum / lattice
-    if (minimum > 0n && minimum % lattice !== 0n) quotient += 1n
-    for (let value = quotient * lattice; value + lattice <= maximum; value += lattice) {
-      const first = horizontal
-        ? { x: Number(value), y: segment.start.y }
-        : { x: segment.start.x, y: Number(value) }
-      const second = horizontal
-        ? { x: Number(value + lattice), y: segment.start.y }
-        : { x: segment.start.x, y: Number(value + lattice) }
-      latticeEdges.add(edgeKey(first, second))
-    }
+  const horizontal = new Map<number, (readonly [number, number])[]>()
+  const vertical = new Map<number, (readonly [number, number])[]>()
+  for (let index = 1; index < route.path.points.length; index += 1) {
+    const start = route.path.points[index - 1].position
+    const end = route.path.points[index].position
+    const intervals = start.y === end.y ? horizontal : start.x === end.x ? vertical : undefined
+    if (intervals === undefined) continue
+    const axis = start.y === end.y ? start.y : start.x
+    const minimum = start.y === end.y ? Math.min(start.x, end.x) : Math.min(start.y, end.y)
+    const maximum = start.y === end.y ? Math.max(start.x, end.x) : Math.max(start.y, end.y)
+    const existing = intervals.get(axis)
+    if (existing === undefined) intervals.set(axis, [[minimum, maximum]])
+    else existing.push([minimum, maximum])
   }
+  const horizontalIndexes = buildSegmentIntervalIndexes(horizontal)
+  const verticalIndexes = buildSegmentIntervalIndexes(vertical)
 
   return (start, end) => {
-    const isLatticeEdge = start.x % CANONICAL_ROUTE_LATTICE_UNITS === 0
-      && start.y % CANONICAL_ROUTE_LATTICE_UNITS === 0
-      && end.x % CANONICAL_ROUTE_LATTICE_UNITS === 0
-      && end.y % CANONICAL_ROUTE_LATTICE_UNITS === 0
-      && pointDistance(start, end) === BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
-    if (isLatticeEdge) return latticeEdges.has(edgeKey(start, end))
-    return oldSegments.some(segment => {
-      const oldStart = segment.start
-      const oldEnd = segment.end
-      return orientation(oldStart, oldEnd, start) === 0n
-        && orientation(oldStart, oldEnd, end) === 0n
-        && pointOnSegment(oldStart, start, oldEnd)
-        && pointOnSegment(oldStart, end, oldEnd)
-    })
+    if (start.y === end.y) {
+      return intervalIndexContains(
+        horizontalIndexes.get(start.y), Math.min(start.x, end.x), Math.max(start.x, end.x),
+      )
+    }
+    if (start.x === end.x) {
+      return intervalIndexContains(
+        verticalIndexes.get(start.x), Math.min(start.y, end.y), Math.max(start.y, end.y),
+      )
+    }
+    return false
   }
 }
 
@@ -769,6 +851,7 @@ function extendSearchNode(
   point: IntPoint,
   edgeWasPresent: (start: IntPoint, end: IntPoint) => boolean,
   remainingLength: bigint,
+  directionTraces: DirectionTraceFactory,
 ): SearchNode {
   const direction = directionBetween(current.point, point)
   const length = current.length + pointDistance(current.point, point)
@@ -779,7 +862,8 @@ function extendSearchNode(
     length,
     bends: current.bends + (current.incoming !== undefined && current.incoming !== direction ? 1 : 0),
     newEdges: current.newEdges + (edgeWasPresent(current.point, point) ? 0 : 1),
-    directionTrace: `${current.directionTrace}${directionOrder.get(direction)!}`,
+    directionTrace: directionTraces.extend(current.directionTrace, directionOrder.get(direction)!),
+    lexicalKey: searchStateKey(point, direction),
     estimatedLength: length + remainingLength,
   }
 }
@@ -788,17 +872,19 @@ function connectorStartNode(
   connector: readonly IntPoint[],
   edgeWasPresent: (start: IntPoint, end: IntPoint) => boolean,
   remainingLength: (point: IntPoint) => bigint,
+  directionTraces: DirectionTraceFactory,
 ): SearchNode {
   let node: SearchNode = {
     point: connector[0],
     length: 0n,
     bends: 0,
     newEdges: 0,
-    directionTrace: '',
+    directionTrace: directionTraces.root,
+    lexicalKey: searchStateKey(connector[0], undefined),
     estimatedLength: remainingLength(connector[0]),
   }
   for (const point of connector.slice(1)) {
-    node = extendSearchNode(node, point, edgeWasPresent, remainingLength(point))
+    node = extendSearchNode(node, point, edgeWasPresent, remainingLength(point), directionTraces)
   }
   return node
 }
@@ -815,10 +901,11 @@ function appendTerminalConnector(
   node: SearchNode,
   connector: readonly IntPoint[],
   edgeWasPresent: (start: IntPoint, end: IntPoint) => boolean,
+  directionTraces: DirectionTraceFactory,
 ): SearchNode {
   let terminal = node
   for (const point of [...connector].reverse().slice(1)) {
-    terminal = extendSearchNode(terminal, point, edgeWasPresent, 0n)
+    terminal = extendSearchNode(terminal, point, edgeWasPresent, 0n, directionTraces)
   }
   return terminal
 }
@@ -870,7 +957,8 @@ function searchLattice(
     return (dx < 0n ? -dx : dx) + (dy < 0n ? -dy : dy)
   }
   const edgeWasPresent = createPreviousEdgeLookup(route)
-  const initial = connectorStartNode(startConnector, edgeWasPresent, heuristic)
+  const directionTraces = createDirectionTraceFactory()
+  const initial = connectorStartNode(startConnector, edgeWasPresent, heuristic, directionTraces)
   const queue = new MinHeap<SearchNode>(compareSearchNodes)
   const bestByState = new Map<string, SearchNode>()
   const traversableByEdge = new Map<string, boolean>()
@@ -882,18 +970,16 @@ function searchLattice(
     traversableByEdge.set(key, traversable)
     return traversable
   }
-  const stateKey = (node: Pick<SearchNode, 'point' | 'incoming'>) =>
-    `${node.point.x},${node.point.y},${node.incoming ?? 'none'}`
   queue.push(initial)
-  bestByState.set(stateKey(initial), initial)
+  bestByState.set(initial.lexicalKey, initial)
   let bestTerminal: SearchNode | undefined
 
   while (queue.size > 0) {
     const current = queue.pop()!
-    if (bestByState.get(stateKey(current)) !== current) continue
+    if (bestByState.get(current.lexicalKey) !== current) continue
     if (bestTerminal !== undefined && current.estimatedLength > bestTerminal.length) break
     if (samePoint(current.point, goal)) {
-      const terminal = appendTerminalConnector(current, endConnector, edgeWasPresent)
+      const terminal = appendTerminalConnector(current, endConnector, edgeWasPresent, directionTraces)
       if (bestTerminal === undefined || comparePathCost(terminal, bestTerminal) < 0) {
         bestTerminal = terminal
       }
@@ -907,8 +993,8 @@ function searchLattice(
         || nextY < bounds.minY || nextY > bounds.maxY) continue
       const next = { x: Number(nextX), y: Number(nextY) }
       if (!edgeCanTraverse(current.point, next)) continue
-      const node = extendSearchNode(current, next, edgeWasPresent, heuristic(next))
-      const key = stateKey(node)
+      const node = extendSearchNode(current, next, edgeWasPresent, heuristic(next), directionTraces)
+      const key = node.lexicalKey
       const previous = bestByState.get(key)
       if (previous !== undefined && comparePathCost(node, previous) >= 0) continue
       bestByState.set(key, node)
