@@ -2,6 +2,7 @@ import { pointInPolygonGeometry } from '../geometry/rasterize'
 import type { IntPoint, MultiPolygon, Polygon, Ring } from '../geometry/types'
 import type {
   MapDeck,
+  MapDocumentV2,
   MapLayer,
   MapLock,
   OrthogonalPath,
@@ -13,7 +14,9 @@ import type {
   StructuralVoid,
   WallSide,
 } from './mapDocumentV2'
-import { stableId } from './mapDocumentV2'
+import { getRoomPortPosition, stableId } from './mapDocumentV2'
+import { normalizedDocumentHash } from './documentFingerprint'
+import { createMapDependencyIndex } from './mapDependencyIndex'
 import {
   compareCanonicalRouteQueuePriorities,
   compareCanonicalRouteSearchPriorities,
@@ -87,6 +90,8 @@ export function createCanonicalRoutingGeometryCache(
     },
   }
 }
+
+const defaultCanonicalRoutingGeometryCache = createCanonicalRoutingGeometryCache(8)
 
 export function projectToHalfCell(value: number): number {
   if (!Number.isSafeInteger(value)) {
@@ -1108,27 +1113,20 @@ function buildPath(route: Route, points: readonly IntPoint[]): OrthogonalPath {
   return { kind: 'orthogonal', points: pathPoints, segmentIds }
 }
 
-export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
+function routeDirectCanonicalPathWithGeometry(
+  request: DirectRouteRequest,
+  geometry: CanonicalRoutingStaticGeometry,
+  documentLocks: readonly MapLock[] = [],
+): DirectRouteResult {
   assertSafePoint(request.start, 'Direct route start')
   assertSafePoint(request.end, 'Direct route end')
   const padding = routeSafetyPadding(request.route)
-  const geometry: CanonicalRoutingStaticGeometry = {
-    deckId: request.deck.id,
-    envelope: request.deck.facilityEnvelope.geometry,
-    blockingVoids: [...request.deck.structuralVoids]
-      .filter(item => !item.traversable)
-      .sort((left, right) => compareStrings(left.id, right.id)),
-    rooms: [...request.deck.rooms].sort((left, right) => compareStrings(left.id, right.id)),
-    lockedRouteIds: request.deck.routes
-      .filter(route => request.deck.layers.some(layer => layer.id === route.layerId && layer.locked))
-      .map(route => route.id)
-      .sort(),
-  }
   const baseInput: RouteSegmentTraversabilityInput = {
     geometry,
     route: request.route,
     deckRoutes: [...request.deck.routes].sort((left, right) => compareStrings(left.id, right.id)),
     deckLayers: [...request.deck.layers].sort((left, right) => compareStrings(left.id, right.id)),
+    documentLocks,
   }
   const startInput = terminalRoutingInput(
     request.deck, request.route.startAnchor, request.start, padding,
@@ -1183,4 +1181,230 @@ export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRou
   )
   if (points === undefined) return noPath(request, 'obstacle', [])
   return { ok: true, path: buildPath(request.route, compactPath(points)) }
+}
+
+export function routeDirectCanonicalPath(request: DirectRouteRequest): DirectRouteResult {
+  const geometry: CanonicalRoutingStaticGeometry = {
+    deckId: request.deck.id,
+    envelope: request.deck.facilityEnvelope.geometry,
+    blockingVoids: [...request.deck.structuralVoids]
+      .filter(item => !item.traversable)
+      .sort((left, right) => compareStrings(left.id, right.id)),
+    rooms: [...request.deck.rooms].sort((left, right) => compareStrings(left.id, right.id)),
+    lockedRouteIds: request.deck.routes
+      .filter(route => request.deck.layers.some(layer => layer.id === route.layerId && layer.locked))
+      .map(route => route.id)
+      .sort(),
+  }
+  return routeDirectCanonicalPathWithGeometry(request, geometry)
+}
+
+export type CanonicalRouteRouterResult =
+  | {
+      readonly ok: true
+      readonly deck: MapDeck
+      readonly dirtyRouteIds: readonly StableId[]
+    }
+  | {
+      readonly ok: false
+      readonly code: 'route-no-path'
+      readonly message: string
+      readonly context: RouteNoPathContext
+    }
+  | {
+      readonly ok: false
+      readonly code:
+        | 'path-point-locked'
+        | 'route-reconciliation-required'
+        | 'document-locked'
+        | 'layer-locked'
+      readonly message: string
+    }
+
+type EligibilityFailure = Extract<CanonicalRouteRouterResult, { readonly ok: false }> & {
+  readonly code: 'path-point-locked' | 'route-reconciliation-required' | 'document-locked' | 'layer-locked'
+}
+
+function routeIntersectsRoom(route: Route, room: Room): boolean {
+  const geometry = roomPolygon(room)
+  const padding = routeSafetyPadding(route)
+  for (let index = 1; index < route.path.points.length; index += 1) {
+    if (capsuleIntersectsGeometry(
+      route.path.points[index - 1].position,
+      route.path.points[index].position,
+      padding,
+      geometry,
+    )) return true
+  }
+  return false
+}
+
+function resolveRouteAnchorPosition(deck: MapDeck, route: Route, anchor: RouteAnchor): IntPoint {
+  if (anchor.kind === 'free') return anchor.position
+  if (anchor.kind === 'junction') {
+    const junction = deck.junctions.find(candidate => candidate.id === anchor.junctionId)
+    if (junction === undefined) throw new TypeError(`Junction ${anchor.junctionId} does not exist`)
+    return junction.position
+  }
+  if (anchor.kind === 'corridorPoint') {
+    throw new TypeError(`Route ${route.id} requires corridor-point reconciliation`)
+  }
+  const room = deck.rooms.find(candidate => candidate.id === anchor.roomId)
+  if (room === undefined) throw new TypeError(`Room ${anchor.roomId} does not exist`)
+  if (room.geometry.kind !== 'rect') {
+    throw new TypeError(`Canonical route terminal room ${room.id} must be rectangular`)
+  }
+  const portId = anchor.kind === 'roomPort'
+    ? anchor.portId
+    : deck.doors.find(candidate => candidate.id === anchor.doorId)?.portId
+  const port = room.ports.find(candidate => candidate.id === portId)
+  if (port === undefined) throw new TypeError(`Canonical route terminal port is missing`)
+  return getRoomPortPosition(room.geometry, port)
+}
+
+function routeLockFailure(
+  document: MapDocumentV2,
+  deck: MapDeck,
+  routes: readonly Route[],
+): EligibilityFailure | undefined {
+  const scopes = new Set(['geometry', 'routes'])
+  const routeIds = new Set(routes.map(route => route.id))
+  for (const lock of document.locks) {
+    if (!scopes.has(lock.scope)) continue
+    if (lock.target.kind === 'document') {
+      return { ok: false, code: 'document-locked', message: lock.reason ?? 'Document is locked' }
+    }
+    if (lock.target.deckId !== deck.id) continue
+    if (lock.target.kind === 'deck') {
+      return {
+        ok: false,
+        code: 'document-locked',
+        message: lock.reason ?? `Deck ${deck.id} is locked`,
+      }
+    }
+    if (lock.target.entityKind === 'route' && routeIds.has(lock.target.entityId)) {
+      return { ok: false, code: 'document-locked', message: lock.reason ?? 'Entity is locked' }
+    }
+  }
+
+  const routeLayerIds = new Set(deck.layers
+    .filter(layer => layer.elements.some(element =>
+      element.kind === 'route' && routeIds.has(element.id),
+    ))
+    .map(layer => layer.id))
+  for (const layer of deck.layers) {
+    if (!routeLayerIds.has(layer.id)) continue
+    const lockedByDocument = document.locks.some(lock =>
+      scopes.has(lock.scope)
+        && lock.target.kind === 'entity'
+        && lock.target.deckId === deck.id
+        && lock.target.entityKind === 'layer'
+        && lock.target.entityId === layer.id,
+    )
+    if (layer.locked || lockedByDocument) {
+      return { ok: false, code: 'layer-locked', message: `Layer ${layer.id} is locked` }
+    }
+  }
+  return undefined
+}
+
+export function rerouteCanonicalRoomRoutes(
+  originalDocument: MapDocumentV2,
+  candidateDeck: MapDeck,
+  changedRoomId: StableId,
+  cache: CanonicalRoutingGeometryCache = defaultCanonicalRoutingGeometryCache,
+): CanonicalRouteRouterResult {
+  const originalDeck = originalDocument.decks.find(deck => deck.id === candidateDeck.id)
+  if (originalDeck === undefined) {
+    throw new TypeError(`Candidate deck ${candidateDeck.id} does not exist in the original document`)
+  }
+  const originalRoom = originalDeck.rooms.find(room => room.id === changedRoomId)
+  const candidateRoom = candidateDeck.rooms.find(room => room.id === changedRoomId)
+  if (originalRoom === undefined || candidateRoom === undefined) {
+    throw new TypeError(`Changed room ${changedRoomId} does not exist on deck ${candidateDeck.id}`)
+  }
+  if (originalRoom.geometry.kind !== 'rect' || candidateRoom.geometry.kind !== 'rect') {
+    throw new TypeError(`Changed room ${changedRoomId} must be rectangular`)
+  }
+
+  const dependencyIndex = createMapDependencyIndex(originalDocument)
+  const dirtyIds = new Set(dependencyIndex.routesAffectedByRoom(candidateDeck.id, changedRoomId))
+  for (const route of candidateDeck.routes) {
+    if (routeIntersectsRoom(route, originalRoom) || routeIntersectsRoom(route, candidateRoom)) {
+      dirtyIds.add(route.id)
+    }
+  }
+  const dirtyRouteIds = [...dirtyIds].sort(compareStrings)
+  const dirtyRoutes = dirtyRouteIds.map(routeId => {
+    const route = candidateDeck.routes.find(candidate => candidate.id === routeId)
+    if (route === undefined) throw new TypeError(`Dirty route ${routeId} does not exist`)
+    return route
+  })
+
+  for (const route of dirtyRoutes) {
+    const closure = dependencyIndex.routesAffectedByRoute(candidateDeck.id, route.id)
+    const relatedRoutes = candidateDeck.routes.filter(candidate =>
+      closure.includes(candidate.id)
+        || candidate.linkedRouteIds.includes(route.id)
+        || [candidate.startAnchor, candidate.endAnchor].some(anchor =>
+          anchor.kind === 'corridorPoint' && anchor.corridorId === route.id,
+        ),
+    )
+    if (route.linkedRouteIds.length > 0 || relatedRoutes.some(candidate =>
+      candidate.id !== route.id
+        || candidate.startAnchor.kind === 'corridorPoint'
+        || candidate.endAnchor.kind === 'corridorPoint'
+        || candidate.linkedRouteIds.length > 0,
+    )) {
+      return {
+        ok: false,
+        code: 'route-reconciliation-required',
+        message: `Route ${route.id} requires corridor-point reconciliation`,
+      }
+    }
+  }
+
+  const lockFailure = routeLockFailure(originalDocument, candidateDeck, dirtyRoutes)
+  if (lockFailure !== undefined) return lockFailure
+
+  const terminals = new Map<StableId, { readonly start: IntPoint; readonly end: IntPoint }>()
+  for (const route of dirtyRoutes) {
+    const start = resolveRouteAnchorPosition(candidateDeck, route, route.startAnchor)
+    const end = resolveRouteAnchorPosition(candidateDeck, route, route.endAnchor)
+    const points = route.path.points
+    if (points.slice(1, -1).some(point => point.locked)
+      || (points[0].locked && !samePoint(points[0].position, start))
+      || (points[points.length - 1].locked && !samePoint(points[points.length - 1].position, end))) {
+      return {
+        ok: false,
+        code: 'path-point-locked',
+        message: `Route ${route.id} contains a locked path point`,
+      }
+    }
+    terminals.set(route.id, { start, end })
+  }
+
+  const staticGeometry = cache.get(normalizedDocumentHash(originalDocument), originalDeck)
+  const geometry: CanonicalRoutingStaticGeometry = {
+    ...staticGeometry,
+    blockingVoids: [...staticGeometry.blockingVoids]
+      .sort((left, right) => compareStrings(left.id, right.id)),
+    rooms: staticGeometry.rooms
+      .map(room => room.id === changedRoomId ? candidateRoom : room)
+      .sort((left, right) => compareStrings(left.id, right.id)),
+  }
+  const deck = structuredClone(candidateDeck)
+  for (const routeId of dirtyRouteIds) {
+    const routeIndex = deck.routes.findIndex(route => route.id === routeId)
+    const route = deck.routes[routeIndex]
+    const terminal = terminals.get(routeId)!
+    const result = routeDirectCanonicalPathWithGeometry({
+      deck, route, start: terminal.start, end: terminal.end,
+    }, geometry, originalDocument.locks)
+    if (!result.ok) return result
+    if (result.path !== route.path) {
+      ;(deck.routes as Route[])[routeIndex] = { ...route, path: result.path }
+    }
+  }
+  return { ok: true, deck, dirtyRouteIds }
 }

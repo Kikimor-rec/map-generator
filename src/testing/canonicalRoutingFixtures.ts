@@ -30,9 +30,14 @@ export function canonicalRectangle(
 export interface DirectRerouteFixtureOptions {
   readonly structuralVoids?: readonly StructuralVoid[]
   readonly corridorPointTopology?: 'none' | 'incoming' | 'outgoing' | 'transitive'
+  readonly attachedLockedEndpoint?: boolean
   readonly internalLockedPoint?: boolean
   readonly lockedObstacleRoute?: boolean
   readonly collisionOnlyRoute?: boolean
+  readonly collisionOnlyRouteRegion?: 'old' | 'new'
+  readonly mutationLockTarget?: 'document' | 'deck' | 'layer' | 'route-direct'
+  readonly mutationLockScope?: 'geometry' | 'routes'
+  readonly routeLayerLocked?: boolean
 }
 
 export function createDirectRerouteFixture(
@@ -42,12 +47,20 @@ export function createDirectRerouteFixture(
   const directEndX = topology === 'incoming' ? 10 * U : 12 * U
   const directPoints = options.internalLockedPoint
     ? [
-        { id: 'direct-start', position: { x: 4 * U, y: 5 * U }, locked: false },
+        {
+          id: 'direct-start',
+          position: { x: 4 * U, y: 5 * U },
+          locked: options.attachedLockedEndpoint ?? false,
+        },
         { id: 'direct-middle', position: { x: 8 * U, y: 5 * U }, locked: true },
         { id: 'direct-end', position: { x: directEndX, y: 5 * U }, locked: false },
       ]
     : [
-        { id: 'direct-start', position: { x: 4 * U, y: 5 * U }, locked: false },
+        {
+          id: 'direct-start',
+          position: { x: 4 * U, y: 5 * U },
+          locked: options.attachedLockedEndpoint ?? false,
+        },
         { id: 'direct-end', position: { x: directEndX, y: 5 * U }, locked: false },
       ]
 
@@ -131,18 +144,32 @@ export function createDirectRerouteFixture(
       sourceVersion: '1',
       stages: [],
     },
-    locks: options.lockedObstacleRoute
-      ? [{
+    locks: [
+      ...(options.lockedObstacleRoute ? [{
           id: 'lock-unrelated-route',
-          scope: 'routes',
+          scope: 'routes' as const,
           target: {
-            kind: 'entity',
+            kind: 'entity' as const,
             deckId: 'deck-main',
-            entityKind: 'route',
+            entityKind: 'route' as const,
             entityId: 'route-unrelated',
           },
-        }]
-      : [],
+        }] : []),
+      ...(options.mutationLockTarget === undefined ? [] : [{
+        id: `lock-${options.mutationLockTarget}`,
+        scope: options.mutationLockScope ?? 'routes',
+        target: options.mutationLockTarget === 'document'
+          ? { kind: 'document' as const }
+          : options.mutationLockTarget === 'deck'
+            ? { kind: 'deck' as const, deckId: 'deck-main' }
+            : {
+                kind: 'entity' as const,
+                deckId: 'deck-main',
+                entityKind: options.mutationLockTarget === 'layer' ? 'layer' as const : 'route' as const,
+                entityId: options.mutationLockTarget === 'layer' ? 'layer-routes' : 'route-direct',
+              },
+      }]),
+    ],
     decks: [{
       id: 'deck-main',
       name: 'Main Deck',
@@ -235,13 +262,33 @@ export function createDirectRerouteFixture(
               layerId: 'layer-routes',
               width: U,
               clearance: 0,
-              startAnchor: { kind: 'free' as const, position: { x: 7 * U, y: 2 * U } },
-              endAnchor: { kind: 'free' as const, position: { x: 7 * U, y: 8 * U } },
+              startAnchor: {
+                kind: 'free' as const,
+                position: { x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U, y: 2 * U },
+              },
+              endAnchor: {
+                kind: 'free' as const,
+                position: { x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U, y: 8 * U },
+              },
               path: {
                 kind: 'orthogonal' as const,
                 points: [
-                  { id: 'collision-start', position: { x: 7 * U, y: 2 * U }, locked: false },
-                  { id: 'collision-end', position: { x: 7 * U, y: 8 * U }, locked: false },
+                  {
+                    id: 'collision-start',
+                    position: {
+                      x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U,
+                      y: 2 * U,
+                    },
+                    locked: false,
+                  },
+                  {
+                    id: 'collision-end',
+                    position: {
+                      x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U,
+                      y: 8 * U,
+                    },
+                    locked: false,
+                  },
                 ],
                 segmentIds: ['collision-segment'],
               },
@@ -256,7 +303,7 @@ export function createDirectRerouteFixture(
         role: 'routes',
         name: 'Routes',
         visible: true,
-        locked: false,
+        locked: options.routeLayerLocked ?? false,
         opacity: 1,
         order: 0,
         elements: [
@@ -271,5 +318,96 @@ export function createDirectRerouteFixture(
     }],
   }
 
+  return createMapDocumentV2(content)
+}
+
+export function createPinnedStructuralVoidRerouteFixture(): MapDocumentV2 {
+  const content: MapDocumentV2Content = {
+    id: 'structural-void-reroute-document',
+    archetype: 'ship',
+    provenance: {
+      source: 'canonical-routing-fixture',
+      sourceVersion: '1',
+      stages: [],
+    },
+    locks: [],
+    decks: [{
+      id: 'deck-main',
+      name: 'Main Deck',
+      level: 0,
+      facilityEnvelope: {
+        id: 'envelope-main',
+        archetype: 'ship',
+        geometry: canonicalRectangle(0, 0, 8192, 8192),
+      },
+      structuralVoids: [{
+        id: 'void-stub',
+        kind: 'keepout',
+        geometry: canonicalRectangle(3584, 4608, 4608, 5632),
+        traversable: false,
+        visibleToPlayer: true,
+      }],
+      zonePolygons: [],
+      rooms: [{
+        id: 'room-moving',
+        type: 'generic',
+        name: 'Moving Room',
+        geometry: { kind: 'rect', x: 1024, y: 2048, width: 2048, height: 2048 },
+        ports: [{
+          id: 'port-moving-east',
+          side: 'east',
+          offset: 0.5,
+          mode: 'fixed',
+          routeIds: ['route-direct'],
+        }],
+      }, {
+        id: 'room-target',
+        type: 'generic',
+        name: 'Target Room',
+        geometry: { kind: 'rect', x: 5120, y: 2048, width: 2048, height: 2048 },
+        ports: [{
+          id: 'port-target-west',
+          side: 'west',
+          offset: 0.5,
+          mode: 'fixed',
+          routeIds: ['route-direct'],
+        }],
+      }],
+      doors: [],
+      routes: [{
+        id: 'route-direct',
+        kind: 'corridor',
+        layerId: 'layer-routes',
+        width: 1024,
+        clearance: 0,
+        startAnchor: {
+          kind: 'roomPort', roomId: 'room-moving', portId: 'port-moving-east',
+        },
+        endAnchor: {
+          kind: 'roomPort', roomId: 'room-target', portId: 'port-target-west',
+        },
+        path: {
+          kind: 'orthogonal',
+          points: [
+            { id: 'direct-start', position: { x: 3072, y: 3072 }, locked: false },
+            { id: 'direct-end', position: { x: 5120, y: 3072 }, locked: false },
+          ],
+          segmentIds: ['direct-segment'],
+        },
+        linkedRouteIds: [],
+      }],
+      junctions: [],
+      layers: [{
+        id: 'layer-routes',
+        role: 'routes',
+        name: 'Routes',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        order: 0,
+        elements: [{ kind: 'route', id: 'route-direct' }],
+      }],
+    }],
+  }
   return createMapDocumentV2(content)
 }

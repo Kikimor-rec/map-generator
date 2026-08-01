@@ -14,6 +14,7 @@ import {
   createCanonicalRoutingGeometryCache,
   createRouteSegmentTraversabilityPredicate,
   projectToHalfCell,
+  rerouteCanonicalRoomRoutes,
   routeDirectCanonicalPath,
   routeSafetyPadding,
   terminalConnectorCandidates,
@@ -26,6 +27,7 @@ import {
 import {
   canonicalRectangle,
   createDirectRerouteFixture,
+  createPinnedStructuralVoidRerouteFixture,
 } from '../../testing/canonicalRoutingFixtures'
 
 const U = 512
@@ -1028,6 +1030,209 @@ describe('canonical static geometry cache', () => {
     cache.get('a', deck)
     cache.get('b', deck)
     expect(cache.size).toBe(1)
+  })
+})
+
+function movedRoomDeck(
+  document: MapDocumentV2,
+  roomId: string,
+  delta: { readonly x: number; readonly y: number },
+): MapDeck {
+  const deck = document.decks[0]
+  return {
+    ...deck,
+    rooms: deck.rooms.map(room => {
+      if (room.id !== roomId) return room
+      if (room.geometry.kind !== 'rect') throw new Error('Fixture room must be rectangular')
+      return {
+        ...room,
+        geometry: {
+          ...room.geometry,
+          x: room.geometry.x + delta.x,
+          y: room.geometry.y + delta.y,
+        },
+      }
+    }),
+  }
+}
+
+describe('dirty canonical room rerouting', () => {
+  const isolatedCache = () => createCanonicalRoutingGeometryCache()
+
+  it('reroutes the sorted union of attached and new-collision routes only', () => {
+    const original = createDirectRerouteFixture({ collisionOnlyRoute: true })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+    const unrelatedJson = JSON.stringify(
+      candidate.routes.find(route => route.id === 'route-unrelated'),
+    )
+
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.dirtyRouteIds).toEqual(['route-collision-only', 'route-direct'])
+    expect(result.deck).not.toBe(candidate)
+    expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-unrelated')))
+      .toBe(unrelatedJson)
+    expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-direct')?.path))
+      .not.toBe(JSON.stringify(candidate.routes.find(route => route.id === 'route-direct')?.path))
+    expect(JSON.stringify(result.deck.routes.find(route => route.id === 'route-collision-only')?.path))
+      .not.toBe(JSON.stringify(candidate.routes.find(route => route.id === 'route-collision-only')?.path))
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it('keeps routes intersecting only the old inflated room region in the dirty set', () => {
+    const original = createDirectRerouteFixture({
+      collisionOnlyRoute: true,
+      collisionOnlyRouteRegion: 'old',
+    })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.dirtyRouteIds).toEqual(['route-collision-only', 'route-direct'])
+  })
+
+  it.each(['incoming', 'outgoing', 'transitive'] as const)(
+    'rejects %s corridorPoint topology before changing any route',
+    corridorPointTopology => {
+      const original = createDirectRerouteFixture({ corridorPointTopology })
+      const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+      const candidateJson = JSON.stringify(candidate)
+
+      expect(rerouteCanonicalRoomRoutes(
+        original, candidate, stableId('room-left'), isolatedCache(),
+      )).toEqual({
+        ok: false,
+        code: 'route-reconciliation-required',
+        message: 'Route route-direct requires corridor-point reconciliation',
+      })
+      expect(JSON.stringify(candidate)).toBe(candidateJson)
+    },
+  )
+
+  it.each([
+    ['attached endpoint', { attachedLockedEndpoint: true }],
+    ['internal point', { internalLockedPoint: true }],
+  ] as const)('rejects a locked %s before routing', (_, options) => {
+    const original = createDirectRerouteFixture(options)
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const candidateJson = JSON.stringify(candidate)
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'path-point-locked',
+      message: 'Route route-direct contains a locked path point',
+    })
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it.each([
+    [
+      'document',
+      { mutationLockTarget: 'document', mutationLockScope: 'geometry' },
+      'document-locked',
+      'Document is locked',
+    ],
+    ['deck', { mutationLockTarget: 'deck' }, 'document-locked', 'Deck deck-main is locked'],
+    ['layer flag', { routeLayerLocked: true }, 'layer-locked', 'Layer layer-routes is locked'],
+    [
+      'layer target',
+      { mutationLockTarget: 'layer', mutationLockScope: 'geometry' },
+      'layer-locked',
+      'Layer layer-routes is locked',
+    ],
+    ['dirty route target', { mutationLockTarget: 'route-direct' }, 'document-locked', 'Entity is locked'],
+  ] as const)('applies the existing %s lock policy before routing', (_, options, code, message) => {
+    const original = createDirectRerouteFixture(options)
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({ ok: false, code, message })
+  })
+
+  it('returns the full pinned structural-void connector context', () => {
+    const original = createPinnedStructuralVoidRerouteFixture()
+    const candidate = movedRoomDeck(original, 'room-moving', { x: 0, y: 2048 })
+    const candidateJson = JSON.stringify(candidate)
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-moving'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'No canonical path for route route-direct: structural-void',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 3072, y: 5120 }, end: { x: 5120, y: 3072 } },
+        reason: 'structural-void',
+        blockerEntityIds: ['void-stub'],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it('returns outside-envelope for a moved attached terminal beyond the eroded hull', () => {
+    const original = createDirectRerouteFixture()
+    const candidate = movedRoomDeck(original, 'room-left', { x: -4 * U, y: 0 })
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'No canonical path for route route-direct: outside-envelope',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 0, y: 5 * U }, end: { x: 12 * U, y: 5 * U } },
+        reason: 'outside-envelope',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+  })
+
+  it('returns obstacle without frontier blockers when bounded search exhausts', () => {
+    const barrier: StructuralVoid = {
+      id: stableId('void-barrier'),
+      kind: 'keepout',
+      geometry: canonicalRectangle(8 * U, 0, 9 * U, 12 * U),
+      traversable: false,
+      visibleToPlayer: true,
+    }
+    const original = createDirectRerouteFixture({ structuralVoids: [barrier] })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'route-no-path',
+      message: 'No canonical path for route route-direct: obstacle',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 4 * U, y: 6 * U }, end: { x: 12 * U, y: 5 * U } },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
   })
 })
 
