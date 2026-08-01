@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 
 import { RoomType } from '../../../core/types'
-import { createMapDocumentV2 } from '../../../domain'
+import { createMapDocumentV2, prepareEditorTransaction } from '../../../domain'
+import { createDirectRerouteFixture } from '../../../testing/canonicalRoutingFixtures'
 import {
   CANONICAL_CANVAS_GRID_SIZE,
   projectCanonicalDocumentForCanvas,
@@ -131,5 +132,31 @@ describe('canonical canvas projection', () => {
     expect(project.decks[0].corridors[0].width).toBe(40)
     expect(() => projectCanonicalDocumentForCanvas(document(), 0)).toThrow(/grid size/)
     expect(() => projectCanonicalDocumentForCanvas(document(), Number.NaN)).toThrow(/grid size/)
+  })
+
+  it('projects rerouted preview segments and stable IDs exactly from the candidate', () => {
+    const prepared = prepareEditorTransaction(createDirectRerouteFixture(), {
+      commands: [{
+        type: 'MoveRoom',
+        deckId: 'deck-main',
+        roomId: 'room-left',
+        delta: { x: 0, y: 512 },
+      }],
+    })
+    if (prepared.status !== 'ready') throw new Error(prepared.message)
+    const candidateRoute = prepared.candidate.decks[0].routes.find(route => route.id === 'route-direct')!
+
+    const projectedRoute = projectCanonicalDocumentForCanvas(prepared.candidate)
+      .decks[0].corridors.find(route => route.id === 'route-direct')!
+
+    expect(candidateRoute.path.points.length).toBeGreaterThan(2)
+    expect(projectedRoute.segmentIds).toEqual(candidateRoute.path.segmentIds)
+    expect(projectedRoute.segments).toEqual(candidateRoute.path.points.slice(1).map((point, index) => ({
+      start: {
+        x: candidateRoute.path.points[index].position.x / 25.6,
+        y: candidateRoute.path.points[index].position.y / 25.6,
+      },
+      end: { x: point.position.x / 25.6, y: point.position.y / 25.6 },
+    })))
   })
 })

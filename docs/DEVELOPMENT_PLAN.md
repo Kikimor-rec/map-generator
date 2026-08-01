@@ -79,7 +79,7 @@
 | Инструмент Select | ✅ | Клик для выбора |
 | Подсветка выбранной комнаты | ✅ | Зелёная рамка + glow |
 | Подсветка при hover | ✅ | Голубая рамка |
-| Перемещение комнат (drag) | ⚠️ | Базовый single-room drag; dependent doors/objects, containment и reroute см. `EDITOR_UX_BACKLOG.md` |
+| Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular generated rooms preview/commit exact direct reroutes atomically; broader dependent contents, locks and topology remain in `EDITOR_UX_BACKLOG.md` |
 | Изменение размеров (resize handles) | ⚠️ | 8 маркеров есть; dependent geometry и collision contract не реализованы |
 | Удаление комнат (Delete key) | ✅ | Работает |
 | Множественное выделение | ⚠️ | Same-type selection есть; mixed/group drag и Shift-marquee неполны |
@@ -108,11 +108,29 @@
 | Canonical endpoint anchors | ⚠️ | Schema, import, stable corridor-point references и read-only production canvas projection готовы; endpoint gesture migration впереди |
 | Preserve attachments default + Alt override + постоянный toggle | ⚠️ | Persistent toggle, room/endpoint Alt-инверсия и snap preview готовы; explicit actions и остальные drag machines впереди |
 | Dependent room/door/object move и resize | ⚠️ | Move world-position contents готов; local schema/resize впереди |
-| Dirty incremental reroute | ⚠️ | Attached room routes + room obstacles + whole-gesture noPath rollback готовы; hull/void/locked впереди |
+| Dirty incremental reroute | ⚠️ | Direct eligible room move/resize reroutes only computed dirty routes around rooms/envelope/non-traversable voids with exact preview/commit/undo and `noPath` banner; locked spans and `corridorPoint` remapping remain |
 | Locked waypoints при reroute | ❌ | Auto geometry меняется, locked geometry сохраняется |
 | Atomic undo, Esc rollback и pointer capture | ⚠️ | Production room move/resize использует canonical preview/commit, Esc, pointercancel, blur и visibility rollback; corridor gestures впереди |
 | Orthogonal model invariant | ⚠️ | Canonical schema validator и generated/imported H/V paths готовы; production segment-drag ещё legacy |
 | Facility envelope/hull/background composition epic | ⚠️ | Generated envelope есть; manual modular ship/station/base workflow отсутствует |
+
+### Phase 4 direct-room rerouting evidence (2026-08-01)
+
+- Banner RED: focused Vitest failed before implementation with
+  `Cannot find module '../EditorDiagnosticBanner'`; focused GREEN is 1 file / 4 tests.
+- Pinned production journeys generate, import and apply ship courier, station
+  research and outpost mining fixtures. Exact move pins plus the station resize
+  assert computed dirty route IDs, preview/commit equality, byte-exact unaffected
+  route JSON, one added history transaction and exact undo hash.
+- Combined Phase 4 suite: 7 files / 167 tests passed under Podman Node 22 with
+  `--maxWorkers=2`.
+- Full `npm run check`: 45 files / 537 tests passed; ESLint reported 0 errors and
+  126 pre-existing warnings; typecheck, the 2-entry production-generator boundary
+  and build (637 modules transformed) passed.
+- Browser visual verification at `1440x900` and `390x844`, screenshots and console
+  inspection are pending parent verification. No visual evidence is claimed here.
+- Direct eligible-room rerouting is the completed automated slice. Locked-span
+  rerouting and cyclic `corridorPoint` materialization/remapping are not complete.
 
 ### 2.5 Внутренние стены и перегородки
 | Задача | Статус | Примечания |
@@ -449,7 +467,7 @@
 | Контекстное меню (ПКМ) | ✅ | Delete, Duplicate, Select All |
 | Tooltips | ⚠️ | На некоторых кнопках |
 | Индикатор загрузки | ❌ | |
-| Сообщения об ошибках | ❌ | |
+| Сообщения об ошибках | ⚠️ | Canonical room-reroute `noPath` has an assertive route/reason/repair-hint banner; general editor errors remain |
 
 ---
 

@@ -77,6 +77,136 @@ describe.each(GENERATION_CORPUS)('editor production boundary: $id', fixture => {
   })
 })
 
+const pinnedMoveJourneys = [
+  {
+    fixtureId: 'ship-courier-xs',
+    deckId: stableId('mapjson-deck-223bbbcb'),
+    roomId: stableId('room-83fa7d9b'),
+    delta: { x: 0, y: -512 },
+    dirtyRouteIds: [stableId('corridor-edge-12')],
+  },
+  {
+    fixtureId: 'station-research-xs',
+    deckId: stableId('mapjson-deck-496125f7'),
+    roomId: stableId('room-1189384'),
+    delta: { x: 512, y: 0 },
+    dirtyRouteIds: [stableId('corridor-edge-0')],
+  },
+  {
+    fixtureId: 'outpost-mining-xs',
+    deckId: stableId('mapjson-deck-2e8a8adc'),
+    roomId: stableId('room-eecb6a29'),
+    delta: { x: 512, y: 0 },
+    dirtyRouteIds: [stableId('corridor-edge-40')],
+  },
+] as const
+
+const pinnedResizeJourney = {
+  fixtureId: 'station-research-xs',
+  deckId: stableId('mapjson-deck-496125f7'),
+  roomId: stableId('room-1189384'),
+  geometry: { kind: 'rect', x: 11264, y: 3072, width: 2048, height: 3072 },
+  dirtyRouteIds: [stableId('corridor-edge-0')],
+} as const
+
+function appliedCorpusStore(fixtureId: string) {
+  const fixture = GENERATION_CORPUS.find(candidate => candidate.id === fixtureId)
+  if (!fixture) throw new Error(`Unknown generation fixture ${fixtureId}`)
+  const generated = generateMap(fixture.request)
+  if (!generated.success || !generated.map) throw new Error(`Generation fixture ${fixtureId} failed`)
+  const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
+  if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+  const store = createEditorStore()
+  store.getState().bootstrapDocument(createBlankCanonicalDocument())
+  expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
+  expect(normalizedDocumentJson(store.getState().document!))
+    .toBe(normalizedDocumentJson(imported.document))
+  return store
+}
+
+function assertPinnedPreviewCommitUndo(
+  fixtureId: string,
+  deckId: ReturnType<typeof stableId>,
+  dirtyRouteIds: readonly ReturnType<typeof stableId>[],
+  transaction: EditorTransaction,
+) {
+  const store = appliedCorpusStore(fixtureId)
+  const initialDocument = store.getState().document!
+  const initialHash = normalizedDocumentHash(initialDocument)
+  const initialHistoryLength = store.getState().history.length
+  const initialDeck = initialDocument.decks.find(deck => deck.id === deckId)
+  if (!initialDeck) throw new Error(`Missing pinned deck ${deckId}`)
+  const initialRouteJson = new Map(initialDeck.routes.map(route => [route.id, JSON.stringify(route)]))
+
+  const previewResult = store.getState().beginPreview(transaction)
+  if (previewResult.status === 'rejected') throw new Error(JSON.stringify(previewResult))
+  expect(previewResult).toMatchObject({ status: 'ready' })
+  expect(store.getState().history).toHaveLength(initialHistoryLength)
+  const preview = store.getState().preview
+  if (!preview) throw new Error('Pinned journey did not create a preview')
+  const previewDeck = preview.candidate.decks.find(deck => deck.id === deckId)!
+  const changedRouteIds = previewDeck.routes
+    .filter(route => initialRouteJson.get(route.id) !== JSON.stringify(route))
+    .map(route => route.id)
+    .sort()
+  expect(changedRouteIds).toEqual([...dirtyRouteIds].sort())
+
+  const previewJson = preview.candidateJson
+  const previewDirtyRouteJson = new Map(dirtyRouteIds.map(routeId => [
+    routeId,
+    JSON.stringify(previewDeck.routes.find(route => route.id === routeId)),
+  ]))
+  expect(store.getState().commitPreview()).toMatchObject({ status: 'ready' })
+  const committed = store.getState().document!
+  const committedDeck = committed.decks.find(deck => deck.id === deckId)!
+
+  expect(normalizedDocumentJson(committed)).toBe(previewJson)
+  expect(store.getState().history).toHaveLength(initialHistoryLength + 1)
+  expect(store.getState().history.at(-1)?.transaction).toEqual(transaction)
+  for (const route of committedDeck.routes) {
+    if (dirtyRouteIds.includes(route.id)) {
+      expect(JSON.stringify(route)).toBe(previewDirtyRouteJson.get(route.id))
+    } else {
+      expect(JSON.stringify(route)).toBe(initialRouteJson.get(route.id))
+    }
+  }
+
+  expect(store.getState().undo()).toBe(true)
+  expect(normalizedDocumentHash(store.getState().document!)).toBe(initialHash)
+}
+
+describe('pinned generated direct room rerouting journeys', () => {
+  it.each(pinnedMoveJourneys)(
+    '$fixtureId previews, commits only the pinned dirty route, and undoes exactly',
+    pin => {
+      assertPinnedPreviewCommitUndo(pin.fixtureId, pin.deckId, pin.dirtyRouteIds, {
+        commands: [{
+          type: 'MoveRoom',
+          deckId: pin.deckId,
+          roomId: pin.roomId,
+          delta: pin.delta,
+        }],
+      })
+    },
+  )
+
+  it('previews, commits and undoes the pinned station resize', () => {
+    assertPinnedPreviewCommitUndo(
+      pinnedResizeJourney.fixtureId,
+      pinnedResizeJourney.deckId,
+      pinnedResizeJourney.dirtyRouteIds,
+      {
+        commands: [{
+          type: 'ResizeRoom',
+          deckId: pinnedResizeJourney.deckId,
+          roomId: pinnedResizeJourney.roomId,
+          geometry: pinnedResizeJourney.geometry,
+        }],
+      },
+    )
+  })
+})
+
 describe('canonical document controller failures and persistence', () => {
   it('creates a valid blank baseline so the first generated apply is undoable', () => {
     const { map } = generateDocument()

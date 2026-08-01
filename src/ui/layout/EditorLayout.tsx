@@ -1,6 +1,7 @@
-import { useEffect, useCallback } from 'react'
+import { useEffect } from 'react'
 import { MapCanvas } from '@ui/canvas'
 import { Toolbar, TopBar, RightPanel, DeckTabs, StatusBar } from '@ui/panels'
+import { EditorDiagnosticBanner } from '@ui/panels/EditorDiagnosticBanner'
 import { useEditor, actions } from '@store/EditorContext'
 import {
   CANONICAL_AUTOSAVE_KEY,
@@ -27,6 +28,7 @@ const TOOL_HINTS: Partial<Record<EditorTool, string>> = {
 
 export function EditorLayout() {
   const { state, dispatch } = useEditor()
+  const canonicalDiagnostics = useEditorStore(editorState => editorState.diagnostics)
 
   // Global keyboard shortcuts
   useEffect(() => {
@@ -376,6 +378,7 @@ export function EditorLayout() {
           {/* Canvas */}
           <div className="flex-1 overflow-hidden relative">
             <MapCanvas />
+            <EditorDiagnosticBanner diagnostics={canonicalDiagnostics} />
           </div>
         </div>
 

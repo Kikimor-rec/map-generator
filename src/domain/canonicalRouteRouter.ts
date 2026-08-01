@@ -461,10 +461,11 @@ function capsuleIntersectsGeometry(
   end: IntPoint,
   padding: number,
   geometry: MultiPolygon,
+  inclusive = true,
 ): boolean {
   return pointInGeometry(start, geometry)
     || pointInGeometry(end, geometry)
-    || boundaryWithinDistance(start, end, padding, geometry, true)
+    || boundaryWithinDistance(start, end, padding, geometry, inclusive)
 }
 
 function capsuleInsideGeometry(
@@ -558,7 +559,7 @@ function createRouteSegmentBlockageClassifier(
       return { reason: 'structural-void', blockerEntityIds: voidBlockers }
     }
     for (const room of input.geometry.rooms) {
-      if (!capsuleIntersectsGeometry(start, end, padding, roomPolygon(room))) continue
+      if (!capsuleIntersectsGeometry(start, end, padding, roomPolygon(room), false)) continue
       if (input.portal?.roomId === room.id
         && isPortalEgress(start, end, input.portal, room, padding)) continue
       return { reason: 'obstacle', blockerEntityIds: [room.id] }

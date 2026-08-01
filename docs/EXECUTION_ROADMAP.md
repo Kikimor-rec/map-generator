@@ -231,6 +231,8 @@ Gate:
 ## Phase 4 — Intuitive room, corridor, and door editing
 
 **Outcome:** Generated objects behave as users expect when dragged or reconnected.
+**Status:** In progress; direct eligible-room rerouting automated gate passed
+2026-08-01, browser visual gate pending.
 
 Scope:
 
@@ -250,6 +252,26 @@ Gate:
 - door edits preserve pressure/exterior semantics;
 - right-drag never opens the browser context menu;
 - core flows work through canvas, inspector, keyboard, and undo.
+
+**Direct-room rerouting automated evidence (2026-08-01):**
+
+- focused diagnostic banner: 1 file / 4 tests passed after a captured
+  module-not-found RED;
+- pinned ship, station and outpost generated journeys plus station resize verify
+  exact dirty IDs, preview/commit equality, byte-identical unaffected routes, one
+  added history entry and exact undo hash;
+- combined Phase 4 command: 7 files / 167 tests passed under Podman Node 22 with
+  `--maxWorkers=2`;
+- full `npm run check`: 45 files / 537 tests, 0 lint errors and 126 pre-existing
+  warnings, typecheck passed, 2 production generator entry points checked, and
+  build passed with 637 modules transformed;
+- the pinned outpost acceptance exposed and now covers exact room-boundary
+  tangency being misclassified as overlap by the canonical router;
+- browser verification at desktop `1440x900` and mobile `390x844`, screenshots
+  and console inspection remain pending parent verification. Automated evidence
+  does not satisfy or claim this visual gate;
+- locked internal span rerouting and cyclic `corridorPoint` materialization and
+  anchor remapping remain Phase 4 follow-ups.
 
 ## Phase 5 — Canonical Blueprint Editor milestone
 
@@ -420,6 +442,8 @@ for implementation commit `1acc317`).
 gate: 36 files / 364 tests).
 **Completed:** Phase 3 — Atomic editor foundation (local Node 22 gate: 43 files /
 421 tests).
-**Next:** Phase 4 — Direct room rerouting, followed by corridor-point,
-endpoint-editing and door-editing slices.
+**In progress:** Phase 4 — Direct eligible-room rerouting has passed its automated
+gate; parent browser verification is pending.
+**Next:** Locked-span and corridor-point follow-ups, then endpoint-editing and
+door-editing slices.
 **First external testing target:** Phase 5 — Canonical Blueprint Editor.
