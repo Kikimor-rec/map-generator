@@ -913,6 +913,48 @@ describe('direct canonical path routing', () => {
     expect(result.path.points[result.path.points.length - 1].id).toBe(points[points.length - 1].id)
   })
 
+  it('preserves every internal locked point record when a route with two locks changes', () => {
+    const points = [
+      { id: stableId('identity-two-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
+      { id: stableId('identity-two-first'), position: { x: 4 * U, y: 6 * U }, locked: true },
+      { id: stableId('identity-two-second'), position: { x: 8 * U, y: 3 * U }, locked: true },
+      { id: stableId('identity-two-end'), position: { x: 10 * U, y: 8 * U }, locked: false },
+    ]
+    const base = directRouteDeck(points.map(point => point.position))
+    const { deck, route } = withRoutePath(base.deck, points)
+    const oldLocked = route.path.points.filter(point => point.locked)
+
+    const result = routeDirectCanonicalPath({
+      deck,
+      route,
+      start: points[0].position,
+      end: points[points.length - 1].position,
+    })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path).not.toBe(route.path)
+    for (const sourcePoint of oldLocked) {
+      expect(result.path.points.find(point => point.id === sourcePoint.id)).toBe(sourcePoint)
+    }
+  })
+
+  it('preserves an endpoint ID when its routed coordinate changes', () => {
+    const sourceStart = { x: 2 * U, y: 2 * U }
+    const movedStart = { x: 2 * U, y: 3 * U }
+    const end = { x: 8 * U, y: 2 * U }
+    const { deck, route } = directRouteDeck([sourceStart, end])
+
+    const result = routeDirectCanonicalPath({ deck, route, start: movedStart, end })
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.path.points[0]).toMatchObject({
+      id: route.path.points[0].id,
+      position: movedStart,
+    })
+  })
+
   it('returns the original path object when coordinates and locks are unchanged', () => {
     const points = [
       { id: stableId('unchanged-locked-start'), position: { x: 2 * U, y: 2 * U }, locked: false },
