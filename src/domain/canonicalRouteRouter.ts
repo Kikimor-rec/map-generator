@@ -32,11 +32,7 @@ export interface RouteNoPathContext {
 
 export interface CanonicalRoutingGeometryCache {
   readonly size: number
-  get(
-    documentHash: string,
-    deck: MapDeck,
-    documentLocks?: readonly MapLock[],
-  ): CanonicalRoutingStaticGeometry
+  get(documentHash: string, deck: MapDeck): CanonicalRoutingStaticGeometry
 }
 
 export interface CanonicalRoutingStaticGeometry {
@@ -61,21 +57,13 @@ export function createCanonicalRoutingGeometryCache(
     get size() {
       return entries.size
     },
-    get(documentHash, deck, documentLocks = []) {
+    get(documentHash, deck) {
       const key = `${documentHash}\u0000${deck.id}`
       const existing = entries.get(key)
       if (existing !== undefined) return existing
 
-      const routeTargetLocks = new Set(documentLocks.flatMap(lock =>
-        lock.target.kind === 'entity'
-          && lock.target.deckId === deck.id
-          && lock.target.entityKind === 'route'
-          ? [lock.target.entityId]
-          : [],
-      ))
       const lockedRouteIds = deck.routes
-        .filter(route => routeTargetLocks.has(route.id)
-          || deck.layers.some(layer => layer.id === route.layerId && layer.locked))
+        .filter(route => deck.layers.some(layer => layer.id === route.layerId && layer.locked))
         .map(route => route.id)
         .sort()
       const geometry: CanonicalRoutingStaticGeometry = Object.freeze({
@@ -228,6 +216,8 @@ export interface RouteSegmentTraversabilityInput {
   readonly geometry: CanonicalRoutingStaticGeometry
   readonly route: Route
   readonly portal?: RoutePortal
+  readonly deckRoutes?: readonly Route[]
+  readonly documentLocks?: readonly MapLock[]
 }
 
 function roomPolygon(room: Room): MultiPolygon {
@@ -371,7 +361,18 @@ export function createRouteSegmentTraversabilityPredicate(
   input: RouteSegmentTraversabilityInput,
 ): (start: IntPoint, end: IntPoint) => boolean {
   const padding = routeSafetyPadding(input.route)
-  const lockedRoutes = lockedRoutesByGeometry.get(input.geometry) ?? []
+  const documentLockedRouteIds = new Set((input.documentLocks ?? []).flatMap(lock =>
+    (lock.scope === 'geometry' || lock.scope === 'routes')
+      && lock.target.kind === 'entity'
+      && lock.target.deckId === input.geometry.deckId
+      && lock.target.entityKind === 'route'
+      ? [lock.target.entityId]
+      : [],
+  ))
+  const lockedRoutes = [
+    ...(lockedRoutesByGeometry.get(input.geometry) ?? []),
+    ...(input.deckRoutes ?? []).filter(route => documentLockedRouteIds.has(route.id)),
+  ].filter((route, index, routes) => routes.findIndex(candidate => candidate.id === route.id) === index)
 
   return (start, end) => {
     if ((start.x !== end.x && start.y !== end.y) || samePoint(start, end)) return false

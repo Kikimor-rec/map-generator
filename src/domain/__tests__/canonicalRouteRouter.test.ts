@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { normalizedDocumentHash } from '../documentFingerprint'
-import type { RectRoomGeometry, Room, Route } from '../mapDocumentV2'
-import { stableId } from '../mapDocumentV2'
+import type { MapDocumentV2, Room, Route } from '../mapDocumentV2'
+import { normalizeMapDocumentV2, stableId } from '../mapDocumentV2'
 import {
   CANONICAL_ROUTE_LATTICE_UNITS,
   createCanonicalRoutingGeometryCache,
@@ -71,11 +71,7 @@ describe('canonical routing lattice', () => {
 describe('conservative routing geometry', () => {
   const geometryFor = (document = createDirectRerouteFixture()) => {
     const deck = document.decks[0]
-    return createCanonicalRoutingGeometryCache().get(
-      normalizedDocumentHash(document),
-      deck,
-      document.locks,
-    )
+    return createCanonicalRoutingGeometryCache().get(normalizedDocumentHash(document), deck)
   }
 
   const routeFor = (width: number, clearance: number): Route => ({
@@ -150,13 +146,38 @@ describe('conservative routing geometry', () => {
     })(...edge)).toBe(true)
   })
 
-  it('treats unaffected route-target locks as padded obstacles', () => {
+  const lockedRoutePredicate = (document: MapDocumentV2) => createRouteSegmentTraversabilityPredicate({
+    geometry: geometryFor(document),
+    route: document.decks[0].routes[0],
+    deckRoutes: document.decks[0].routes,
+    documentLocks: document.locks,
+  })
+
+  it.each(['geometry', 'routes'] as const)(
+    'treats an unaffected route-target %s lock as a padded obstacle',
+    scope => {
+      const fixture = createDirectRerouteFixture({ lockedObstacleRoute: true })
+      const document = normalizeMapDocumentV2({
+        ...fixture,
+        locks: fixture.locks.map(lock => ({ ...lock, scope })),
+      })
+      expect(lockedRoutePredicate(document)(
+        { x: 2048, y: 4096 },
+        { x: 2048, y: 5120 },
+      )).toBe(false)
+    },
+  )
+
+  it('does not treat a content-scoped route-target lock as a geometry obstacle', () => {
     const document = createDirectRerouteFixture({ lockedObstacleRoute: true })
-    const predicate = createRouteSegmentTraversabilityPredicate({
-      geometry: geometryFor(document),
-      route: document.decks[0].routes[0],
+    const contentLocked = normalizeMapDocumentV2({
+      ...document,
+      locks: document.locks.map(lock => ({ ...lock, scope: 'content' as const })),
     })
-    expect(predicate({ x: 2048, y: 4096 }, { x: 2048, y: 5120 })).toBe(false)
+    expect(lockedRoutePredicate(contentLocked)(
+      { x: 2048, y: 4096 },
+      { x: 2048, y: 5120 },
+    )).toBe(true)
   })
 
   it('blocks an unrelated polygon room', () => {
@@ -180,19 +201,51 @@ describe('conservative routing geometry', () => {
 })
 
 describe('canonical static geometry cache', () => {
-  it('reuses hash/deck entries, misses changed hashes, and evicts the oldest ninth entry', () => {
+  it('reuses hash/deck entries and misses changed hashes', () => {
     const document = createDirectRerouteFixture()
     const deck = document.decks[0]
     const cache = createCanonicalRoutingGeometryCache()
     const first = cache.get('hash-0', deck)
     expect(cache.get('hash-0', deck)).toBe(first)
     expect(cache.get('changed-hash', deck)).not.toBe(first)
+  })
 
-    for (let index = 1; index < 8; index += 1) cache.get(`hash-${index}`, deck)
+  it('evicts exactly the oldest entry when inserting the ninth default entry', () => {
+    const deck = createDirectRerouteFixture().decks[0]
+    const cache = createCanonicalRoutingGeometryCache()
+    const oldest = cache.get('hash-0', deck)
+    const retained = cache.get('hash-1', deck)
+    for (let index = 2; index < 8; index += 1) cache.get(`hash-${index}`, deck)
     expect(cache.size).toBe(8)
     cache.get('hash-8', deck)
     expect(cache.size).toBe(8)
-    expect(cache.get('hash-0', deck)).not.toBe(first)
+    expect(cache.get('hash-1', deck)).toBe(retained)
+    expect(cache.get('hash-0', deck)).not.toBe(oldest)
+  })
+
+  it('records only deck-intrinsic locked route layers in static geometry', () => {
+    const document = createDirectRerouteFixture()
+    const deck = document.decks[0]
+    const unrelated = deck.routes[1]
+    const deckWithLockedLayer = {
+      ...deck,
+      routes: [deck.routes[0], { ...unrelated, layerId: stableId('layer-locked') }],
+      layers: [
+        { ...deck.layers[0], elements: [{ kind: 'route' as const, id: deck.routes[0].id }] },
+        {
+          ...deck.layers[0],
+          id: stableId('layer-locked'),
+          locked: true,
+          elements: [{ kind: 'route' as const, id: unrelated.id }],
+        },
+      ],
+    }
+    const geometry = createCanonicalRoutingGeometryCache().get('hash', deckWithLockedLayer)
+    expect(geometry.lockedRouteIds).toEqual([stableId('route-unrelated')])
+    expect(createRouteSegmentTraversabilityPredicate({
+      geometry,
+      route: deckWithLockedLayer.routes[0],
+    })({ x: 2560, y: 4096 }, { x: 2560, y: 5120 })).toBe(false)
     expect(JSON.stringify(document)).not.toContain('lockedRouteIds')
   })
 
@@ -206,16 +259,69 @@ describe('canonical static geometry cache', () => {
 })
 
 describe('direct reroute fixtures', () => {
-  it('constructs every requested corridorPoint topology with stable lattice coordinates', () => {
-    for (const topology of ['none', 'incoming', 'outgoing', 'transitive'] as const) {
-      const document = createDirectRerouteFixture({ corridorPointTopology: topology })
-      expect(document.decks[0].routes.flatMap(route => route.path.points).every(point =>
-        point.position.x % U === 0 && point.position.y % U === 0
-      )).toBe(true)
-    }
+  it('builds the exact default two-room and two-route fixture', () => {
+    const deck = createDirectRerouteFixture().decks[0]
+    expect(deck.facilityEnvelope.geometry).toEqual({
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 },
+          { x: 16 * U, y: 0 },
+          { x: 16 * U, y: 12 * U },
+          { x: 0, y: 12 * U },
+        ],
+        holes: [],
+      }],
+    })
+    expect(deck.rooms.map(room => [room.id, room.geometry])).toEqual([
+      ['room-left', { kind: 'rect', x: 2 * U, y: 3 * U, width: 2 * U, height: 4 * U }],
+      ['room-right', { kind: 'rect', x: 12 * U, y: 3 * U, width: 2 * U, height: 4 * U }],
+    ])
+    expect(deck.routes.map(route => route.id)).toEqual(['route-direct', 'route-unrelated'])
+    expect(deck.routes[0].startAnchor).toEqual({
+      kind: 'roomPort', roomId: 'room-left', portId: 'port-left-east',
+    })
+    expect(deck.routes[0].endAnchor).toEqual({
+      kind: 'roomPort', roomId: 'room-right', portId: 'port-right-west',
+    })
+  })
+
+  it('builds concrete incoming, outgoing, and transitive corridorPoint relations', () => {
+    const incoming = createDirectRerouteFixture({ corridorPointTopology: 'incoming' }).decks[0]
+    expect(incoming.routes[0].endAnchor).toMatchObject({
+      kind: 'corridorPoint', corridorId: 'route-topology-source',
+    })
+    expect(incoming.routes.find(route => route.id === 'route-topology-source')?.linkedRouteIds)
+      .toEqual(['route-direct'])
+
+    const outgoing = createDirectRerouteFixture({ corridorPointTopology: 'outgoing' }).decks[0]
+    expect(outgoing.routes.find(route => route.id === 'route-topology-dependent')?.startAnchor)
+      .toMatchObject({ kind: 'corridorPoint', corridorId: 'route-direct' })
+
+    const transitive = createDirectRerouteFixture({ corridorPointTopology: 'transitive' }).decks[0]
+    expect(transitive.routes.find(route => route.id === 'route-topology-leaf')?.startAnchor)
+      .toMatchObject({ kind: 'corridorPoint', corridorId: 'route-topology-dependent' })
+    expect(transitive.routes.map(route => route.id)).toEqual([
+      'route-direct',
+      'route-unrelated',
+      'route-topology-dependent',
+      'route-topology-leaf',
+    ])
+  })
+
+  it('marks the requested internal point locked and creates the collision-only route', () => {
+    const deck = createDirectRerouteFixture({
+      internalLockedPoint: true,
+      collisionOnlyRoute: true,
+    }).decks[0]
+    expect(deck.routes[0].path.points.map(point => [point.id, point.locked])).toEqual([
+      ['direct-start', false],
+      ['direct-middle', true],
+      ['direct-end', false],
+    ])
+    expect(deck.routes[0].path.segmentIds).toEqual(['direct-segment-a', 'direct-segment-b'])
+    expect(deck.routes.find(route => route.id === 'route-collision-only')).toMatchObject({
+      startAnchor: { kind: 'free', position: { x: 7 * U, y: 2 * U } },
+      endAnchor: { kind: 'free', position: { x: 7 * U, y: 8 * U } },
+    })
   })
 })
-
-// Compile-time guard for the wall-specific portal geometry contract.
-const _rectGeometry: RectRoomGeometry = { kind: 'rect', x: 0, y: 0, width: U, height: U }
-void _rectGeometry

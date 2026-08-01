@@ -1,4 +1,17 @@
-export * from './canonicalRouteRouter'
+export {
+  CANONICAL_ROUTE_LATTICE_UNITS,
+  createCanonicalRoutingGeometryCache,
+  projectToHalfCell,
+  terminalConnectorCandidates,
+} from './canonicalRouteRouter'
+export type {
+  CanonicalRoutingGeometryCache,
+  CanonicalRoutingStaticGeometry,
+  RouteNoPathContext,
+  RouteNoPathReason,
+  RouteRepairHint,
+  TerminalConnectorInput,
+} from './canonicalRouteRouter'
 export * from './documentFingerprint'
 export * from './editorCommands'
 export * from './geometryUnits'
