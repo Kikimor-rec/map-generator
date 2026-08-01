@@ -63,6 +63,7 @@ export function createDirectRerouteFixture(
         },
         { id: 'direct-end', position: { x: directEndX, y: 5 * U }, locked: false },
       ]
+  const collisionOnlyRouteX = (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U
 
   const topologyRoutes: MapDocumentV2Content['decks'][number]['routes'] = topology === 'none'
     ? []
@@ -264,11 +265,11 @@ export function createDirectRerouteFixture(
               clearance: 0,
               startAnchor: {
                 kind: 'free' as const,
-                position: { x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U, y: 2 * U },
+                position: { x: collisionOnlyRouteX, y: 2 * U },
               },
               endAnchor: {
                 kind: 'free' as const,
-                position: { x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U, y: 8 * U },
+                position: { x: collisionOnlyRouteX, y: 8 * U },
               },
               path: {
                 kind: 'orthogonal' as const,
@@ -276,7 +277,7 @@ export function createDirectRerouteFixture(
                   {
                     id: 'collision-start',
                     position: {
-                      x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U,
+                      x: collisionOnlyRouteX,
                       y: 2 * U,
                     },
                     locked: false,
@@ -284,7 +285,7 @@ export function createDirectRerouteFixture(
                   {
                     id: 'collision-end',
                     position: {
-                      x: (options.collisionOnlyRouteRegion === 'old' ? 3 : 7) * U,
+                      x: collisionOnlyRouteX,
                       y: 8 * U,
                     },
                     locked: false,

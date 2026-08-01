@@ -602,8 +602,10 @@ describe('prepareEditorTransaction', () => {
       { kind: 'rect', x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
     ],
   ] as const)('atomically reroutes an eligible room %s with new bends', (_, command, geometry) => {
-    const base = createDirectRerouteFixture()
+    const base = createDirectRerouteFixture({ internalLockedPoint: true })
     const baseJson = normalizedDocumentJson(base)
+    const baseHash = normalizedDocumentHash(base)
+    const lockedBefore = base.decks[0].routes[0].path.points.find(point => point.locked)!
     const unrelatedJson = JSON.stringify(
       base.decks[0].routes.find(route => route.id === 'route-unrelated'),
     )
@@ -614,14 +616,16 @@ describe('prepareEditorTransaction', () => {
     expect(result.status).toBe('ready')
     const deck = result.candidate.decks[0]
     const route = deck.routes.find(candidate => candidate.id === 'route-direct')!
+    const lockedAfter = route.path.points.find(point => point.id === lockedBefore.id)!
     expect(deck.rooms.find(room => room.id === 'room-left')!.geometry).toEqual(geometry)
     expect(route.path.points.length).toBeGreaterThan(2)
     expect(route.path.points[0].position).not.toEqual(base.decks[0].routes[0].path.points[0].position)
+    expect(JSON.stringify(lockedAfter)).toBe(JSON.stringify(lockedBefore))
     expectDirectRouteTraversable(result.candidate)
     expect(JSON.stringify(deck.routes.find(candidate => candidate.id === 'route-unrelated')))
       .toBe(unrelatedJson)
     expect(normalizedDocumentJson(base)).toBe(baseJson)
-    expect(result.baseHash).toBe(normalizedDocumentHash(base))
+    expect(result.baseHash).toBe(baseHash)
     expect(result.nextHash).toBe(normalizedDocumentHash(result.candidate))
   })
 

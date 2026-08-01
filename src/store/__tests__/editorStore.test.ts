@@ -309,20 +309,31 @@ describe('canonical editor store', () => {
     expect(normalizedDocumentHash(store.getState().document!)).toBe(hash)
   })
 
-  it('commits the exact final rerouted preview once and undo restores the initial fingerprint', () => {
+  it.each([
+    ['move', canonicalMove('room-left', 0, U)],
+    ['resize', {
+      commands: [{
+        type: 'ResizeRoom' as const,
+        deckId: stableId('deck-main'),
+        roomId: stableId('room-left'),
+        geometry: { kind: 'rect' as const, x: 2 * U, y: 4 * U, width: 2 * U, height: 4 * U },
+      }],
+    }],
+  ] as const)('commits an internal-lock %s preview once and undo restores the initial fingerprint', (_, transaction) => {
     const store = createEditorStore()
-    const base = createDirectRerouteFixture()
+    const base = createDirectRerouteFixture({ internalLockedPoint: true })
     const beforeJson = normalizedDocumentJson(base)
     const beforeHash = normalizedDocumentHash(base)
+    const lockedBefore = base.decks[0].routes[0].path.points.find(point => point.locked)!
     store.getState().bootstrapDocument(base)
 
-    expect(store.getState().beginPreview(canonicalMove('room-left', U, U)).status).toBe('ready')
-    expect(store.getState().history).toEqual([])
-    expect(store.getState().beginPreview(canonicalMove('room-left', 0, U)).status).toBe('ready')
+    expect(store.getState().beginPreview(transaction).status).toBe('ready')
     const preview = store.getState().preview!
     const rerouted = preview.candidate.decks[0].routes.find(route => route.id === 'route-direct')!
+    const lockedAfter = rerouted.path.points.find(point => point.id === lockedBefore.id)!
     expect(rerouted.path.points.length).toBeGreaterThan(2)
-    expect(rerouted.path.segmentIds).not.toEqual(['direct-segment'])
+    expect(rerouted.path.segmentIds).not.toEqual(['direct-segment-a', 'direct-segment-b'])
+    expect(JSON.stringify(lockedAfter)).toBe(JSON.stringify(lockedBefore))
     expect(store.getState().history).toEqual([])
 
     expect(store.getState().commitPreview().status).toBe('ready')
@@ -331,6 +342,39 @@ describe('canonical editor store', () => {
     expect(store.getState().undo()).toBe(true)
     expect(normalizedDocumentJson(store.getState().document!)).toBe(beforeJson)
     expect(normalizedDocumentHash(store.getState().document!)).toBe(beforeHash)
+  })
+
+  it('keeps committed state references and full span context when a locked span preview fails', () => {
+    const store = createEditorStore()
+    const base = createDirectRerouteFixture({
+      internalLockedPoint: true,
+      collisionOnlyRoute: true,
+    })
+    store.getState().bootstrapDocument(base)
+    const before = store.getState()
+
+    const result = store.getState().beginPreview(canonicalMove('room-left', 4 * U))
+
+    expect(result).toMatchObject({
+      status: 'rejected',
+      code: 'route-no-path',
+      context: {
+        deckId: 'deck-main',
+        routeId: 'route-direct',
+        span: { start: { x: 8 * U, y: 5 * U }, end: { x: 8 * U, y: 5 * U } },
+        reason: 'obstacle',
+        blockerEntityIds: [],
+        repairHints: ['cancel', 'move-room'],
+      },
+    })
+    expect(store.getState().preview).toBeNull()
+    expect(store.getState().document).toBe(before.document)
+    expect(store.getState().history).toBe(before.history)
+    expect(store.getState().redoHistory).toBe(before.redoHistory)
+    expect(store.getState().diagnostics[0]).toMatchObject({
+      code: 'route-no-path',
+      context: result.status === 'rejected' ? result.context : undefined,
+    })
   })
 
   it('preserves an existing preview object when a prepared preview update is a no-op', () => {

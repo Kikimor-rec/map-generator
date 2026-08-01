@@ -1746,11 +1746,8 @@ describe('dirty canonical room rerouting', () => {
     expect(JSON.stringify(candidate)).toBe(candidateJson)
   })
 
-  it.each([
-    ['attached endpoint', { attachedLockedEndpoint: true }],
-    ['internal point', { internalLockedPoint: true }],
-  ] as const)('prioritizes a locked %s over a fractional anchor rejection', (_, options) => {
-    const original = createDirectRerouteFixture(options)
+  it('prioritizes a displaced locked endpoint over a fractional anchor rejection', () => {
+    const original = createDirectRerouteFixture({ attachedLockedEndpoint: true })
     const candidate = fractionalRoomPortDeck(original)
     const originalJson = JSON.stringify(original)
     const candidateJson = JSON.stringify(candidate)
@@ -1766,38 +1763,87 @@ describe('dirty canonical room rerouting', () => {
     expect(JSON.stringify(candidate)).toBe(candidateJson)
   })
 
-  it('does not expose an earlier lexical route replacement when a later route fails', () => {
-    const original = createDirectRerouteFixture({ collisionOnlyRoute: true })
+  it('does not let an internal lock mask a fractional anchor rejection', () => {
+    const original = createDirectRerouteFixture({ internalLockedPoint: true })
+    const candidate = fractionalRoomPortDeck(original)
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: 'Route route-direct has an unsupported non-integer canonical anchor',
+    })
+  })
+
+  it('does not expose an earlier lexical route replacement when a later locked span fails', () => {
+    const original = createDirectRerouteFixture({
+      collisionOnlyRoute: true,
+      internalLockedPoint: true,
+    })
     const moved = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+    const unlockedOriginal = createDirectRerouteFixture({ collisionOnlyRoute: true })
     const successfulProbe = rerouteCanonicalRoomRoutes(
-      original, moved, stableId('room-left'), isolatedCache(),
+      unlockedOriginal,
+      movedRoomDeck(unlockedOriginal, 'room-left', { x: 4 * U, y: 0 }),
+      stableId('room-left'),
+      isolatedCache(),
     )
     expect(successfulProbe.ok).toBe(true)
     if (!successfulProbe.ok) throw new Error(successfulProbe.message)
     expect(successfulProbe.deck.routes.find(route => route.id === 'route-collision-only')?.path)
       .not.toEqual(moved.routes.find(route => route.id === 'route-collision-only')?.path)
 
-    const candidate = {
-      ...moved,
-      facilityEnvelope: {
-        ...moved.facilityEnvelope,
-        geometry: canonicalRectangle(0, 0, 11 * U, 12 * U),
-      },
-    }
     const originalJson = JSON.stringify(original)
-    const candidateJson = JSON.stringify(candidate)
+    const candidateJson = JSON.stringify(moved)
     const result = rerouteCanonicalRoomRoutes(
-      original, candidate, stableId('room-left'), isolatedCache(),
+      original, moved, stableId('room-left'), isolatedCache(),
     )
 
     expect(result).toMatchObject({
       ok: false,
       code: 'route-no-path',
-      context: { routeId: 'route-direct', reason: 'outside-envelope' },
+      context: {
+        routeId: 'route-direct',
+        reason: 'obstacle',
+        span: { start: { x: 8 * U, y: 5 * U }, end: { x: 8 * U, y: 5 * U } },
+      },
     })
     expect('deck' in result).toBe(false)
     expect(JSON.stringify(original)).toBe(originalJson)
-    expect(JSON.stringify(candidate)).toBe(candidateJson)
+    expect(JSON.stringify(moved)).toBe(candidateJson)
+  })
+
+  it('does not treat an earlier unlocked reroute as an obstacle to a later crossing route', () => {
+    const original = createDirectRerouteFixture({
+      collisionOnlyRoute: true,
+    })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    const earlier = result.deck.routes.find(route => route.id === 'route-collision-only')!
+    const later = result.deck.routes.find(route => route.id === 'route-direct')!
+    expect(earlier.path).not.toEqual(
+      candidate.routes.find(route => route.id === 'route-collision-only')!.path,
+    )
+    const pathsCross = earlier.path.points.slice(1).some((earlierEnd, earlierIndex) => {
+      const earlierStart = earlier.path.points[earlierIndex].position
+      if (earlierStart.x !== earlierEnd.position.x) return false
+      return later.path.points.slice(1).some((laterEnd, laterIndex) => {
+        const laterStart = later.path.points[laterIndex].position
+        if (laterStart.y !== laterEnd.position.y) return false
+        return earlierStart.x > Math.min(laterStart.x, laterEnd.position.x)
+          && earlierStart.x < Math.max(laterStart.x, laterEnd.position.x)
+          && laterStart.y > Math.min(earlierStart.y, earlierEnd.position.y)
+          && laterStart.y < Math.max(earlierStart.y, earlierEnd.position.y)
+      })
+    })
+    expect(pathsCross).toBe(true)
   })
 
   it('keeps routes intersecting only the old inflated room region in the dirty set', () => {
@@ -1836,11 +1882,8 @@ describe('dirty canonical room rerouting', () => {
     },
   )
 
-  it.each([
-    ['attached endpoint', { attachedLockedEndpoint: true }],
-    ['internal point', { internalLockedPoint: true }],
-  ] as const)('rejects a locked %s before routing', (_, options) => {
-    const original = createDirectRerouteFixture(options)
+  it('rejects a displaced locked endpoint before routing', () => {
+    const original = createDirectRerouteFixture({ attachedLockedEndpoint: true })
     const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
     const candidateJson = JSON.stringify(candidate)
 
@@ -1852,6 +1895,24 @@ describe('dirty canonical room rerouting', () => {
       message: 'Route route-direct contains a locked path point',
     })
     expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it('reroutes around an internal locked point while preserving its exact object', () => {
+    const original = createDirectRerouteFixture({ internalLockedPoint: true })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const before = original.decks[0].routes[0].path.points.find(point => point.locked)!
+
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    const after = result.deck.routes[0].path.points.find(point => point.id === before.id)!
+    expect(after).toBe(before)
+    expect(JSON.stringify(after)).toBe(JSON.stringify(before))
+    expect(JSON.stringify(result.deck.routes[0].path))
+      .not.toBe(JSON.stringify(original.decks[0].routes[0].path))
   })
 
   it.each([

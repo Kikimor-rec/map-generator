@@ -1572,8 +1572,7 @@ export function rerouteCanonicalRoomRoutes(
     const start = resolveRouteAnchorPosition(candidateDeck, route, route.startAnchor)
     const end = resolveRouteAnchorPosition(candidateDeck, route, route.endAnchor)
     const points = route.path.points
-    if (points.slice(1, -1).some(point => point.locked)
-      || (points[0].locked && !samePoint(points[0].position, start))
+    if ((points[0].locked && !samePoint(points[0].position, start))
       || (points[points.length - 1].locked && !samePoint(points[points.length - 1].position, end))) {
       return {
         ok: false,

@@ -16,6 +16,7 @@ import {
   canvasRectToCanonical,
   createRoomTransformGestureAdapter,
 } from '../roomTransformGesture'
+import { projectCanonicalDocumentForCanvas } from '../canonicalCanvasProjection'
 
 const U = 512
 
@@ -443,7 +444,10 @@ describe('room transform gesture adapter', () => {
     update,
   ) => {
     const store = createEditorStore()
-    store.getState().bootstrapDocument(createDirectRerouteFixture())
+    const base = createDirectRerouteFixture({ internalLockedPoint: true })
+    const baseHash = normalizedDocumentHash(base)
+    const locked = base.decks[0].routes[0].path.points.find(point => point.locked)!
+    store.getState().bootstrapDocument(base)
     const gesture = createRoomTransformGestureAdapter(store)
     gesture.begin({
       deckId: stableId('deck-main'), roomId: stableId('room-left'), mode,
@@ -452,13 +456,23 @@ describe('room transform gesture adapter', () => {
     expect(update(gesture)?.status).toBe('ready')
     const preview = store.getState().preview!
     const route = preview.candidate.decks[0].routes.find(value => value.id === 'route-direct')!
+    const projected = projectCanonicalDocumentForCanvas(preview.candidate)
+      .decks[0].corridors.find(value => value.id === 'route-direct')!
+    const projectedLocked = { x: locked.position.x / 25.6, y: locked.position.y / 25.6 }
     expect(route.path.points.length).toBeGreaterThan(2)
-    expect(route.path.segmentIds).not.toEqual(['direct-segment'])
+    expect(route.path.segmentIds).not.toEqual(['direct-segment-a', 'direct-segment-b'])
+    expect(route.path.points.find(point => point.id === locked.id)).toEqual(locked)
+    expect(projected.segments.some(segment =>
+      (segment.start.x === projectedLocked.x && segment.start.y === projectedLocked.y)
+        || (segment.end.x === projectedLocked.x && segment.end.y === projectedLocked.y),
+    )).toBe(true)
     expect(store.getState().history).toEqual([])
 
     expect(gesture.commit()?.status).toBe('ready')
     expect(normalizedDocumentJson(store.getState().document!)).toBe(preview.candidateJson)
     expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().undo()).toBe(true)
+    expect(normalizedDocumentHash(store.getState().document!)).toBe(baseHash)
   })
 
   it.each(['escape', 'pointercancel'] as const)(
