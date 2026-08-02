@@ -441,8 +441,12 @@ src/
   malformed source arrays, polygon `outer`, route `path`/`points` или другие
   sibling fields не скрывают lengths, которые Zod затем обойдёт. Обычные
   missing/null/wrong-type nested shapes с bounded siblings остаются строгими Zod
-  diagnostics по точному пути; реально throwing property getter остаётся root
-  `boundary_error`.
+  diagnostics по точному пути. Public V3 create/parser сначала строят один
+  bounded read-once plain-data snapshot: preflight, Zod и trusted normalization
+  больше не читают hostile source. Stateful getters/proxies therefore cannot
+  replace a validated value in a later phase. Только реальное исключение доступа
+  к property становится root `boundary_error`; deliberate cardinality, source,
+  live-storage и work-budget rejection становится root `semantic_validation`.
   Envelope-authored migrated V2 decks не ограничиваются section-graph-specific
   nested/entity/work caps, но после migration подчиняются общему V3
   `maxDecks: 16`.
@@ -467,7 +471,8 @@ src/
   generic V2 dispatch применяет тот же length-only cap после чтения dispatch
   fields, кешируя и читая top-level `decks` ровно один раз, но до V2 Zod и
   чтения deck element. Direct V2 migration проверяет
-  `decks.length` до `.map()`. Version-specific `parseMapDocumentV2` сохраняет
+  `decks.length` до `.map()` и использует тот же cached array при migration.
+  Version-specific `parseMapDocumentV2` сохраняет
   V2 compatibility contract и принимает 17 корректных decks; generic V3
   adoption отклоняет их. Room containment также расходует общий document budget
   до каждого exact scan. Для `I` room outer+hole edges, `O` section outer+hole

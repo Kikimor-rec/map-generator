@@ -543,20 +543,24 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     }
     addNested(rooms.length + routes.length, 'document nested entries')
 
-    const compilerSections = sections
-      .map((source, sourceIndex) => rawCompilerLengthSource(
-        source,
+    const compilerSections: FacilitySection[] = []
+    for (let sourceIndex = 0; sourceIndex < sections.length; sourceIndex += 1) {
+      const source = rawCompilerLengthSource(
+        sections[sourceIndex],
         `deck ${deckIndex} section ${sourceIndex} geometry`,
         addNested,
-      ))
-      .filter((source): source is FacilitySection => source !== undefined)
-    const compilerConnections = connections
-      .map((source, sourceIndex) => rawCompilerLengthSource(
-        source,
+      )
+      if (source !== undefined) compilerSections.push(source)
+    }
+    const compilerConnections: FacilitySection[] = []
+    for (let sourceIndex = 0; sourceIndex < connections.length; sourceIndex += 1) {
+      const source = rawCompilerLengthSource(
+        connections[sourceIndex],
         `deck ${deckIndex} connection ${sourceIndex} geometry`,
         addNested,
-      ))
-      .filter((source): source is FacilitySection => source !== undefined)
+      )
+      if (source !== undefined) compilerConnections.push(source)
+    }
     if (compilerSections.length + compilerConnections.length > 0) {
       validateFacilityCompilerInputLengthsV1({
         sections: compilerSections,
@@ -704,7 +708,8 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       if (exteriorHatchDoorIds !== undefined) {
         addNested(exteriorHatchDoorIds.length, 'document nested entries')
       }
-      for (const compartmentValue of compartments) {
+      for (let compartmentIndex = 0; compartmentIndex < compartments.length; compartmentIndex += 1) {
+        const compartmentValue = compartments[compartmentIndex]
         const compartment = rawRecord(compartmentValue)
         if (compartment === undefined) continue
         const roomIds = rawArray(compartment.roomIds)
@@ -714,7 +719,8 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
         if (sectionIds !== undefined) addNested(sectionIds.length, 'document nested entries')
         if (connectionIds !== undefined) addNested(connectionIds.length, 'document nested entries')
       }
-      for (const groupValue of groups) {
+      for (let groupIndex = 0; groupIndex < groups.length; groupIndex += 1) {
+        const groupValue = groups[groupIndex]
         const group = rawRecord(groupValue)
         if (group === undefined) continue
         const innerDoorIds = rawArray(group.innerDoorIds)
@@ -733,8 +739,124 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
   }
 }
 
-export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
-  preflightMapDocumentV3SectionGraphsV1(content)
+const SNAPSHOT_MAX_ENTRIES = FACILITY_VALIDATOR_V1.maxGeometryVertices * 16
+const SNAPSHOT_MAX_DEPTH = 256
+
+/** Internal marker separating hostile access from deliberate validation failure. */
+export class MapDocumentV3BoundaryAccessError extends TypeError {
+  constructor(error: unknown) {
+    let message = 'Document boundary access failed'
+    try {
+      if (error instanceof Error && typeof error.message === 'string') message = error.message
+    } catch {
+      // The thrown value itself may be hostile.
+    }
+    super(message)
+    this.name = 'MapDocumentV3BoundaryAccessError'
+  }
+}
+
+/** Internal read-once boundary. The memoized hostile-source view never escapes. */
+export function snapshotMapDocumentV3(
+  input: unknown,
+  rootValues?: ReadonlyMap<string, unknown>,
+): unknown {
+  if (input === null || typeof input !== 'object') return input
+
+  const cache = new WeakMap<object, Map<PropertyKey, unknown>>()
+  const views = new WeakMap<object, object>()
+  const clones = new WeakMap<object, object>()
+  let entries = 0
+
+  const boundary = <T>(readValue: () => T): T => {
+    try {
+      return readValue()
+    } catch (error) {
+      if (error instanceof MapDocumentV3BoundaryAccessError) throw error
+      throw new MapDocumentV3BoundaryAccessError(error)
+    }
+  }
+  const readOnce = (source: object, property: PropertyKey): unknown => {
+    let values = cache.get(source)
+    if (values === undefined) {
+      values = new Map()
+      cache.set(source, values)
+    }
+    if (values.has(property)) return values.get(property)
+    if (source === input && typeof property === 'string' && rootValues?.has(property)) {
+      const value = rootValues.get(property)
+      values.set(property, value)
+      return value
+    }
+    const value = boundary(() => {
+      if (Array.isArray(source) && property === 'length') return source.length
+      const descriptor = Object.getOwnPropertyDescriptor(source, property)
+      if (descriptor === undefined || !descriptor.enumerable) return undefined
+      return Reflect.get(source, property)
+    })
+    values.set(property, value)
+    return value
+  }
+  const readView = (source: unknown): unknown => {
+    if (source === null || typeof source !== 'object') return source
+    const existing = views.get(source)
+    if (existing !== undefined) return existing
+    const facade = Array.isArray(source) ? [] : Object.create(null) as object
+    const proxy = new Proxy(facade, {
+      get(_target, property) {
+        if (Array.isArray(source) && property === Symbol.iterator) {
+          return function* cachedValues() {
+            const length = readOnce(source, 'length') as number
+            for (let index = 0; index < length; index += 1) {
+              yield readView(readOnce(source, String(index)))
+            }
+          }
+        }
+        return readView(readOnce(source, property))
+      },
+    })
+    views.set(source, proxy)
+    return proxy
+  }
+  const charge = (count: number): void => {
+    entries += count
+    if (!Number.isSafeInteger(entries) || entries > SNAPSHOT_MAX_ENTRIES) {
+      failFacilityValidatorCardinality('document snapshot exceeds the traversal limit')
+    }
+  }
+  const clone = (source: unknown, depth: number): unknown => {
+    if (source === null || typeof source !== 'object') return source
+    if (depth > SNAPSHOT_MAX_DEPTH) {
+      failFacilityValidatorCardinality('document snapshot exceeds the nesting limit')
+    }
+    const existing = clones.get(source)
+    if (existing !== undefined) return existing
+    if (Array.isArray(source)) {
+      const length = readOnce(source, 'length') as number
+      charge(length)
+      const result = new Array(length)
+      clones.set(source, result)
+      for (let index = 0; index < length; index += 1) {
+        const key = String(index)
+        const enumerable = boundary(() => Object.prototype.propertyIsEnumerable.call(source, key))
+        if (enumerable) result[index] = clone(readOnce(source, key), depth + 1)
+      }
+      return result
+    }
+    const keys = boundary(() => Object.keys(source))
+    charge(keys.length)
+    const result = Object.create(null) as Record<string, unknown>
+    clones.set(source, result)
+    for (const key of keys) result[key] = clone(readOnce(source, key), depth + 1)
+    return result
+  }
+
+  preflightMapDocumentV3SectionGraphsV1(readView(input))
+  return clone(input, 0)
+}
+
+/** Internal constructor for already detached, bounded plain data. */
+export function createMapDocumentV3FromSnapshot(content: MapDocumentV3Content): MapDocumentV3 {
   if (content.decks.length === 0) throw new TypeError('A map document must contain a deck')
   const base = createMapDocumentV2({
     id: content.id,
@@ -784,8 +906,14 @@ export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV
     }),
     locks: (content.locks ?? []).map(normalizeLock),
   }
-  validateMapDocumentV3(document)
+  validateMapDocumentV3Snapshot(document)
   return deepFreeze(document)
+}
+
+export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
+  return createMapDocumentV3FromSnapshot(
+    snapshotMapDocumentV3(content) as MapDocumentV3Content,
+  )
 }
 
 function assertUnique(values: readonly (string | StableId)[], label: string): void {
@@ -2005,8 +2133,7 @@ function validateSectionGraph(
   validateRoutes(deck, graph.sections, intervals, budget)
 }
 
-export function validateMapDocumentV3(document: MapDocumentV3): void {
-  preflightMapDocumentV3SectionGraphsV1(document)
+function validateMapDocumentV3Snapshot(document: MapDocumentV3): void {
   assertUnique([document.id, ...document.decks.map(value => value.id)], 'document or deck id')
   const budget = createFacilityCompilerWorkBudgetV1()
   for (const deck of document.decks) {
@@ -2016,6 +2143,11 @@ export function validateMapDocumentV3(document: MapDocumentV3): void {
     validateLayersV3(deck)
   }
   validateLocksV3(document)
+}
+
+export function validateMapDocumentV3(document: MapDocumentV3): void {
+  preflightMapDocumentV3SectionGraphsV1(document)
+  validateMapDocumentV3Snapshot(document)
 }
 
 export function compileFacilityPressureSkinV1(deck: MapDeckV3): MultiPolygon {

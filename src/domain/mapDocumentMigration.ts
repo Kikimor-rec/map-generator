@@ -8,7 +8,7 @@ import type {
   RouteAnchor,
 } from './mapDocumentV2'
 import {
-  createMapDocumentV3,
+  createMapDocumentV3FromSnapshot,
   FACILITY_VALIDATOR_V1,
   type MapDeckV3Content,
   type MapDocumentV3,
@@ -134,12 +134,13 @@ function cloneLock(lock: MapLock): LockContent {
 }
 
 export function migrateMapDocumentV2ToV3(document: MapDocumentV2): MapDocumentV3 {
-  if (document.decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
+  const decks = document.decks
+  if (decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
     throw new TypeError(
       `facility-validator-cardinality-budget: document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`,
     )
   }
-  return createMapDocumentV3({
+  return createMapDocumentV3FromSnapshot({
     id: document.id,
     archetype: document.archetype,
     generatorVersion: document.generatorVersion,
@@ -161,7 +162,7 @@ export function migrateMapDocumentV2ToV3(document: MapDocumentV2): MapDocumentV3
       })),
     },
     locks: document.locks.map(cloneLock),
-    decks: document.decks.map(deck => ({
+    decks: decks.map(deck => ({
       id: deck.id,
       name: deck.name,
       level: deck.level,

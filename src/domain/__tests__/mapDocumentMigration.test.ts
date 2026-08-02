@@ -482,6 +482,24 @@ function pressureRouteDocument(): MapDocumentV2Content {
 }
 
 describe('migrateMapDocumentV2ToV3', () => {
+  it('caches the normalized V2 source decks array once', () => {
+    const source = createMapDocumentV2(pressureRouteDocument())
+    const decks = source.decks
+    const input = { ...source }
+    let reads = 0
+    Object.defineProperty(input, 'decks', {
+      enumerable: true,
+      get() {
+        reads += 1
+        if (reads === 1) return decks
+        throw new Error('migration reread source decks')
+      },
+    })
+
+    expect(migrateMapDocumentV2ToV3(input).decks).toHaveLength(decks.length)
+    expect(reads).toBe(1)
+  })
+
   it('detaches and preserves normalized V2 data while adding deterministic V3 defaults', () => {
     const v2 = createMapDocumentV2(pressureRouteDocument())
     const before = normalizedDocumentJson(v2)

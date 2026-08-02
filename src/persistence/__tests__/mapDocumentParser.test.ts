@@ -707,6 +707,70 @@ describe('MapDocument version dispatch', () => {
     expect(dispatched.document).not.toBe(fixture)
   })
 
+  it.each([
+    ['version-specific parser', parseMapDocumentV3],
+    ['generic parser', parseMapDocument],
+  ] as const)('reads top-level V3 decks once through the %s', (_label, parse) => {
+    const input = structuredClone(v3Fixture())
+    const decks = input.decks
+    let reads = 0
+    Object.defineProperty(input, 'decks', {
+      enumerable: true,
+      get() {
+        reads += 1
+        return reads === 1 ? decks : Array(17)
+      },
+    })
+
+    const result = parse(input)
+    expect(result.ok).toBe(true)
+    expect(reads).toBe(1)
+  })
+
+  it.each([
+    ['sections', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0].facilityAuthorship, 'sections', Array(33))
+    }],
+    ['connections', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0].facilityAuthorship, 'connections', Array(33))
+    }],
+    ['rooms', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0], 'rooms', Array(513))
+    }],
+    ['route paths', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0].routes[0], 'path', { points: Array(8_193), segmentIds: [] })
+    }],
+    ['route points', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0].routes[0].path, 'points', Array(8_193))
+    }],
+    ['zones', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0], 'zonePolygons', Array(32_769))
+    }],
+    ['pressure', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0], 'pressure', { compartments: Array(32_769), interlockGroups: [] })
+    }],
+    ['layers', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
+      next(input.decks[0], 'layers', Array(32_769))
+    }],
+  ] as const)('uses one bounded snapshot value for nested V3 %s', (_label, install) => {
+    const input = structuredClone(v3Fixture())
+    let reads = 0
+    install(input, (target, key, secondValue) => {
+      const firstValue = (target as Record<string, unknown>)[key]
+      Object.defineProperty(target, key, {
+        enumerable: true,
+        get() {
+          reads += 1
+          return reads === 1 ? firstValue : secondValue
+        },
+      })
+    })
+
+    const result = parseMapDocumentV3(input)
+    expect(result.ok).toBe(true)
+    expect(reads).toBe(1)
+  })
+
   it('leaves malformed V3 structure to addressable Zod diagnostics', () => {
     const result = parseMapDocumentV3({})
 
@@ -834,7 +898,7 @@ describe('MapDocument version dispatch', () => {
     expect(result).toEqual({
       ok: false,
       diagnostics: [expect.objectContaining({
-        code: 'boundary_error',
+        code: 'semantic_validation',
         message: expect.stringContaining('facility-validator-cardinality-budget'),
       })],
     })
@@ -904,7 +968,7 @@ describe('MapDocument version dispatch', () => {
     expect(result).toEqual({
       ok: false,
       diagnostics: [expect.objectContaining({
-        code: 'boundary_error',
+        code: 'semantic_validation',
         message: expect.stringContaining('facility-compiler-source-budget'),
       })],
     })
@@ -928,7 +992,7 @@ describe('MapDocument version dispatch', () => {
     expect(result).toEqual({
       ok: false,
       diagnostics: [expect.objectContaining({
-        code: 'boundary_error',
+        code: 'semantic_validation',
         message: expect.stringContaining('facility-validator-cardinality-budget'),
       })],
     })
@@ -952,7 +1016,7 @@ describe('MapDocument version dispatch', () => {
     expect(result).toEqual({
       ok: false,
       diagnostics: [expect.objectContaining({
-        code: 'boundary_error',
+        code: 'semantic_validation',
         message: expect.stringContaining('facility-validator-cardinality-budget'),
       })],
     })

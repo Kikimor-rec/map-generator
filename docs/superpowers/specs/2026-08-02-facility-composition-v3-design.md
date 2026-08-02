@@ -476,11 +476,12 @@ FACILITY_VALIDATOR_V1 = {
 `maxDecks` applies to every public V3 document, including a V2 document after
 migration. Deck 17 rejects by container length before any deck element getter,
 normalization, or Zod nested traversal. Generic dispatch reads only `format` and
-`schemaVersion`, then for V2 reads and caches the top-level `decks` property
+`schemaVersion`, caches those values into the V3 read-once snapshot, then for V2
+reads and caches the top-level `decks` property
 exactly once and checks that cached array's length before V2 Zod or any deck
 element. A first-read getter failure remains a root `boundary_error`; a stateful
 second value cannot alter or evade the cached cardinality decision. Direct V2
-migration checks the same length before `decks.map` or deck
+migration checks the same cached array length before mapping that array or deck
 element access. The explicit `parseMapDocumentV2` compatibility API remains V2-
 specific and accepts 17 otherwise valid V2 decks; generic V3 adoption rejects
 them with `semantic_validation` and `facility-validator-cardinality-budget`.
@@ -493,9 +494,12 @@ array/ring lengths first: source 33 rejects before a source or portal is read,
 and compiler storage plus validator vertex totals reject before point-coordinate
 traversal. The section-graph-specific caps do not apply to envelope-authored
 decks produced by V2 migration. Missing, null, or wrong-type nested shapes defer
-to strict Zod
-diagnostics at their exact paths; only property access that actually throws is
-reported as a root boundary error. Preflight treats sibling collections
+to strict Zod diagnostics at their exact paths. Public V3 create/parser build one
+bounded, detached plain-data snapshot; preflight, strict Zod and trusted
+normalization all consume it rather than rereading the hostile source. Property
+access that actually throws is reported as root `boundary_error`; deliberate
+validator cardinality and compiler source/live-storage/work budget rejection is
+root `semantic_validation`. Preflight treats sibling collections
 independently: a malformed source array, polygon outer ring, route path, route
 points, pressure field, or layer field cannot suppress a present array length
 that normalization or Zod will traverse.

@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import {
-  createMapDocumentV3,
+  createMapDocumentV3FromSnapshot,
   createMapDocumentV2,
   FACILITY_VALIDATOR_V1,
   MAP_DOCUMENT_V2_FORMAT,
@@ -8,7 +8,8 @@ import {
   MAP_DOCUMENT_V2_UNITS,
   MAP_DOCUMENT_V3_SCHEMA_VERSION,
   migrateMapDocumentV2ToV3,
-  preflightMapDocumentV3SectionGraphsV1,
+  MapDocumentV3BoundaryAccessError,
+  snapshotMapDocumentV3,
   type MapDocumentV2,
   type MapDocumentV2Content,
   type MapDocumentV3,
@@ -606,31 +607,54 @@ export function parseMapDocumentV2Json(text: string): ParseResult {
   }
 }
 
-export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
+function parseMapDocumentV3ReadOnce(
+  input: unknown,
+  rootValues?: ReadonlyMap<string, unknown>,
+): MapDocumentParseResult {
+  let snapshot: unknown
   try {
-    preflightMapDocumentV3SectionGraphsV1(input)
-    const parsed = mapDocumentV3Schema.safeParse(input)
-    if (!parsed.success) {
-      return { ok: false, diagnostics: zodDiagnostics(parsed.error) }
+    snapshot = snapshotMapDocumentV3(input, rootValues)
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{
+        code: error instanceof MapDocumentV3BoundaryAccessError
+          ? 'boundary_error'
+          : 'semantic_validation',
+        path: [],
+        message: errorMessage(error),
+      }],
     }
+  }
 
-    try {
-      return {
-        ok: true,
-        document: createMapDocumentV3(parsed.data satisfies MapDocumentV3Content),
-      }
-    } catch (error) {
-      return {
-        ok: false,
-        diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
-      }
+  let parsed: ReturnType<typeof mapDocumentV3Schema.safeParse>
+  try {
+    parsed = mapDocumentV3Schema.safeParse(snapshot)
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
+    }
+  }
+  if (!parsed.success) {
+    return { ok: false, diagnostics: zodDiagnostics(parsed.error) }
+  }
+
+  try {
+    return {
+      ok: true,
+      document: createMapDocumentV3FromSnapshot(parsed.data satisfies MapDocumentV3Content),
     }
   } catch (error) {
     return {
       ok: false,
-      diagnostics: [{ code: 'boundary_error', path: [], message: errorMessage(error) }],
+      diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
     }
   }
+}
+
+export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
+  return parseMapDocumentV3ReadOnce(input)
 }
 
 export function parseMapDocument(input: unknown): MapDocumentParseResult {
@@ -652,7 +676,12 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
         }],
       }
     }
-    if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) return parseMapDocumentV3(input)
+    if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) {
+      return parseMapDocumentV3ReadOnce(input, new Map<string, unknown>([
+        ['format', format],
+        ['schemaVersion', schemaVersion],
+      ]))
+    }
     if (schemaVersion === MAP_DOCUMENT_V2_SCHEMA_VERSION) {
       const decks = candidate.decks
       if (Array.isArray(decks) && decks.length > FACILITY_VALIDATOR_V1.maxDecks) {

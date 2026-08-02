@@ -610,6 +610,39 @@ describe('MapDocumentV3', () => {
     expect(deckReads).toBe(0)
   })
 
+  it('creates from one bounded top-level decks snapshot', () => {
+    const source = cloneFixture()
+    const decks = source.decks
+    let reads = 0
+    Object.defineProperty(source, 'decks', {
+      enumerable: true,
+      get() {
+        reads += 1
+        return reads === 1 ? decks : Array(17)
+      },
+    })
+
+    expect(createMapDocumentV3(source).decks).toHaveLength(1)
+    expect(reads).toBe(1)
+  })
+
+  it('creates from one bounded nested route-points snapshot', () => {
+    const source = cloneFixture()
+    const path = source.decks[0].routes![0].path
+    const points = path.points
+    let reads = 0
+    Object.defineProperty(path, 'points', {
+      enumerable: true,
+      get() {
+        reads += 1
+        return reads === 1 ? points : Array(8_193)
+      },
+    })
+
+    expect(createMapDocumentV3(source).decks[0].routes[0].path.points).toHaveLength(points.length)
+    expect(reads).toBe(1)
+  })
+
   it('charges route points across all section-graph decks to one traversal budget', () => {
     const routes = [{ path: { points: Array(8_192) } }]
     const decks = Array.from({ length: 4 }, () => ({
