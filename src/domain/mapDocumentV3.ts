@@ -1174,6 +1174,37 @@ function geometryContained(inner: MultiPolygon, outer: MultiPolygon): boolean {
   return true
 }
 
+function checkedContainmentWork(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new FacilityCompilerError(
+      'facility-compiler-work-budget',
+      'room containment work exceeds safe integer range',
+    )
+  }
+  return value
+}
+
+function roomContainmentWorkV1(inner: MultiPolygon, outer: MultiPolygon): number {
+  const edgeCount = (geometry: MultiPolygon): number => checkedContainmentWork(
+    rings(geometry).reduce((sum, ring) => checkedContainmentWork(sum + ring.length), 0),
+  )
+  const innerEdges = edgeCount(inner)
+  const outerEdges = edgeCount(outer)
+  const outerHoles = checkedContainmentWork(
+    outer.polygons.reduce(
+      (sum, polygon) => checkedContainmentWork(sum + (polygon.holes ?? []).length),
+      0,
+    ),
+  )
+  // Per inner edge: vertex classification, boundary edge-pair scan, at most
+  // 2O+1 midpoint classifications, and outer-hole ownership classification.
+  return checkedContainmentWork(innerEdges * checkedContainmentWork(
+    checkedContainmentWork(2 * outerEdges)
+      + checkedContainmentWork(checkedContainmentWork(2 * outerEdges + 1) * outerEdges)
+      + outerHoles,
+  ))
+}
+
 function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
   const first = orientation(a, b, c)
   const second = orientation(a, b, d)
@@ -1951,7 +1982,9 @@ function validateSectionGraph(
         `facility-compiler-unsupported-geometry: polygon room ${room.id} has an unsupported boundary threshold`,
       )
     }
-    if (!geometryContained(roomGeometry(room), section.geometry)) {
+    const geometry = roomGeometry(room)
+    consumeFacilityCompilerWorkV1(budget, roomContainmentWorkV1(geometry, section.geometry))
+    if (!geometryContained(geometry, section.geometry)) {
       throw new TypeError(`room-outside-facility-section: room ${room.id}, section ${section.id}`)
     }
   }

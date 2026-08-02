@@ -464,7 +464,16 @@ src/
 - `validateMapDocumentV3` создаёт один compiler work budget до deck loop и
   передаёт его всем section-graph decks. Constructor/parser raw preflight
   отклоняет deck 17 по длине до чтения deck element или Zod normalization;
-  migrated V2 documents проходят тот же public V3 cap после migration.
+  generic V2 dispatch применяет тот же length-only cap после чтения dispatch
+  fields, но до V2 Zod и чтения deck element. Direct V2 migration проверяет
+  `decks.length` до `.map()`. Version-specific `parseMapDocumentV2` сохраняет
+  V2 compatibility contract и принимает 17 корректных decks; generic V3
+  adoption отклоняет их. Room containment также расходует общий document budget
+  до каждого exact scan. Для `I` room outer+hole edges, `O` section outer+hole
+  edges и `H` section holes charge равен
+  `I * (2O + (2O + 1) * O + H)`: vertex classifications, edge-pair boundary
+  scans, worst-case midpoint classifications и hole ownership classifications.
+  Все операции checked-safe; rooms списываются cumulatively.
 - Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
   compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:

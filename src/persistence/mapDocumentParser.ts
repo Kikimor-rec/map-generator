@@ -2,6 +2,7 @@ import { z } from 'zod'
 import {
   createMapDocumentV3,
   createMapDocumentV2,
+  FACILITY_VALIDATOR_V1,
   MAP_DOCUMENT_V2_FORMAT,
   MAP_DOCUMENT_V2_SCHEMA_VERSION,
   MAP_DOCUMENT_V2_UNITS,
@@ -634,7 +635,11 @@ export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
 
 export function parseMapDocument(input: unknown): MapDocumentParseResult {
   try {
-    const candidate = input as { readonly format?: unknown; readonly schemaVersion?: unknown }
+    const candidate = input as {
+      readonly format?: unknown
+      readonly schemaVersion?: unknown
+      readonly decks?: unknown
+    }
     const format = candidate?.format
     const schemaVersion = candidate?.schemaVersion
     if (format !== MAP_DOCUMENT_V2_FORMAT) {
@@ -649,6 +654,17 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
     }
     if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) return parseMapDocumentV3(input)
     if (schemaVersion === MAP_DOCUMENT_V2_SCHEMA_VERSION) {
+      if (Array.isArray(candidate.decks)
+        && candidate.decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
+        return {
+          ok: false,
+          diagnostics: [{
+            code: 'semantic_validation',
+            path: [],
+            message: `facility-validator-cardinality-budget: document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`,
+          }],
+        }
+      }
       const parsed = parseMapDocumentV2(input)
       if (!parsed.ok) return parsed
       try {

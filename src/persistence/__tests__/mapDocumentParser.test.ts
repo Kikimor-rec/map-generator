@@ -1027,6 +1027,63 @@ describe('MapDocument version dispatch', () => {
     })
   })
 
+  it('rejects generic V2 deck 17 from raw length before reading a deck element', () => {
+    const input = structuredClone(v2DeckLimitFixture(1))
+    let deckReads = 0
+    input.decks = new Proxy(Array(17), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          deckReads += 1
+          throw new Error('generic V2 dispatch must not read a deck element')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as unknown as typeof input.decks
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(deckReads).toBe(0)
+  })
+
+  it('rejects direct V2 migration from deck length before reading a deck element', () => {
+    const input = structuredClone(v2DeckLimitFixture(1))
+    let deckReads = 0
+    let mapReads = 0
+    input.decks = new Proxy(Array(17), {
+      get(target, property, receiver) {
+        if (property === 'map') {
+          mapReads += 1
+          throw new Error('direct V2 migration must not call decks.map')
+        }
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          deckReads += 1
+          throw new Error('direct V2 migration must not read a deck element')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as unknown as typeof input.decks
+
+    expect(() => migrateMapDocumentV2ToV3(input)).toThrow(
+      'facility-validator-cardinality-budget',
+    )
+    expect(mapReads).toBe(0)
+    expect(deckReads).toBe(0)
+  })
+
+  it('keeps version-specific V2 parsing compatible with 17 valid decks', () => {
+    const result = parseMapDocumentV2(v2DeckLimitFixture(17))
+
+    expect(result).toMatchObject({ ok: true, document: { schemaVersion: 2 } })
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+    expect(result.document.decks).toHaveLength(17)
+  })
+
   it('contains hostile generic dispatch access and reads only dispatch fields', () => {
     const hostileGetter = Object.defineProperty({}, 'format', {
       get() {

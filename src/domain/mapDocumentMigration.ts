@@ -9,6 +9,7 @@ import type {
 } from './mapDocumentV2'
 import {
   createMapDocumentV3,
+  FACILITY_VALIDATOR_V1,
   type MapDeckV3Content,
   type MapDocumentV3,
   type MapDocumentV3Content,
@@ -133,6 +134,11 @@ function cloneLock(lock: MapLock): LockContent {
 }
 
 export function migrateMapDocumentV2ToV3(document: MapDocumentV2): MapDocumentV3 {
+  if (document.decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
+    throw new TypeError(
+      `facility-validator-cardinality-budget: document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`,
+    )
+  }
   return createMapDocumentV3({
     id: document.id,
     archetype: document.archetype,

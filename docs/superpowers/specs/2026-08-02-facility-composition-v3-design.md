@@ -475,7 +475,13 @@ FACILITY_VALIDATOR_V1 = {
 
 `maxDecks` applies to every public V3 document, including a V2 document after
 migration. Deck 17 rejects by container length before any deck element getter,
-normalization, or Zod nested traversal. The last cap aggregates room
+normalization, or Zod nested traversal. Generic dispatch reads only `format` and
+`schemaVersion`, then for V2 checks raw `decks.length` before V2 Zod or any deck
+element. Direct V2 migration checks the same length before `decks.map` or deck
+element access. The explicit `parseMapDocumentV2` compatibility API remains V2-
+specific and accepts 17 otherwise valid V2 decks; generic V3 adoption rejects
+them with `semantic_validation` and `facility-validator-cardinality-budget`.
+The last cap aggregates room
 polygon/rectangle vertices, structural-void vertices, and route points per
 section-graph deck. Raw preflight runs at the
 start of public construction, before V3 Zod parsing, and before direct
@@ -518,6 +524,21 @@ This reserves capsule/ownership scans plus worst-case section-boundary candidate
 and portal-event work. Ordered transition compiler calls consume additionally.
 Internal, connection-only, and crossing routes all use the same non-resettable
 validation budget; dependency-index classifications similarly share one budget.
+
+Every section-graph room containment check also consumes from that validation
+budget before exact geometry access. Let `I` be all room outer/hole edges, `O`
+all owning-section outer/hole edges, and `H` the owning section's hole count.
+Checked safe arithmetic reserves:
+
+```text
+I * (2O + (2O + 1) * O + H)
+```
+
+The first `I*O` covers room-vertex classifications, the second covers room-edge
+against section-edge boundary scans, `I*(2O+1)*O` covers the worst-case midpoint
+classifications induced by boundary parameters, and `I*H` covers section-hole
+ownership classifications against room geometry. Charges accumulate across all
+rooms and decks; exhaustion rejects before the first unreserved containment scan.
 
 These limits bound synchronous compiler-v1 work. Async or worker compilation
 requires a separate design and is not implied by this V3 foundation.

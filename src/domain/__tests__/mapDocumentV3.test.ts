@@ -234,6 +234,62 @@ function cloneFixture(): MapDocumentV3Content {
   return structuredClone(sectionGraphContent())
 }
 
+function subdividedRectangle(size: number): MultiPolygon {
+  const outer = []
+  for (let x = 0; x < size; x += U) outer.push({ x, y: 0 })
+  for (let y = 0; y < size; y += U) outer.push({ x: size, y })
+  for (let x = size; x > 0; x -= U) outer.push({ x, y: size })
+  for (let y = size; y > 0; y -= U) outer.push({ x: 0, y })
+  return { polygons: [{ outer, holes: [] }] }
+}
+
+function roomContainmentBudgetContent(roomCount: number): MapDocumentV3Content {
+  const section = {
+    id: 'containment-section',
+    role: 'habitation',
+    geometry: subdividedRectangle(32 * U),
+  }
+  const rooms = Array.from({ length: roomCount }, (_, index) => ({
+    id: `containment-room-${index}`,
+    type: 'quarters',
+    name: `Room ${index}`,
+    geometry: { kind: 'rect' as const, x: U, y: U, width: U, height: U },
+    ports: [],
+    exterior: false,
+    tags: [],
+    facilitySectionId: section.id,
+  }))
+  return {
+    id: 'containment-budget-document',
+    archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] },
+    locks: [],
+    decks: [{
+      id: 'containment-budget-deck',
+      name: 'Containment Budget',
+      level: 0,
+      facilityEnvelope: {
+        id: 'containment-envelope',
+        archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections: [section], connections: [] }),
+      },
+      facilityAuthorship: {
+        kind: 'section-graph', compilerVersion: 1, sections: [section], connections: [],
+      },
+      structuralVoids: [], zonePolygons: [], rooms, doors: [], routes: [], junctions: [],
+      layers: [{
+        id: 'containment-layer', role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: 'containment-envelope' },
+          { kind: 'facilitySection', id: section.id },
+          ...rooms.map(room => ({ kind: 'room' as const, id: room.id })),
+        ],
+      }],
+    }],
+  }
+}
+
 function cumulativeContainerGeometry(onEntryRead: () => void): unknown {
   const holes = new Proxy(Array(64), {
     get(target, property, receiver) {
@@ -847,6 +903,39 @@ describe('MapDocumentV3', () => {
       id: 'multi-deck-budget-document',
       decks: [first.decks[0], second.decks[0]],
     })).toThrow('facility-compiler-work-budget')
+  })
+
+  it('meters room containment cumulatively before the first over-limit geometry scan', () => {
+    const withinBudget = createMapDocumentV3(roomContainmentBudgetContent(250))
+    const deck = withinBudget.decks[0]
+    const lastRoom = structuredClone(deck.rooms[0])
+    lastRoom.id = 'containment-room-250'
+    let pointReads = 0
+    const outer = new Proxy(rectangle(U, U, U, U).polygons[0].outer, {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          pointReads += 1
+          throw new Error('over-limit room geometry must not be scanned')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    })
+    lastRoom.geometry = { kind: 'polygon', geometry: { polygons: [{ outer, holes: [] }] } }
+    const layer = deck.layers[0]
+    const overBudget = {
+      ...withinBudget,
+      decks: [{
+        ...deck,
+        rooms: [...deck.rooms, lastRoom],
+        layers: [{
+          ...layer,
+          elements: [...layer.elements, { kind: 'room' as const, id: lastRoom.id }],
+        }],
+      }],
+    }
+
+    expect(() => validateMapDocumentV3(overBudget)).toThrow('facility-compiler-work-budget')
+    expect(pointReads).toBe(0)
   })
 
   it('accepts a normal multi-deck section graph within document budgets', () => {
