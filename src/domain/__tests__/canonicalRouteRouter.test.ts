@@ -1377,6 +1377,49 @@ describe('direct canonical path routing', () => {
     expect(positions(routeDirectCanonicalPath({ deck, route, start, end }))).toEqual([start, end])
   })
 
+  it('does not charge stale queue entries against the meaningful-work boundary', () => {
+    const start = { x: 2 * U, y: 2 * U }
+    const lockedPosition = { x: 4 * U, y: 4 * U }
+    const fixture = (tailEdges: number) => {
+      const end = { x: (4 + tailEdges) * U, y: 4 * U }
+      const oldPositions = [
+        start,
+        { x: U, y: 2 * U },
+        { x: U, y: 5 * U },
+        { x: 5 * U, y: 5 * U },
+        { x: 5 * U, y: 4 * U },
+        lockedPosition,
+        end,
+      ]
+      const base = directRouteDeck(oldPositions, {
+        envelope: canonicalRectangle(U, U, (5 + tailEdges) * U, 6 * U),
+      })
+      return withRoutePath(base.deck, base.route.path.points.map((point, index) => ({
+        ...point,
+        locked: index === oldPositions.length - 2,
+      })))
+    }
+    const exact = fixture(EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS - 11)
+    const over = fixture(EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS - 10)
+    const exactEnd = exact.route.path.points.at(-1)!.position
+    const overEnd = over.route.path.points.at(-1)!.position
+
+    expect(positions(routeDirectCanonicalPath({
+      ...exact, start, end: exactEnd,
+    }))).toEqual([start, { x: 4 * U, y: 2 * U }, lockedPosition, exactEnd])
+    expect(routeDirectCanonicalPath({
+      ...over, start, end: overEnd,
+    })).toMatchObject({
+      ok: false,
+      code: 'route-no-path',
+      message: 'Canonical routing search budget exhausted for route route-direct',
+      context: {
+        reason: 'obstacle',
+        span: { start: lockedPosition, end: overEnd },
+      },
+    })
+  })
+
   it('fails when the shared budget expires before every legal connector pair is evaluated', () => {
     const edgeCount = EXPECTED_CANONICAL_ROUTE_MAX_EXPANSIONS
     const start = { x: 2 * U + 1, y: 2 * U + 1 }
@@ -1618,6 +1661,58 @@ function fractionalRoomPortDeck(document: MapDocumentV2): MapDeck {
 
 describe('dirty canonical room rerouting', () => {
   const isolatedCache = () => createCanonicalRoutingGeometryCache()
+
+  it('reserves imported automatic IDs while replacing two dirty routes in lexical order', () => {
+    const generatedBase = stableId('path-point-route-collision-only-reroute-718d90c4-1')
+    const source = createDirectRerouteFixture({ collisionOnlyRoute: true })
+    const sourceDeck = source.decks[0]
+    const original = normalizeMapDocumentV2({
+      ...source,
+      decks: [{
+        ...sourceDeck,
+        routes: sourceDeck.routes.map(route => route.id === 'route-direct'
+          ? {
+              ...route,
+              path: {
+                kind: 'orthogonal' as const,
+                points: [
+                  route.path.points[0],
+                  {
+                    id: generatedBase,
+                    position: { x: 8 * U, y: 5 * U },
+                    locked: false,
+                  },
+                  route.path.points.at(-1)!,
+                ],
+                segmentIds: [stableId('direct-imported-a'), stableId('direct-imported-b')],
+              },
+            }
+          : route),
+      }],
+    })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 4 * U, y: 0 })
+    const first = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+    const second = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(first.ok).toBe(true)
+    if (!first.ok) throw new Error(first.message)
+    expect(first.dirtyRouteIds).toEqual(['route-collision-only', 'route-direct'])
+    for (const routeId of first.dirtyRouteIds) {
+      const route = first.deck.routes.find(candidateRoute => candidateRoute.id === routeId)!
+      expectCanonicalPath(route.path)
+      const candidateRoute = candidate.routes.find(routeCandidate => routeCandidate.id === routeId)!
+      expect(route.path).not.toEqual(candidateRoute.path)
+    }
+    const earlier = first.deck.routes.find(route => route.id === 'route-collision-only')!
+    expect(earlier.path.points[1].id).toBe(`${generatedBase}-1`)
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first))
+    const resultIds = mapDeckStableIds(first.deck)
+    expect(new Set(resultIds).size).toBe(resultIds.length)
+  })
 
   it('reroutes the sorted union of attached and new-collision routes only', () => {
     const original = createDirectRerouteFixture({ collisionOnlyRoute: true })
