@@ -1,12 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createFacilityDependencyIndex,
   createMapDependencyIndex,
   createMapDocumentV2,
+  createMapDocumentV3,
   stableId,
   type MapDeckContent,
   type MapDocumentV2Content,
+  type MapDocumentV3Content,
   type StableId,
 } from '..'
+import { compileFacilityEnvelopeV1 } from '../facilityEnvelopeCompiler'
 
 const rectangle = {
   polygons: [
@@ -335,6 +339,171 @@ function documentContent(): MapDocumentV2Content {
   }
 }
 
+const U = 256
+
+function facilityRectangle(x: number, y: number, width: number, height: number) {
+  return {
+    polygons: [{
+      outer: [
+        { x, y },
+        { x: x + width, y },
+        { x: x + width, y: y + height },
+        { x, y: y + height },
+      ],
+      holes: [],
+    }],
+  }
+}
+
+function facilityDocumentContent(): MapDocumentV3Content {
+  const sections = [
+    {
+      id: 'section-a',
+      role: 'habitat',
+      geometry: facilityRectangle(0, 0, 6 * U, 8 * U),
+      pressureCompartmentId: 'pressure-a',
+    },
+    {
+      id: 'section-b',
+      role: 'engineering',
+      geometry: facilityRectangle(10 * U, 0, 6 * U, 8 * U),
+      pressureCompartmentId: 'pressure-b',
+    },
+  ]
+  const connections = [
+    {
+      id: 'connection-z',
+      kind: 'covered-link' as const,
+      geometry: facilityRectangle(6 * U, 5 * U, 4 * U, 2 * U),
+      pressureCompartmentId: 'pressure-b',
+      from: {
+        id: 'portal-z-a', sectionId: 'section-a', position: { x: 6 * U, y: 6 * U },
+        width: 2 * U, pressureBoundary: false,
+      },
+      to: {
+        id: 'portal-z-b', sectionId: 'section-b', position: { x: 10 * U, y: 6 * U },
+        width: 2 * U, pressureBoundary: false,
+      },
+    },
+    {
+      id: 'connection-a',
+      kind: 'covered-link' as const,
+      geometry: facilityRectangle(6 * U, U, 4 * U, 2 * U),
+      pressureCompartmentId: 'pressure-b',
+      from: {
+        id: 'portal-a-a', sectionId: 'section-a', position: { x: 6 * U, y: 2 * U },
+        width: 2 * U, pressureBoundary: false,
+      },
+      to: {
+        id: 'portal-a-b', sectionId: 'section-b', position: { x: 10 * U, y: 2 * U },
+        width: 2 * U, pressureBoundary: false,
+      },
+    },
+  ]
+  const routes = [
+    {
+      id: 'route-z-internal',
+      start: { x: U, y: 4 * U },
+      end: { x: 3 * U, y: 4 * U },
+    },
+    {
+      id: 'route-crossing',
+      start: { x: 4 * U, y: 2 * U },
+      end: { x: 12 * U, y: 2 * U },
+    },
+    {
+      id: 'route-a-internal',
+      start: { x: U, y: 3 * U },
+      end: { x: 3 * U, y: 3 * U },
+    },
+  ].map(route => ({
+    id: route.id,
+    kind: 'corridor',
+    layerId: 'layer',
+    width: U,
+    clearance: 0,
+    startAnchor: { kind: 'free' as const, position: route.start },
+    endAnchor: { kind: 'free' as const, position: route.end },
+    path: {
+      kind: 'orthogonal' as const,
+      points: [
+        { id: `${route.id}-start`, position: route.start, locked: false },
+        { id: `${route.id}-end`, position: route.end, locked: false },
+      ],
+      segmentIds: [`${route.id}-segment`],
+    },
+    linkedRouteIds: [],
+    profile: {
+      version: 1 as const,
+      purpose: 'crew',
+      traversalMode: 'walk',
+      exposure: 'interior' as const,
+      hazardRoles: [],
+      scenarioRoles: [],
+    },
+  }))
+  return {
+    id: 'facility-document',
+    archetype: 'ship',
+    provenance: { source: 'test', sourceVersion: '1', stages: [] },
+    decks: [{
+      id: 'facility-deck',
+      name: 'Facility Deck',
+      level: 0,
+      facilityEnvelope: {
+        id: 'facility-envelope',
+        archetype: 'ship',
+        geometry: compileFacilityEnvelopeV1({ sections, connections }),
+      },
+      facilityAuthorship: { kind: 'section-graph', compilerVersion: 1, sections, connections },
+      rooms: [
+        {
+          id: 'room-z', type: 'quarters', name: 'Z',
+          geometry: { kind: 'rect', x: U, y: U, width: U, height: U },
+          ports: [], facilitySectionId: 'section-a', pressureCompartmentId: 'pressure-a',
+        },
+        {
+          id: 'room-a', type: 'quarters', name: 'A',
+          geometry: { kind: 'rect', x: 3 * U, y: U, width: U, height: U },
+          ports: [], facilitySectionId: 'section-a', pressureCompartmentId: 'pressure-a',
+        },
+      ],
+      routes,
+      pressure: {
+        version: 2,
+        outsideCompartmentId: 'pressure-b',
+        externalEnvironment: 'vacuum',
+        compartments: [
+          {
+            id: 'pressure-b', label: 'Outside', kind: 'exterior', nominalState: 'vacuum',
+            roomIds: [], facilitySectionIds: ['section-b'],
+            facilityConnectionIds: ['connection-z', 'connection-a'],
+          },
+          {
+            id: 'pressure-a', label: 'Inside', kind: 'pressurized', nominalState: 'pressurized',
+            roomIds: ['room-z', 'room-a'], facilitySectionIds: ['section-a'],
+            facilityConnectionIds: [],
+          },
+        ],
+        exteriorHatchDoorIds: [],
+        interlockGroups: [],
+      },
+      layers: [{
+        id: 'layer', role: 'structure', name: 'Structure', visible: true, locked: false,
+        opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: 'facility-envelope' },
+          ...sections.map(value => ({ kind: 'facilitySection' as const, id: value.id })),
+          ...connections.map(value => ({ kind: 'facilityConnection' as const, id: value.id })),
+          { kind: 'room', id: 'room-z' },
+          { kind: 'room', id: 'room-a' },
+          ...routes.map(value => ({ kind: 'route' as const, id: value.id })),
+        ],
+      }],
+    }],
+  }
+}
+
 describe('MapDependencyIndex', () => {
   it('keeps duplicate entity ids deck-scoped and derives direct anchor relationships', () => {
     const document = createMapDocumentV2(documentContent())
@@ -409,5 +578,40 @@ describe('MapDependencyIndex', () => {
     expect(() => (routes as StableId[]).push(stableId('mutated'))).toThrow()
     expect(() => (pressure.compartmentIds as StableId[]).sort()).toThrow()
     expect(index.routesAffectedByRoom(deckId, stableId('chamber'))).toEqual(routes)
+  })
+})
+
+describe('FacilityDependencyIndex', () => {
+  it('returns sorted section contents and routes for exact connection crossings', () => {
+    const document = createMapDocumentV3(facilityDocumentContent())
+    const index = createFacilityDependencyIndex(document)
+    const deckId = document.decks[0].id
+
+    expect(index.contentsOfSection(deckId, stableId('section-a'))).toEqual({
+      roomIds: ['room-a', 'room-z'],
+      connectionIds: ['connection-a', 'connection-z'],
+      whollyInternalRouteIds: ['route-a-internal', 'route-z-internal'],
+      crossingRouteIds: ['route-crossing'],
+      pressureCompartmentIds: ['pressure-a'],
+    })
+    expect(index.routesAffectedByConnection(deckId, stableId('connection-a'))).toEqual([
+      'route-crossing',
+    ])
+    expect(index.routesAffectedByConnection(deckId, stableId('connection-z'))).toEqual([])
+  })
+
+  it('returns deeply immutable values without exposing mutable collections', () => {
+    const document = createMapDocumentV3(facilityDocumentContent())
+    const index = createFacilityDependencyIndex(document)
+    const contents = index.contentsOfSection(document.decks[0].id, stableId('section-a'))
+
+    expect(Object.isFrozen(index)).toBe(true)
+    expect(Object.isFrozen(contents)).toBe(true)
+    expect(Object.isFrozen(contents.roomIds)).toBe(true)
+    expect(Object.isFrozen(index.routesAffectedByConnection(
+      document.decks[0].id,
+      stableId('connection-a')
+    ))).toBe(true)
+    expect(() => (contents.crossingRouteIds as StableId[]).push(stableId('mutated'))).toThrow()
   })
 })

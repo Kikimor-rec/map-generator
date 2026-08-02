@@ -935,6 +935,12 @@ interface RouteBoundaryEvent extends RouteDistancePoint {
   readonly matches: readonly PortalInterval[]
 }
 
+export interface FacilityRouteClassification {
+  readonly whollyInternalSectionIds: readonly StableId[]
+  readonly crossingSectionIds: readonly StableId[]
+  readonly connectionIds: readonly StableId[]
+}
+
 function routeVertices(route: RouteV3): RouteDistancePoint[] {
   const result: RouteDistancePoint[] = [{ distance: 0n, position: route.path.points[0].position }]
   let distance = 0n
@@ -1112,83 +1118,137 @@ function assertTransitionCapsule(
   }
 }
 
+function classifyFacilityRouteWithIntervals(
+  deck: MapDeckV3,
+  route: RouteV3,
+  sections: readonly FacilitySection[],
+  intervals: readonly PortalInterval[],
+): FacilityRouteClassification {
+  const padding = routeSafetyPadding(route)
+  for (let index = 0; index < route.path.points.length - 1; index += 1) {
+    const start = route.path.points[index].position
+    const end = route.path.points[index + 1].position
+    if (!capsuleInsideGeometry(start, end, padding, deck.facilityEnvelope.geometry)) {
+      throw new TypeError(`Route ${route.id} route capsule is outside facility geometry`)
+    }
+    const blockingVoid = deck.structuralVoids.find(value =>
+      !value.traversable && capsuleIntersectsGeometry(start, end, padding, value.geometry)
+    )
+    if (blockingVoid) {
+      throw new TypeError(`Route ${route.id} route capsule intersects structural void ${blockingVoid.id}`)
+    }
+  }
+  const events = routeBoundaryEvents(route, sections, intervals, padding)
+  let open: { readonly event: RouteBoundaryEvent; readonly interval: PortalInterval } | undefined
+  for (const event of events) {
+    assertRoutePortalLattice(route, event)
+    const connectionIds = new Set(event.matches.map(match => match.connection.id))
+    if (connectionIds.size !== 1) {
+      throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
+    }
+    if (event.leaving.length > 0 && event.entering.length > 0) {
+      if (open || event.matches.length !== 2) {
+        throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
+      }
+      const connection = event.matches[0].connection
+      const geometry = compileFacilityEnvelopeV1({
+        sections: [event.leaving[0], event.entering[0]],
+        connections: [connection],
+      })
+      assertTransitionCapsule(route, event, event, padding, geometry)
+      continue
+    }
+    if (event.leaving.length > 0) {
+      if (open || event.matches.length !== 1) {
+        throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
+      }
+      open = { event, interval: event.matches[0] }
+      continue
+    }
+    if (!open) {
+      throw new TypeError(
+        `Route ${route.id} must begin and end within a facility section; unmatched entering event`,
+      )
+    }
+    if (event.matches.length !== 1
+      || event.matches[0].connection.id !== open.interval.connection.id) {
+      throw new TypeError(`Route ${route.id} switches its ordered facility connection`)
+    }
+    const geometry = compileFacilityEnvelopeV1({
+      sections: [open.event.leaving[0], event.entering[0]],
+      connections: [open.interval.connection],
+    })
+    assertTransitionCapsule(route, open.event, event, padding, geometry)
+    open = undefined
+  }
+  if (open) {
+    throw new TypeError(
+      `Route ${route.id} must begin and end within a facility section; unmatched leaving event`,
+    )
+  }
+  if (events.length > 0) {
+    const start = route.path.points[0].position
+    const end = route.path.points[route.path.points.length - 1].position
+    const startOwners = sections.filter(section => pointInGeometryExact(start, section.geometry))
+    const endOwners = sections.filter(section => pointInGeometryExact(end, section.geometry))
+    if (startOwners.length !== 1 || endOwners.length !== 1) {
+      throw new TypeError(`Route ${route.id} must begin and end within a facility section`)
+    }
+  }
+
+  const crossingSectionIds = new Set(events.flatMap(event =>
+    [...event.leaving, ...event.entering].map(section => section.id)
+  ))
+  const whollyInternalSectionIds = events.length === 0
+    ? sections.filter(section => route.path.points.slice(0, -1).every((point, index) =>
+        capsuleInsideGeometry(
+          point.position,
+          route.path.points[index + 1].position,
+          padding,
+          section.geometry,
+        )
+      )).map(section => section.id)
+    : []
+  return Object.freeze({
+    whollyInternalSectionIds: Object.freeze(whollyInternalSectionIds.sort()),
+    crossingSectionIds: Object.freeze([...crossingSectionIds].sort()),
+    connectionIds: Object.freeze([
+      ...new Set(events.flatMap(event => event.matches.map(match => match.connection.id))),
+    ].sort()),
+  })
+}
+
+export function classifyFacilityRoute(
+  deck: MapDeckV3,
+  route: RouteV3,
+): FacilityRouteClassification {
+  if (deck.facilityAuthorship.kind !== 'section-graph') {
+    return Object.freeze({
+      whollyInternalSectionIds: Object.freeze([]),
+      crossingSectionIds: Object.freeze([]),
+      connectionIds: Object.freeze([]),
+    })
+  }
+  const sections = new Map(deck.facilityAuthorship.sections.map(section => [section.id, section]))
+  const intervals = deck.facilityAuthorship.connections.flatMap(connection => [
+    portalInterval(connection.from, connection, sections.get(connection.from.sectionId)!),
+    portalInterval(connection.to, connection, sections.get(connection.to.sectionId)!),
+  ])
+  return classifyFacilityRouteWithIntervals(
+    deck,
+    route,
+    deck.facilityAuthorship.sections,
+    intervals,
+  )
+}
+
 function validateRoutes(
   deck: MapDeckV3,
   sections: readonly FacilitySection[],
   intervals: readonly PortalInterval[],
 ): void {
   for (const route of deck.routes) {
-    const padding = routeSafetyPadding(route)
-    for (let index = 0; index < route.path.points.length - 1; index += 1) {
-      const start = route.path.points[index].position
-      const end = route.path.points[index + 1].position
-      if (!capsuleInsideGeometry(start, end, padding, deck.facilityEnvelope.geometry)) {
-        throw new TypeError(`Route ${route.id} route capsule is outside facility geometry`)
-      }
-      const blockingVoid = deck.structuralVoids.find(value =>
-        !value.traversable && capsuleIntersectsGeometry(start, end, padding, value.geometry)
-      )
-      if (blockingVoid) {
-        throw new TypeError(`Route ${route.id} route capsule intersects structural void ${blockingVoid.id}`)
-      }
-    }
-    const events = routeBoundaryEvents(route, sections, intervals, padding)
-    let open: { readonly event: RouteBoundaryEvent; readonly interval: PortalInterval } | undefined
-    for (const event of events) {
-      assertRoutePortalLattice(route, event)
-      const connectionIds = new Set(event.matches.map(match => match.connection.id))
-      if (connectionIds.size !== 1) {
-        throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
-      }
-      if (event.leaving.length > 0 && event.entering.length > 0) {
-        if (open || event.matches.length !== 2) {
-          throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
-        }
-        const connection = event.matches[0].connection
-        const geometry = compileFacilityEnvelopeV1({
-          sections: [event.leaving[0], event.entering[0]],
-          connections: [connection],
-        })
-        assertTransitionCapsule(route, event, event, padding, geometry)
-        continue
-      }
-      if (event.leaving.length > 0) {
-        if (open || event.matches.length !== 1) {
-          throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
-        }
-        open = { event, interval: event.matches[0] }
-        continue
-      }
-      if (!open) {
-        throw new TypeError(
-          `Route ${route.id} must begin and end within a facility section; unmatched entering event`,
-        )
-      }
-      if (event.matches.length !== 1
-        || event.matches[0].connection.id !== open.interval.connection.id) {
-        throw new TypeError(`Route ${route.id} switches its ordered facility connection`)
-      }
-      const geometry = compileFacilityEnvelopeV1({
-        sections: [open.event.leaving[0], event.entering[0]],
-        connections: [open.interval.connection],
-      })
-      assertTransitionCapsule(route, open.event, event, padding, geometry)
-      open = undefined
-    }
-    if (open) {
-      throw new TypeError(
-        `Route ${route.id} must begin and end within a facility section; unmatched leaving event`,
-      )
-    }
-    if (events.length > 0) {
-      const start = route.path.points[0].position
-      const end = route.path.points[route.path.points.length - 1].position
-      const startOwners = sections.filter(section => pointInGeometryExact(start, section.geometry))
-      const endOwners = sections.filter(section => pointInGeometryExact(end, section.geometry))
-      if (startOwners.length !== 1 || endOwners.length !== 1) {
-        throw new TypeError(`Route ${route.id} must begin and end within a facility section`)
-      }
-    }
+    classifyFacilityRouteWithIntervals(deck, route, sections, intervals)
   }
 }
 

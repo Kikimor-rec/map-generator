@@ -1,4 +1,9 @@
 import type { MapDocumentV2, StableId } from './mapDocumentV2'
+import {
+  classifyFacilityRoute,
+  type MapDeckV3,
+  type MapDocumentV3,
+} from './mapDocumentV3'
 
 export interface PressureImpact {
   readonly compartmentIds: readonly StableId[]
@@ -13,6 +18,19 @@ export interface MapDependencyIndex {
   routesAffectedByRoute(deckId: StableId, routeId: StableId): readonly StableId[]
   pressureAffectedByRoom(deckId: StableId, roomId: StableId): PressureImpact
   pressureAffectedByDoor(deckId: StableId, doorId: StableId): PressureImpact
+}
+
+export interface FacilitySectionContents {
+  readonly roomIds: readonly StableId[]
+  readonly connectionIds: readonly StableId[]
+  readonly whollyInternalRouteIds: readonly StableId[]
+  readonly crossingRouteIds: readonly StableId[]
+  readonly pressureCompartmentIds: readonly StableId[]
+}
+
+export interface FacilityDependencyIndex {
+  contentsOfSection(deckId: StableId, sectionId: StableId): FacilitySectionContents
+  routesAffectedByConnection(deckId: StableId, connectionId: StableId): readonly StableId[]
 }
 
 interface DeckDependencyIndex {
@@ -30,6 +48,13 @@ const EMPTY_PRESSURE = Object.freeze({
   compartmentIds: EMPTY_IDS,
   interlockGroupIds: EMPTY_IDS,
 }) satisfies PressureImpact
+const EMPTY_FACILITY_SECTION_CONTENTS = Object.freeze({
+  roomIds: EMPTY_IDS,
+  connectionIds: EMPTY_IDS,
+  whollyInternalRouteIds: EMPTY_IDS,
+  crossingRouteIds: EMPTY_IDS,
+  pressureCompartmentIds: EMPTY_IDS,
+}) satisfies FacilitySectionContents
 
 function addDependency(
   index: Map<StableId, Set<StableId>>,
@@ -189,4 +214,60 @@ export function createMapDependencyIndex(document: MapDocumentV2): MapDependency
       decks.get(deckId)?.doorPressure.get(doorId) ?? EMPTY_PRESSURE,
   }
   return Object.freeze(index)
+}
+
+interface FacilityDeckDependencyIndex {
+  readonly sections: ReadonlyMap<StableId, FacilitySectionContents>
+  readonly connectionRoutes: ReadonlyMap<StableId, readonly StableId[]>
+}
+
+function buildFacilityDeckIndex(deck: MapDeckV3): FacilityDeckDependencyIndex {
+  if (deck.facilityAuthorship.kind !== 'section-graph') {
+    return { sections: new Map(), connectionRoutes: new Map() }
+  }
+  const graph = deck.facilityAuthorship
+  const routeClassifications = deck.routes.map(route => ({
+    route,
+    classification: classifyFacilityRoute(deck, route),
+  }))
+  return {
+    sections: new Map(graph.sections.map(section => [section.id, Object.freeze({
+      roomIds: sortedIds(deck.rooms
+        .filter(room => room.facilitySectionId === section.id)
+        .map(room => room.id)),
+      connectionIds: sortedIds(graph.connections
+        .filter(connection => connection.from.sectionId === section.id
+          || connection.to.sectionId === section.id)
+        .map(connection => connection.id)),
+      whollyInternalRouteIds: sortedIds(routeClassifications
+        .filter(({ classification }) =>
+          classification.whollyInternalSectionIds.includes(section.id))
+        .map(({ route }) => route.id)),
+      crossingRouteIds: sortedIds(routeClassifications
+        .filter(({ classification }) => classification.crossingSectionIds.includes(section.id))
+        .map(({ route }) => route.id)),
+      pressureCompartmentIds: sortedIds(deck.pressure?.compartments
+        .filter(compartment => compartment.facilitySectionIds.includes(section.id))
+        .map(compartment => compartment.id) ?? EMPTY_IDS),
+    })])),
+    connectionRoutes: new Map(graph.connections.map(connection => [
+      connection.id,
+      sortedIds(routeClassifications
+        .filter(({ classification }) => classification.connectionIds.includes(connection.id))
+        .map(({ route }) => route.id)),
+    ])),
+  }
+}
+
+/** Builds immutable, deck-scoped facility queries from an already validated V3 document. */
+export function createFacilityDependencyIndex(
+  document: MapDocumentV3,
+): FacilityDependencyIndex {
+  const decks = new Map(document.decks.map(deck => [deck.id, buildFacilityDeckIndex(deck)]))
+  return Object.freeze({
+    contentsOfSection: (deckId: StableId, sectionId: StableId) =>
+      decks.get(deckId)?.sections.get(sectionId) ?? EMPTY_FACILITY_SECTION_CONTENTS,
+    routesAffectedByConnection: (deckId: StableId, connectionId: StableId) =>
+      decks.get(deckId)?.connectionRoutes.get(connectionId) ?? EMPTY_IDS,
+  })
 }
