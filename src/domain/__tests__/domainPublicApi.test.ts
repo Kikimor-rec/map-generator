@@ -5,8 +5,15 @@ import {
   compileFacilityEnvelopeV1,
   validateFacilityCompilerInputV1,
 } from '..'
+import * as domainApi from '..'
 
 describe('domain public API', () => {
+  it('does not export V3 snapshot internals', () => {
+    expect(domainApi).not.toHaveProperty('createMapDocumentV3FromSnapshot')
+    expect(domainApi).not.toHaveProperty('snapshotMapDocumentV3')
+    expect(domainApi).not.toHaveProperty('MapDocumentV3BoundaryAccessError')
+  })
+
   it('exports the facility compiler v1 boundary', () => {
     const input = {
       sections: [{

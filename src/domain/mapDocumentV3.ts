@@ -776,6 +776,7 @@ export function snapshotMapDocumentV3(
       throw new MapDocumentV3BoundaryAccessError(error)
     }
   }
+  const isArray = (value: object): boolean => boundary(() => Array.isArray(value))
   const readOnce = (source: object, property: PropertyKey): unknown => {
     let values = cache.get(source)
     if (values === undefined) {
@@ -789,7 +790,7 @@ export function snapshotMapDocumentV3(
       return value
     }
     const value = boundary(() => {
-      if (Array.isArray(source) && property === 'length') return source.length
+      if (isArray(source) && property === 'length') return (source as unknown[]).length
       const descriptor = Object.getOwnPropertyDescriptor(source, property)
       if (descriptor === undefined || !descriptor.enumerable) return undefined
       return Reflect.get(source, property)
@@ -801,10 +802,11 @@ export function snapshotMapDocumentV3(
     if (source === null || typeof source !== 'object') return source
     const existing = views.get(source)
     if (existing !== undefined) return existing
-    const facade = Array.isArray(source) ? [] : Object.create(null) as object
+    const sourceIsArray = isArray(source)
+    const facade = sourceIsArray ? [] : Object.create(null) as object
     const proxy = new Proxy(facade, {
       get(_target, property) {
-        if (Array.isArray(source) && property === Symbol.iterator) {
+        if (sourceIsArray && property === Symbol.iterator) {
           return function* cachedValues() {
             const length = readOnce(source, 'length') as number
             for (let index = 0; index < length; index += 1) {
@@ -831,7 +833,7 @@ export function snapshotMapDocumentV3(
     }
     const existing = clones.get(source)
     if (existing !== undefined) return existing
-    if (Array.isArray(source)) {
+    if (isArray(source)) {
       const length = readOnce(source, 'length') as number
       charge(length)
       const result = new Array(length)
@@ -910,6 +912,7 @@ export function createMapDocumentV3FromSnapshot(content: MapDocumentV3Content): 
   return deepFreeze(document)
 }
 
+/** Accepts already materialized plain JSON-compatible content. */
 export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
   return createMapDocumentV3FromSnapshot(
     snapshotMapDocumentV3(content) as MapDocumentV3Content,

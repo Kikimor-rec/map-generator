@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  createMapDocumentV3FromSnapshot,
   createMapDocumentV2,
   FACILITY_VALIDATOR_V1,
   MAP_DOCUMENT_V2_FORMAT,
@@ -8,13 +7,16 @@ import {
   MAP_DOCUMENT_V2_UNITS,
   MAP_DOCUMENT_V3_SCHEMA_VERSION,
   migrateMapDocumentV2ToV3,
-  MapDocumentV3BoundaryAccessError,
-  snapshotMapDocumentV3,
   type MapDocumentV2,
   type MapDocumentV2Content,
   type MapDocumentV3,
   type MapDocumentV3Content,
 } from '../domain'
+import {
+  MapDocumentV3BoundaryAccessError,
+  createMapDocumentV3FromSnapshot,
+  snapshotMapDocumentV3,
+} from '../domain/mapDocumentV3Internal'
 
 export type DiagnosticPath = readonly (string | number)[]
 
@@ -31,6 +33,8 @@ export type ParseResult =
 export type MapDocumentParseResult =
   | { readonly ok: true; readonly document: MapDocumentV3 }
   | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
+
+export const MAX_MAP_DOCUMENT_JSON_CHARACTERS = 16 * 1024 * 1024
 
 const semanticString = z.string().refine(value => value.trim().length > 0, 'Must not be empty')
 const stableIdSchema = semanticString.refine(
@@ -568,6 +572,7 @@ function errorMessage(error: unknown): string {
   }
 }
 
+/** Parses already materialized plain JSON-compatible V2 data. */
 export function parseMapDocumentV2(input: unknown): ParseResult {
   try {
     const parsed = mapDocumentV2Schema.safeParse(input)
@@ -597,6 +602,8 @@ export function parseMapDocumentV2(input: unknown): ParseResult {
 }
 
 export function parseMapDocumentV2Json(text: string): ParseResult {
+  const oversized = oversizedJsonDiagnostic(text)
+  if (oversized !== undefined) return oversized
   try {
     return parseMapDocumentV2(JSON.parse(text))
   } catch (error) {
@@ -605,6 +612,21 @@ export function parseMapDocumentV2Json(text: string): ParseResult {
       diagnostics: [{ code: 'invalid_json', path: [], message: errorMessage(error) }],
     }
   }
+}
+
+function oversizedJsonDiagnostic(
+  text: string,
+): { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] } | undefined {
+  return text.length > MAX_MAP_DOCUMENT_JSON_CHARACTERS
+    ? {
+        ok: false,
+        diagnostics: [{
+          code: 'document-json-size-budget',
+          path: [],
+          message: `Map document JSON exceeds ${MAX_MAP_DOCUMENT_JSON_CHARACTERS} characters`,
+        }],
+      }
+    : undefined
 }
 
 function parseMapDocumentV3ReadOnce(
@@ -653,10 +675,25 @@ function parseMapDocumentV3ReadOnce(
   }
 }
 
+/** Parses already materialized plain JSON-compatible V3 data. */
 export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
   return parseMapDocumentV3ReadOnce(input)
 }
 
+export function parseMapDocumentV3Json(text: string): MapDocumentParseResult {
+  const oversized = oversizedJsonDiagnostic(text)
+  if (oversized !== undefined) return oversized
+  try {
+    return parseMapDocumentV3(JSON.parse(text))
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'invalid_json', path: [], message: errorMessage(error) }],
+    }
+  }
+}
+
+/** Dispatches already materialized plain JSON-compatible document data. */
 export function parseMapDocument(input: unknown): MapDocumentParseResult {
   try {
     const candidate = input as {
@@ -721,7 +758,10 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
   }
 }
 
+/** Bounded untrusted persistence boundary for version-dispatched document JSON. */
 export function parseMapDocumentJson(text: string): MapDocumentParseResult {
+  const oversized = oversizedJsonDiagnostic(text)
+  if (oversized !== undefined) return oversized
   try {
     return parseMapDocument(JSON.parse(text))
   } catch (error) {

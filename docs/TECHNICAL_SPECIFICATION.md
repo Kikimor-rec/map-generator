@@ -441,12 +441,17 @@ src/
   malformed source arrays, polygon `outer`, route `path`/`points` или другие
   sibling fields не скрывают lengths, которые Zod затем обойдёт. Обычные
   missing/null/wrong-type nested shapes с bounded siblings остаются строгими Zod
-  diagnostics по точному пути. Public V3 create/parser сначала строят один
-  bounded read-once plain-data snapshot: preflight, Zod и trusted normalization
-  больше не читают hostile source. Stateful getters/proxies therefore cannot
-  replace a validated value in a later phase. Только реальное исключение доступа
-  к property становится root `boundary_error`; deliberate cardinality, source,
-  live-storage и work-budget rejection становится root `semantic_validation`.
+  diagnostics по точному пути. Security boundary persistence import is JSON text:
+  `parseMapDocumentJson`, `parseMapDocumentV2Json` и `parseMapDocumentV3Json`
+  отклоняют более `16 * 1024 * 1024` characters до `JSON.parse` с
+  `document-json-size-budget`. Object parsers и `createMapDocumentV3` принимают
+  уже materialized plain JSON-compatible data. Они сохраняют read-once ordinary
+  getter values и best-effort root `boundary_error` для caught access failures,
+  но не обещают CPU/allocation bounds или one-read structural traps для hostile
+  Proxy `ownKeys`/descriptors. Deliberate cardinality, source, live-storage и
+  work-budget rejection становится root `semantic_validation`. Trusted snapshot
+  construction доступен только через internal domain path и не экспортируется
+  public `src/domain` barrel.
   Envelope-authored migrated V2 decks не ограничиваются section-graph-specific
   nested/entity/work caps, но после migration подчиняются общему V3
   `maxDecks: 16`.
@@ -486,7 +491,7 @@ src/
   `purpose = V2 Route.kind`, `traversalMode: 'walk'`, `exposure: 'interior'`,
   без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.
 - Строгие APIs: `parseMapDocumentV2`, `parseMapDocumentV2Json`,
-  `parseMapDocumentV3`, `parseMapDocument`, `parseMapDocumentJson`,
+  `parseMapDocumentV3`, `parseMapDocumentV3Json`, `parseMapDocument`, `parseMapDocumentJson`,
   `serializeMapDocumentV2`, `serializeMapDocumentV3`. Dispatch мигрирует
   корректный V2 в detached V3, но это ещё не production editor runtime cutover.
 - Реализованы V2/V3 `normalizedDocumentJson`/`normalizedDocumentHash` и

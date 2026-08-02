@@ -8,11 +8,13 @@ import {
   type MapDocumentV3,
 } from '../../domain'
 import {
+  MAX_MAP_DOCUMENT_JSON_CHARACTERS,
   parseMapDocument,
   parseMapDocumentJson,
   parseMapDocumentV2,
   parseMapDocumentV2Json,
   parseMapDocumentV3,
+  parseMapDocumentV3Json,
   prepareDocumentImport,
   serializeMapDocumentV2,
   serializeMapDocumentV3,
@@ -422,6 +424,36 @@ describe('MapDocumentV2 persistence boundary', () => {
   })
 
   it.each([
+    ['V2 JSON parser', parseMapDocumentV2Json],
+    ['V3 JSON parser', parseMapDocumentV3Json],
+    ['generic JSON parser', parseMapDocumentJson],
+  ] as const)('rejects oversized text before JSON parsing in the %s', (_label, parse) => {
+    const result = parse(' '.repeat(MAX_MAP_DOCUMENT_JSON_CHARACTERS + 1))
+
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [{
+        code: 'document-json-size-budget',
+        path: [],
+        message: `Map document JSON exceeds ${MAX_MAP_DOCUMENT_JSON_CHARACTERS} characters`,
+      }],
+    })
+  })
+
+  it.each([
+    ['V2 JSON parser', parseMapDocumentV2Json],
+    ['V3 JSON parser', parseMapDocumentV3Json],
+    ['generic JSON parser', parseMapDocumentJson],
+  ] as const)('lets at-limit malformed text reach JSON.parse in the %s', (_label, parse) => {
+    const result = parse(`${' '.repeat(MAX_MAP_DOCUMENT_JSON_CHARACTERS - 1)}{`)
+
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({ code: 'invalid_json', path: [] })],
+    })
+  })
+
+  it.each([
     ['format', 'other-format'],
     ['schemaVersion', 3],
     ['archetype', 'moon'],
@@ -608,6 +640,20 @@ describe('MapDocumentV2 persistence boundary', () => {
     ])
   })
 
+  it.each([
+    ['V2 parser', parseMapDocumentV2],
+    ['V3 parser', parseMapDocumentV3],
+    ['generic parser', parseMapDocument],
+  ] as const)('contains revoked proxies at the %s object boundary', (_label, parse) => {
+    const revoked = Proxy.revocable({}, {})
+    revoked.revoke()
+
+    expect(parse(revoked.proxy)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({ code: 'boundary_error', path: [] })],
+    })
+  })
+
   it('passes duplicate IDs and dangling references through semantic validation', () => {
     const duplicate = fixtureRecord()
     const decks = duplicate.decks
@@ -752,7 +798,7 @@ describe('MapDocument version dispatch', () => {
     ['layers', (input: MapDocumentV3, next: (target: object, key: string, value: unknown) => void) => {
       next(input.decks[0], 'layers', Array(32_769))
     }],
-  ] as const)('uses one bounded snapshot value for nested V3 %s', (_label, install) => {
+  ] as const)('uses one snapshot value for an ordinary nested V3 %s getter', (_label, install) => {
     const input = structuredClone(v3Fixture())
     let reads = 0
     install(input, (target, key, secondValue) => {
@@ -1307,6 +1353,10 @@ describe('MapDocument version dispatch', () => {
     expect(reparsed.ok).toBe(true)
     if (!reparsed.ok) throw new Error(JSON.stringify(reparsed.diagnostics))
     expect(reparsed.document).toEqual(v3Fixture())
+    expect(parseMapDocumentV3Json(serialized)).toMatchObject({
+      ok: true,
+      document: { schemaVersion: 3 },
+    })
     expect(serializeMapDocumentV3(reparsed.document)).toBe(serialized)
   })
 })

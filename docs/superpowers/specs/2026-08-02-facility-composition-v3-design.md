@@ -494,12 +494,17 @@ array/ring lengths first: source 33 rejects before a source or portal is read,
 and compiler storage plus validator vertex totals reject before point-coordinate
 traversal. The section-graph-specific caps do not apply to envelope-authored
 decks produced by V2 migration. Missing, null, or wrong-type nested shapes defer
-to strict Zod diagnostics at their exact paths. Public V3 create/parser build one
-bounded, detached plain-data snapshot; preflight, strict Zod and trusted
-normalization all consume it rather than rereading the hostile source. Property
-access that actually throws is reported as root `boundary_error`; deliberate
-validator cardinality and compiler source/live-storage/work budget rejection is
-root `semantic_validation`. Preflight treats sibling collections
+to strict Zod diagnostics at their exact paths. The untrusted persistence
+security boundary is JSON text: every generic or version-specific JSON parser
+rejects more than `16 * 1024 * 1024` characters before `JSON.parse` with
+`document-json-size-budget`. Object parsers and constructors accept already
+materialized plain JSON-compatible values. Their snapshot preserves ordinary
+getter values across preflight, strict Zod and normalization and contains caught
+access exceptions as root `boundary_error` best-effort, but does not promise
+bounded or one-read behavior for hostile Proxy `ownKeys`/descriptor traps.
+Deliberate validator cardinality and compiler source/live-storage/work budget
+rejection is root `semantic_validation`. Trusted snapshot construction lives on
+an internal module path and is not part of the public domain barrel. Preflight treats sibling collections
 independently: a malformed source array, polygon outer ring, route path, route
 points, pressure field, or layer field cannot suppress a present array length
 that normalization or Zod will traverse.

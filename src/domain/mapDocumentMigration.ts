@@ -8,12 +8,12 @@ import type {
   RouteAnchor,
 } from './mapDocumentV2'
 import {
-  createMapDocumentV3FromSnapshot,
   FACILITY_VALIDATOR_V1,
   type MapDeckV3Content,
   type MapDocumentV3,
   type MapDocumentV3Content,
 } from './mapDocumentV3'
+import { createMapDocumentV3FromSnapshot } from './mapDocumentV3Internal'
 
 type GeometryContent = MapDeckV3Content['facilityEnvelope']['geometry']
 type RoomContent = NonNullable<MapDeckV3Content['rooms']>[number]
