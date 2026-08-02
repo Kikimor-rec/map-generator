@@ -443,7 +443,9 @@ src/
   missing/null/wrong-type nested shapes с bounded siblings остаются строгими Zod
   diagnostics по точному пути; реально throwing property getter остаётся root
   `boundary_error`.
-  Envelope-authored migrated V2 decks эти facility caps не ограничивают.
+  Envelope-authored migrated V2 decks не ограничиваются section-graph-specific
+  nested/entity/work caps, но после migration подчиняются общему V3
+  `maxDecks: 16`.
 - Endpoint throat helper до двух raster allocations дополнительно списывает
   `mask area * (section edges + connection edges + 1)` units: две
   point-in-ring rasterizations и один full-mask overlap scan. Для route с `S`

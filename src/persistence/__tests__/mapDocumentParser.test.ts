@@ -1,7 +1,10 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  createMapDocumentV2,
   createMapDocumentV3,
+  migrateMapDocumentV2ToV3,
+  type MapDocumentV2,
   type MapDocumentV3,
 } from '../../domain'
 import {
@@ -30,6 +33,56 @@ function fixtureRecord(): Record<string, unknown> {
     throw new Error('Canonical fixture must be an object')
   }
   return value
+}
+
+function v2DeckLimitFixture(deckCount: number): MapDocumentV2 {
+  return createMapDocumentV2({
+    id: `v2-${deckCount}-deck-document`,
+    archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v2', stages: [] },
+    locks: [],
+    decks: Array.from({ length: deckCount }, (_, index) => ({
+      id: `deck-${index}`,
+      name: `Deck ${index}`,
+      level: index,
+      facilityEnvelope: {
+        id: `envelope-${index}`,
+        archetype: 'station' as const,
+        geometry: rectangle(index * 16 * U, 0, 8 * U, 8 * U),
+      },
+      structuralVoids: [],
+      zonePolygons: [],
+      rooms: [{
+        id: `room-${index}`,
+        type: 'module',
+        name: `Room ${index}`,
+        geometry: {
+          kind: 'rect' as const,
+          x: index * 16 * U + U,
+          y: U,
+          width: 2 * U,
+          height: 2 * U,
+        },
+        ports: [],
+      }],
+      doors: [],
+      routes: [],
+      junctions: [],
+      layers: [{
+        id: `layer-${index}`,
+        role: 'structure',
+        name: `Structure ${index}`,
+        visible: true,
+        locked: false,
+        opacity: 1,
+        order: index,
+        elements: [
+          { kind: 'envelope' as const, id: `envelope-${index}` },
+          { kind: 'room' as const, id: `room-${index}` },
+        ],
+      }],
+    })),
+  })
 }
 
 function expectFailure(result: ReturnType<typeof parseMapDocumentV2>) {
@@ -933,6 +986,45 @@ describe('MapDocument version dispatch', () => {
     expect(dispatched).toMatchObject({ ok: true, document: { schemaVersion: 3 } })
     if (!dispatched.ok) throw new Error(JSON.stringify(dispatched.diagnostics))
     assertPreservedTreeIsIdentityDisjoint(versionSpecific.document, dispatched.document)
+  })
+
+  it('migrates 16 detached V2 decks and rejects deck 17 at the V3 boundary', () => {
+    const atLimit = v2DeckLimitFixture(16)
+    const migrated = migrateMapDocumentV2ToV3(atLimit)
+
+    expect(migrated.decks).toHaveLength(16)
+    expect(migrated.decks.map(deck => deck.id)).toEqual(
+      Array.from({ length: 16 }, (_, index) => `deck-${index}`),
+    )
+    migrated.decks.forEach((deck, index) => {
+      expect(deck).not.toBe(atLimit.decks[index])
+      expect(deck.facilityEnvelope).not.toBe(atLimit.decks[index].facilityEnvelope)
+    })
+
+    expect(() => migrateMapDocumentV2ToV3(v2DeckLimitFixture(17))).toThrow(
+      'facility-validator-cardinality-budget',
+    )
+  })
+
+  it('dispatches V2 deck limits as V3 success or a structured semantic diagnostic', () => {
+    const atLimit = parseMapDocument(v2DeckLimitFixture(16))
+    expect(atLimit).toMatchObject({
+      ok: true,
+      document: { schemaVersion: 3 },
+    })
+    if (!atLimit.ok) throw new Error(JSON.stringify(atLimit.diagnostics))
+    expect(atLimit.document.decks).toHaveLength(16)
+
+    const overLimitInput = v2DeckLimitFixture(17)
+    expect(() => parseMapDocument(overLimitInput)).not.toThrow()
+    expect(parseMapDocument(overLimitInput)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
   })
 
   it('contains hostile generic dispatch access and reads only dispatch fields', () => {
