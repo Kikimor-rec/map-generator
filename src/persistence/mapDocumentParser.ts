@@ -1,11 +1,16 @@
 import { z } from 'zod'
 import {
+  createMapDocumentV3,
   createMapDocumentV2,
   MAP_DOCUMENT_V2_FORMAT,
   MAP_DOCUMENT_V2_SCHEMA_VERSION,
   MAP_DOCUMENT_V2_UNITS,
+  MAP_DOCUMENT_V3_SCHEMA_VERSION,
+  migrateMapDocumentV2ToV3,
   type MapDocumentV2,
   type MapDocumentV2Content,
+  type MapDocumentV3,
+  type MapDocumentV3Content,
 } from '../domain'
 
 export type DiagnosticPath = readonly (string | number)[]
@@ -18,6 +23,10 @@ export interface ParseDiagnostic {
 
 export type ParseResult =
   | { readonly ok: true; readonly document: MapDocumentV2 }
+  | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
+
+export type MapDocumentParseResult =
+  | { readonly ok: true; readonly document: MapDocumentV3 }
   | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
 
 const semanticString = z.string().refine(value => value.trim().length > 0, 'Must not be empty')
@@ -347,6 +356,197 @@ const mapDocumentV2Schema = z.strictObject({
   }),
 })
 
+const facilitySectionSchema = z.strictObject({
+  id: stableIdSchema,
+  role: semanticString,
+  geometry: multiPolygonSchema,
+  pressureCompartmentId: stableIdSchema.optional(),
+})
+
+const facilityBoundaryPortalSchema = z.strictObject({
+  id: stableIdSchema,
+  sectionId: stableIdSchema,
+  position: pointSchema,
+  width: geometryUnitSchema.positive(),
+  pressureBoundary: z.boolean(),
+  pressureRole: z.literal('bulkhead').optional(),
+  fromCompartmentId: stableIdSchema.optional(),
+  toCompartmentId: stableIdSchema.optional(),
+  accessRole: semanticString.optional(),
+})
+
+const facilityConnectionSchema = z.strictObject({
+  id: stableIdSchema,
+  kind: z.enum(['sealed-neck', 'covered-link', 'exposed-link', 'buried-link']),
+  geometry: multiPolygonSchema,
+  pressureCompartmentId: stableIdSchema.optional(),
+  from: facilityBoundaryPortalSchema,
+  to: facilityBoundaryPortalSchema,
+})
+
+const facilityAuthorshipSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('envelope-authored') }),
+  z.strictObject({
+    kind: z.literal('section-graph'),
+    compilerVersion: z.literal(1),
+    sections: z.array(facilitySectionSchema),
+    connections: z.array(facilityConnectionSchema),
+  }),
+])
+
+const roomV3Schema = z.strictObject({
+  id: stableIdSchema,
+  type: semanticString,
+  name: semanticString,
+  geometry: roomGeometrySchema,
+  ports: z.array(
+    z.strictObject({
+      id: stableIdSchema,
+      side: z.enum(['north', 'east', 'south', 'west']),
+      offset: normalizedOffsetSchema,
+      mode: z.enum(['fixed', 'sliding']),
+      routeIds: z.array(stableIdSchema),
+      doorId: stableIdSchema.optional(),
+    })
+  ),
+  zoneId: stableIdSchema.optional(),
+  exterior: z.boolean(),
+  tags: z.array(semanticString),
+  circulationRole: semanticString.optional(),
+  pressureCompartmentId: stableIdSchema.optional(),
+  facilitySectionId: stableIdSchema.optional(),
+})
+
+const routeV3Schema = z.strictObject({
+  id: stableIdSchema,
+  kind: semanticString,
+  layerId: stableIdSchema,
+  width: geometryUnitSchema.positive(),
+  clearance: geometryUnitSchema.nonnegative(),
+  startAnchor: routeAnchorSchema,
+  endAnchor: routeAnchorSchema,
+  path: z.strictObject({
+    kind: z.literal('orthogonal'),
+    points: z.array(
+      z.strictObject({
+        id: stableIdSchema,
+        position: pointSchema,
+        locked: z.boolean(),
+      })
+    ).min(2),
+    segmentIds: z.array(stableIdSchema),
+  }),
+  linkedRouteIds: z.array(stableIdSchema),
+  profile: z.strictObject({
+    version: z.literal(1),
+    purpose: semanticString,
+    traversalMode: semanticString,
+    exposure: z.enum(['interior', 'covered', 'exposed', 'buried']),
+    accessRole: semanticString.optional(),
+    hazardRoles: z.array(semanticString),
+    scenarioRoles: z.array(semanticString),
+  }),
+})
+
+const pressureV3Schema = z.strictObject({
+  version: z.literal(2),
+  outsideCompartmentId: stableIdSchema,
+  externalEnvironment: z.enum(['vacuum', 'unknown']),
+  compartments: z.array(
+    z.strictObject({
+      id: stableIdSchema,
+      label: semanticString,
+      kind: z.enum(['exterior', 'pressurized', 'airlock']),
+      nominalState: z.enum(['vacuum', 'pressurized', 'cycling', 'unknown']),
+      roomIds: z.array(stableIdSchema),
+      facilitySectionIds: z.array(stableIdSchema),
+      facilityConnectionIds: z.array(stableIdSchema),
+    })
+  ),
+  exteriorHatchDoorIds: z.array(stableIdSchema),
+  interlockGroups: z.array(
+    z.strictObject({
+      id: stableIdSchema,
+      chamberRoomId: stableIdSchema,
+      innerDoorIds: z.array(stableIdSchema),
+      outerDoorId: stableIdSchema.optional(),
+    })
+  ),
+})
+
+const layerElementKindV3Schema = z.enum([
+  'envelope',
+  'structuralVoid',
+  'zone',
+  'facilitySection',
+  'facilityConnection',
+  'room',
+  'port',
+  'door',
+  'route',
+  'junction',
+])
+
+const layerV3Schema = z.strictObject({
+  id: stableIdSchema,
+  role: semanticString,
+  name: semanticString,
+  visible: z.boolean(),
+  locked: z.boolean(),
+  opacity: finiteNumberSchema.min(0).max(1),
+  order: geometryUnitSchema,
+  elements: z.array(z.strictObject({
+    kind: layerElementKindV3Schema,
+    id: stableIdSchema,
+  })),
+})
+
+const lockEntityKindV3Schema = z.enum([
+  'envelope',
+  'structuralVoid',
+  'zone',
+  'facilitySection',
+  'facilityConnection',
+  'room',
+  'port',
+  'door',
+  'route',
+  'junction',
+  'layer',
+])
+
+const lockTargetV3Schema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('document') }),
+  z.strictObject({ kind: z.literal('deck'), deckId: stableIdSchema }),
+  z.strictObject({
+    kind: z.literal('entity'),
+    deckId: stableIdSchema,
+    entityKind: lockEntityKindV3Schema,
+    entityId: stableIdSchema,
+  }),
+])
+
+const deckV3Schema = z.strictObject({
+  ...deckSchema.shape,
+  facilityAuthorship: facilityAuthorshipSchema,
+  rooms: z.array(roomV3Schema),
+  routes: z.array(routeV3Schema),
+  pressure: pressureV3Schema.optional(),
+  layers: z.array(layerV3Schema),
+})
+
+const mapDocumentV3Schema = z.strictObject({
+  ...mapDocumentV2Schema.shape,
+  schemaVersion: z.literal(MAP_DOCUMENT_V3_SCHEMA_VERSION),
+  decks: z.array(deckV3Schema).min(1),
+  locks: z.array(z.strictObject({
+    id: stableIdSchema,
+    scope: z.enum(['geometry', 'content', 'connections', 'routes', 'hull', 'style']),
+    target: lockTargetV3Schema,
+    reason: semanticString.optional(),
+  })),
+})
+
 function zodDiagnostics(error: z.ZodError): ParseDiagnostic[] {
   return error.issues.map(issue => ({
     code: issue.code,
@@ -404,6 +604,87 @@ export function parseMapDocumentV2Json(text: string): ParseResult {
   }
 }
 
+export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
+  try {
+    const parsed = mapDocumentV3Schema.safeParse(input)
+    if (!parsed.success) {
+      return { ok: false, diagnostics: zodDiagnostics(parsed.error) }
+    }
+
+    try {
+      return {
+        ok: true,
+        document: createMapDocumentV3(parsed.data satisfies MapDocumentV3Content),
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
+      }
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: errorMessage(error) }],
+    }
+  }
+}
+
+export function parseMapDocument(input: unknown): MapDocumentParseResult {
+  try {
+    const candidate = input as { readonly format?: unknown; readonly schemaVersion?: unknown }
+    const format = candidate?.format
+    const schemaVersion = candidate?.schemaVersion
+    if (format !== MAP_DOCUMENT_V2_FORMAT) {
+      return {
+        ok: false,
+        diagnostics: [{
+          code: 'unsupported_format',
+          path: ['format'],
+          message: `Unsupported map document format: ${String(format)}`,
+        }],
+      }
+    }
+    if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) return parseMapDocumentV3(input)
+    if (schemaVersion === MAP_DOCUMENT_V2_SCHEMA_VERSION) {
+      const parsed = parseMapDocumentV2(input)
+      if (!parsed.ok) return parsed
+      try {
+        return { ok: true, document: migrateMapDocumentV2ToV3(parsed.document) }
+      } catch (error) {
+        return {
+          ok: false,
+          diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
+        }
+      }
+    }
+    return {
+      ok: false,
+      diagnostics: [{
+        code: 'unsupported_version',
+        path: ['schemaVersion'],
+        message: `Unsupported map document schema version: ${String(schemaVersion)}`,
+      }],
+    }
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: errorMessage(error) }],
+    }
+  }
+}
+
+export function parseMapDocumentJson(text: string): MapDocumentParseResult {
+  try {
+    return parseMapDocument(JSON.parse(text))
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{ code: 'invalid_json', path: [], message: errorMessage(error) }],
+    }
+  }
+}
+
 /** Prepares a detached candidate; the optional current document is never read or mutated. */
 export function prepareDocumentImport(
   input: unknown,
@@ -419,4 +700,13 @@ export function serializeMapDocumentV2(document: MapDocumentV2): string {
     throw new TypeError(`Cannot serialize invalid MapDocumentV2: ${detail}`)
   }
   return `${JSON.stringify(prepared.document, null, 2)}\n`
+}
+
+export function serializeMapDocumentV3(document: MapDocumentV3): string {
+  const parsed = parseMapDocumentV3(document)
+  if (!parsed.ok) {
+    const detail = parsed.diagnostics.map(item => item.message).join('; ')
+    throw new TypeError(`Cannot serialize invalid MapDocumentV3: ${detail}`)
+  }
+  return `${JSON.stringify(parsed.document, null, 2)}\n`
 }

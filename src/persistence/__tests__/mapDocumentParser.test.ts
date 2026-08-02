@@ -1,10 +1,18 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
+  createMapDocumentV3,
+  type MapDocumentV3,
+} from '../../domain'
+import {
+  parseMapDocument,
+  parseMapDocumentJson,
   parseMapDocumentV2,
   parseMapDocumentV2Json,
+  parseMapDocumentV3,
   prepareDocumentImport,
   serializeMapDocumentV2,
+  serializeMapDocumentV3,
 } from '..'
 
 const fixtureText = readFileSync(
@@ -29,6 +37,66 @@ function expectFailure(result: ReturnType<typeof parseMapDocumentV2>) {
   if (result.ok) throw new Error('Expected parse failure')
   expect(() => JSON.stringify(result.diagnostics)).not.toThrow()
   return result.diagnostics
+}
+
+function v3Fixture(): MapDocumentV3 {
+  const geometry = {
+    polygons: [{
+      outer: [
+        { x: 0, y: 0 },
+        { x: 1024, y: 0 },
+        { x: 1024, y: 1024 },
+        { x: 0, y: 1024 },
+      ],
+      holes: [],
+    }],
+  }
+  return createMapDocumentV3({
+    id: 'v3-fixture',
+    archetype: 'ship',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] },
+    locks: [{
+      id: 'section-lock',
+      scope: 'geometry',
+      target: {
+        kind: 'entity',
+        deckId: 'deck-v3',
+        entityKind: 'facilitySection',
+        entityId: 'section-v3',
+      },
+    }],
+    decks: [{
+      id: 'deck-v3',
+      name: 'V3 Deck',
+      level: 0,
+      facilityEnvelope: { id: 'envelope-v3', archetype: 'ship', geometry },
+      facilityAuthorship: {
+        kind: 'section-graph',
+        compilerVersion: 1,
+        sections: [{ id: 'section-v3', role: 'command', geometry }],
+        connections: [],
+      },
+      structuralVoids: [],
+      zonePolygons: [],
+      rooms: [],
+      doors: [],
+      routes: [],
+      junctions: [],
+      layers: [{
+        id: 'layer-v3',
+        role: 'structure',
+        name: 'Structure',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        order: 0,
+        elements: [
+          { kind: 'envelope', id: 'envelope-v3' },
+          { kind: 'facilitySection', id: 'section-v3' },
+        ],
+      }],
+    }],
+  })
 }
 
 describe('MapDocumentV2 persistence boundary', () => {
@@ -332,5 +400,89 @@ describe('MapDocumentV2 persistence boundary', () => {
     invalid.schemaVersion = 999
     expect(prepareDocumentImport(invalid, currentResult.document).ok).toBe(false)
     expect(serializeMapDocumentV2(currentResult.document)).toBe(currentBefore)
+  })
+})
+
+describe('MapDocument version dispatch', () => {
+  it('strictly parses a V3 section graph', () => {
+    const result = parseMapDocumentV3(structuredClone(v3Fixture()))
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+    expect(result.document.schemaVersion).toBe(3)
+    expect(result.document).toEqual(v3Fixture())
+    expect(Object.isFrozen(result.document)).toBe(true)
+  })
+
+  it('rejects unknown V3 fields at the owning object', () => {
+    const input = structuredClone(v3Fixture()) as unknown as Record<string, unknown>
+    const decks = input.decks as Record<string, unknown>[]
+    const authorship = decks[0].facilityAuthorship as Record<string, unknown>
+    const sections = authorship.sections as Record<string, unknown>[]
+    sections[0].unexpected = true
+
+    const result = parseMapDocumentV3(input)
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('Expected strict V3 parse failure')
+    expect(result.diagnostics[0]).toEqual(expect.objectContaining({
+      code: 'unrecognized_keys',
+      path: ['decks', 0, 'facilityAuthorship', 'sections', 0],
+    }))
+  })
+
+  it('dispatches V2 through migration while the V2 API stays on V2', () => {
+    const dispatched = parseMapDocument(fixtureValue())
+    expect(dispatched).toMatchObject({ ok: true, document: { schemaVersion: 3 } })
+
+    const versionSpecific = parseMapDocumentV2(fixtureValue())
+    expect(versionSpecific).toMatchObject({ ok: true, document: { schemaVersion: 2 } })
+  })
+
+  it('returns the exact unsupported-version diagnostic', () => {
+    expect(parseMapDocument({ ...v3Fixture(), schemaVersion: 99 })).toEqual({
+      ok: false,
+      diagnostics: [{
+        code: 'unsupported_version',
+        path: ['schemaVersion'],
+        message: 'Unsupported map document schema version: 99',
+      }],
+    })
+  })
+
+  it('reports malformed JSON through the generic boundary without throwing', () => {
+    expect(() => parseMapDocumentJson('{"format":')).not.toThrow()
+    expect(parseMapDocumentJson('{"format":')).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({ code: 'invalid_json', path: [] })],
+    })
+  })
+
+  it('returns stale section graph failures as structured diagnostics', () => {
+    const input = structuredClone(v3Fixture())
+    input.decks[0].facilityEnvelope.geometry.polygons[0].outer[1].x = 768
+
+    expect(() => parseMapDocumentV3(input)).not.toThrow()
+    const result = parseMapDocumentV3(input)
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('Expected stale envelope failure')
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-envelope-stale'),
+      }),
+    ])
+  })
+
+  it('serializes V3 with one trailing newline and round-trips it', () => {
+    const serialized = serializeMapDocumentV3(v3Fixture())
+    expect(serialized.endsWith('\n')).toBe(true)
+    expect(serialized.endsWith('\n\n')).toBe(false)
+
+    const reparsed = parseMapDocumentJson(serialized)
+    expect(reparsed.ok).toBe(true)
+    if (!reparsed.ok) throw new Error(JSON.stringify(reparsed.diagnostics))
+    expect(reparsed.document).toEqual(v3Fixture())
+    expect(serializeMapDocumentV3(reparsed.document)).toBe(serialized)
   })
 })
