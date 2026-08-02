@@ -447,8 +447,9 @@ src/
   тот же non-resettable aggregate budget также для internal/connection-only routes.
   Remaining nested section-graph collection entries use one document-wide
   cumulative `maxGeometryVertices` ceiling before normalization traversal. This
-  includes provenance stages, locks, forbidden zones, room-port/door/junction
-  route IDs, route metadata, layers, and pressure references.
+  includes provenance stages, locks, forbidden zone polygon/ring entries and
+  adjacency constraints, room-port/door/junction route IDs, route metadata,
+  layers, and pressure references.
 - Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
   compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:

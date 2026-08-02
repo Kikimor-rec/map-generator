@@ -482,8 +482,9 @@ diagnostics at their exact paths; only property access that actually throws is
 reported as a root boundary error.
 Other nested section-graph collection entries share one document-wide `32,768`
 ceiling before normalization so bounded room/route counts cannot hide unbounded
-provenance stages, locks, forbidden zones, room-port/door/junction route IDs,
-route metadata, layer elements, or pressure references.
+provenance stages, locks, forbidden zone polygon/ring entries and adjacency
+constraints, room-port/door/junction route IDs, route metadata, layer elements,
+or pressure references.
 
 Endpoint throat validation consumes its normal compiler estimate, then before
 allocating its two independent masks consumes an additional exact conservative

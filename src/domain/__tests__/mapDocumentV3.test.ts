@@ -617,6 +617,41 @@ describe('MapDocumentV3', () => {
     expect(elementReads).toBe(0)
   })
 
+  it.each([
+    ['outer ring', (zone: Record<string, unknown>, values: unknown[]) => {
+      zone.geometry = { polygons: [{ outer: values, holes: [] }] }
+    }],
+    ['hole ring', (zone: Record<string, unknown>, values: unknown[]) => {
+      zone.geometry = { polygons: [{ outer: rectangle(0, 0, 2 * U, 2 * U).polygons[0].outer, holes: [values] }] }
+    }],
+    ['adjacency constraints', (zone: Record<string, unknown>, values: unknown[]) => {
+      zone.adjacencyConstraints = values
+    }],
+  ] as const)('rejects an oversized raw zone %s before reading an element', (_label, mutate) => {
+    const source = cloneFixture()
+    let elementReads = 0
+    const values = new Proxy(Array(32_769), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          elementReads += 1
+          throw new Error('oversized zone element must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    })
+    const zone: Record<string, unknown> = {
+      id: 'oversized-zone',
+      role: 'forbidden',
+      geometry: rectangle(0, 0, 2 * U, 2 * U),
+      adjacencyConstraints: [],
+    }
+    mutate(zone, values)
+    source.decks[0].zonePolygons = [zone] as never
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(elementReads).toBe(0)
+  })
+
   it('direct validation rejects 33 sources before stable-id source traversal', () => {
     const document = createMapDocumentV3(sectionGraphContent())
     const graph = document.decks[0].facilityAuthorship

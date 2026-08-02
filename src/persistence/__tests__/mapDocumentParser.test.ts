@@ -683,6 +683,38 @@ describe('MapDocument version dispatch', () => {
     expect(result.diagnostics.every(diagnostic => diagnostic.code !== 'boundary_error')).toBe(true)
   })
 
+  it.each([
+    ['null zone', (zone: Record<string, unknown>, zones: unknown[]) => {
+      zones[0] = null
+    }, ['decks', 0, 'zonePolygons', 0]],
+    ['missing zone geometry', (zone: Record<string, unknown>) => {
+      delete zone.geometry
+    }, ['decks', 0, 'zonePolygons', 0, 'geometry']],
+    ['invalid zone adjacency entry', (zone: Record<string, unknown>) => {
+      zone.adjacencyConstraints = [null]
+    }, ['decks', 0, 'zonePolygons', 0, 'adjacencyConstraints', 0]],
+  ] as const)('defers %s to its strict Zod path', (_label, mutate, path) => {
+    const input = structuredClone(v3Fixture())
+    const zone: Record<string, unknown> = {
+      id: 'malformed-zone',
+      role: 'forbidden',
+      geometry: rectangle(0, 0, 2 * U, 2 * U),
+      adjacencyConstraints: [],
+    }
+    const zones: unknown[] = [zone]
+    ;(input.decks[0] as unknown as { zonePolygons: unknown[] }).zonePolygons = zones
+    mutate(zone, zones)
+
+    const result = parseMapDocumentV3(input)
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('Expected malformed V3 zone failure')
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'invalid_type',
+      path: [...path],
+    }))
+    expect(result.diagnostics.every(diagnostic => diagnostic.code !== 'boundary_error')).toBe(true)
+  })
+
   it('contains an actually throwing V3 nested getter as a boundary error', () => {
     const input = structuredClone(v3Fixture())
     Object.defineProperty(input.decks[0].routes[0], 'path', {

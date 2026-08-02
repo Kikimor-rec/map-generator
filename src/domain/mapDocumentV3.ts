@@ -470,6 +470,30 @@ function rawMultiPolygonVertexCount(value: unknown, label: string): number {
   return total
 }
 
+function rawMultiPolygonTraversalCount(value: unknown, label: string): number {
+  const geometry = rawRecord(value)
+  if (geometry === undefined) return 0
+  const polygons = rawArray(geometry.polygons)
+  if (polygons === undefined) return 0
+  let total = checkedValidatorCount(0, polygons.length, label)
+  for (let polygonIndex = 0; polygonIndex < polygons.length; polygonIndex += 1) {
+    const polygon = rawRecord(polygons[polygonIndex])
+    if (polygon === undefined) continue
+    const outer = rawArray(polygon.outer)
+    if (outer === undefined) continue
+    total = checkedValidatorCount(total, outer.length, label)
+    const holes = polygon.holes === undefined ? [] : rawArray(polygon.holes)
+    if (holes === undefined) continue
+    total = checkedValidatorCount(total, holes.length, label)
+    for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
+      const hole = rawArray(holes[holeIndex])
+      if (hole === undefined) continue
+      total = checkedValidatorCount(total, hole.length, label)
+    }
+  }
+  return total
+}
+
 function rawCompilerLengthSource(value: unknown): FacilitySection | undefined {
   const source = rawRecord(value)
   if (source === undefined) return undefined
@@ -560,6 +584,18 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     addNested(junctions.length, 'document nested entries')
     addNested(layers.length, 'deck nested entries')
     addNested(zones.length, 'document nested entries')
+    for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
+      const zone = rawRecord(zones[zoneIndex])
+      if (zone === undefined) continue
+      addNested(
+        rawMultiPolygonTraversalCount(zone.geometry, `deck ${deckIndex} zone ${zoneIndex}`),
+        'document nested entries',
+      )
+      const adjacencyConstraints = rawArray(zone.adjacencyConstraints)
+      if (adjacencyConstraints !== undefined) {
+        addNested(adjacencyConstraints.length, 'document nested entries')
+      }
+    }
     for (let routeIndex = 0; routeIndex < routes.length; routeIndex += 1) {
       const route = rawRecord(routes[routeIndex])
       if (route === undefined) continue
