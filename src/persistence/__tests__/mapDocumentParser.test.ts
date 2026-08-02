@@ -55,6 +55,18 @@ function rectangle(x: number, y: number, width: number, height: number) {
   }
 }
 
+function oversizedUnreadArray(onRead: () => void): unknown[] {
+  return new Proxy(Array(32_769), {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && /^\d+$/.test(property)) {
+        onRead()
+        throw new Error('oversized element must not be read')
+      }
+      return Reflect.get(target, property, receiver)
+    },
+  })
+}
+
 function v3Envelope() {
   return {
     polygons: [{
@@ -669,6 +681,31 @@ describe('MapDocument version dispatch', () => {
     ['malformed layer entry', (input: MapDocumentV3) => {
       input.decks[0].layers[0] = null as never
     }, ['decks', 0, 'layers', 0]],
+    ['missing zone outer beside small holes', (input: MapDocumentV3) => {
+      input.decks[0].zonePolygons = [{
+        id: 'missing-zone-outer',
+        role: 'forbidden',
+        geometry: { polygons: [{ holes: [[]] }] },
+        adjacencyConstraints: [],
+      }] as never
+    }, ['decks', 0, 'zonePolygons', 0, 'geometry', 'polygons', 0, 'outer']],
+    ['malformed route points beside small path arrays', (input: MapDocumentV3) => {
+      input.decks[0].routes[0].path.points = null as never
+      input.decks[0].routes[0].path.segmentIds = []
+      input.decks[0].routes[0].linkedRouteIds = []
+    }, ['decks', 0, 'routes', 0, 'path', 'points']],
+    ['malformed source array beside small deck collections', (input: MapDocumentV3) => {
+      input.decks[0].facilityAuthorship.sections = null as never
+      input.decks[0].layers[0].elements = []
+    }, ['decks', 0, 'facilityAuthorship', 'sections']],
+    ['malformed pressure sibling beside small groups', (input: MapDocumentV3) => {
+      input.decks[0].pressure!.compartments = null as never
+      input.decks[0].pressure!.interlockGroups = []
+    }, ['decks', 0, 'pressure', 'compartments']],
+    ['malformed layer sibling beside small elements', (input: MapDocumentV3) => {
+      input.decks[0].layers[0].name = null as never
+      input.decks[0].layers[0].elements = []
+    }, ['decks', 0, 'layers', 0, 'name']],
   ] as const)('defers %s to its strict Zod path', (_label, mutate, path) => {
     const input = structuredClone(v3Fixture())
     mutate(input)
@@ -681,6 +718,74 @@ describe('MapDocument version dispatch', () => {
       path: [...path],
     }))
     expect(result.diagnostics.every(diagnostic => diagnostic.code !== 'boundary_error')).toBe(true)
+  })
+
+  it.each([
+    ['missing zone outer and oversized holes', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].zonePolygons = [{
+        id: 'oversized-zone-holes',
+        role: 'forbidden',
+        geometry: { polygons: [{ holes: values }] },
+        adjacencyConstraints: [],
+      }] as never
+    }],
+    ['malformed zone outer and oversized hole ring', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].zonePolygons = [{
+        id: 'oversized-zone-hole-ring',
+        role: 'forbidden',
+        geometry: { polygons: [{ outer: null, holes: [values] }] },
+        adjacencyConstraints: [],
+      }] as never
+    }],
+    ['malformed source outer and oversized holes', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].facilityAuthorship.sections[0].geometry = {
+        polygons: [{ outer: null, holes: values }],
+      } as never
+    }],
+    ['malformed room outer and oversized holes', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].rooms[0].geometry = {
+        kind: 'polygon',
+        geometry: { polygons: [{ outer: null, holes: values }] },
+      } as never
+    }],
+    ['malformed route path and oversized linked routes', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].routes[0].path = null as never
+      input.decks[0].routes[0].linkedRouteIds = values as string[]
+    }],
+    ['malformed route points and oversized segments', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].routes[0].path.points = null as never
+      input.decks[0].routes[0].path.segmentIds = values as string[]
+    }],
+    ['malformed source array and oversized layer elements', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].facilityAuthorship.sections = null as never
+      input.decks[0].layers[0].elements = values as never
+    }],
+    ['malformed source array and oversized pressure groups', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].facilityAuthorship.connections = null as never
+      input.decks[0].pressure!.interlockGroups = values as never
+    }],
+    ['malformed pressure sibling and oversized groups', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].pressure!.compartments = null as never
+      input.decks[0].pressure!.interlockGroups = values as never
+    }],
+    ['malformed layer sibling and oversized elements', (input: MapDocumentV3, values: unknown[]) => {
+      input.decks[0].layers[0].name = null as never
+      input.decks[0].layers[0].elements = values as never
+    }],
+  ] as const)('rejects %s by cardinality without element reads', (_label, mutate) => {
+    const input = structuredClone(v3Fixture())
+    let elementReads = 0
+    mutate(input, oversizedUnreadArray(() => { elementReads += 1 }))
+
+    const result = parseMapDocumentV3(input)
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'boundary_error',
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(elementReads).toBe(0)
   })
 
   it.each([

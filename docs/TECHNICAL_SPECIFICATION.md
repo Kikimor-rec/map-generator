@@ -433,7 +433,10 @@ src/
   `parseMapDocumentV3` до Zod и direct validation до stable-ID flattening:
   source count отклоняется до source/portal getters, затем ring lengths и
   compiler `1024` bytes/vertex storage проверяются до point coordinates.
-  Обычные missing/null/wrong-type nested shapes остаются строгими Zod
+  Каждая присутствующая array-valued sibling collection проверяется независимо:
+  malformed source arrays, polygon `outer`, route `path`/`points` или другие
+  sibling fields не скрывают lengths, которые Zod затем обойдёт. Обычные
+  missing/null/wrong-type nested shapes с bounded siblings остаются строгими Zod
   diagnostics по точному пути; реально throwing property getter остаётся root
   `boundary_error`.
   Envelope-authored migrated V2 decks эти facility caps не ограничивают.

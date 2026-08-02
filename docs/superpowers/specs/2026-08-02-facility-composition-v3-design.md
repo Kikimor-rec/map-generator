@@ -479,7 +479,10 @@ and compiler storage plus validator vertex totals reject before point-coordinate
 traversal. These caps do not apply to envelope-authored decks produced by V2
 migration. Missing, null, or wrong-type nested shapes defer to strict Zod
 diagnostics at their exact paths; only property access that actually throws is
-reported as a root boundary error.
+reported as a root boundary error. Preflight treats sibling collections
+independently: a malformed source array, polygon outer ring, route path, route
+points, pressure field, or layer field cannot suppress a present array length
+that normalization or Zod will traverse.
 Other nested section-graph collection entries share one document-wide `32,768`
 ceiling before normalization so bounded room/route counts cannot hide unbounded
 provenance stages, locks, forbidden zone polygon/ring entries and adjacency

@@ -452,8 +452,7 @@ function rawMultiPolygonVertexCount(value: unknown, label: string): number {
     const polygon = rawRecord(polygons[polygonIndex])
     if (polygon === undefined) continue
     const outer = rawArray(polygon.outer)
-    if (outer === undefined) continue
-    total = checkedValidatorCount(total, outer.length, label)
+    if (outer !== undefined) total = checkedValidatorCount(total, outer.length, label)
     const holes = polygon.holes === undefined
       ? []
       : rawArray(polygon.holes)
@@ -480,8 +479,7 @@ function rawMultiPolygonTraversalCount(value: unknown, label: string): number {
     const polygon = rawRecord(polygons[polygonIndex])
     if (polygon === undefined) continue
     const outer = rawArray(polygon.outer)
-    if (outer === undefined) continue
-    total = checkedValidatorCount(total, outer.length, label)
+    if (outer !== undefined) total = checkedValidatorCount(total, outer.length, label)
     const holes = polygon.holes === undefined ? [] : rawArray(polygon.holes)
     if (holes === undefined) continue
     total = checkedValidatorCount(total, holes.length, label)
@@ -494,13 +492,14 @@ function rawMultiPolygonTraversalCount(value: unknown, label: string): number {
   return total
 }
 
-function rawCompilerLengthSource(value: unknown): FacilitySection | undefined {
+function rawCompilerLengthSource(value: unknown, label: string): FacilitySection | undefined {
   const source = rawRecord(value)
   if (source === undefined) return undefined
   const geometry = rawRecord(source.geometry)
   if (geometry === undefined) return undefined
   const polygons = rawArray(geometry.polygons)
   if (polygons === undefined) return undefined
+  rawMultiPolygonVertexCount(geometry, label)
   if (polygons.length !== 1) return value as FacilitySection
   const polygon = rawRecord(polygons[0])
   if (polygon === undefined || rawArray(polygon.outer) === undefined) return undefined
@@ -532,10 +531,9 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     const authorship = rawRecord(deck.facilityAuthorship)
     if (authorship === undefined) continue
     if (authorship.kind !== 'section-graph') continue
-    if (!Array.isArray(authorship.sections) || !Array.isArray(authorship.connections)) continue
 
-    const sections = authorship.sections
-    const connections = authorship.connections
+    const sections = rawArray(authorship.sections) ?? []
+    const connections = rawArray(authorship.connections) ?? []
     const sourceCount = sections.length + connections.length
     if (!Number.isSafeInteger(sourceCount) || sourceCount > FACILITY_COMPILER_V1.maxSources) {
       throw new FacilityCompilerError(
@@ -554,10 +552,16 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     }
 
     const compilerSections = sections
-      .map(rawCompilerLengthSource)
+      .map((source, sourceIndex) => rawCompilerLengthSource(
+        source,
+        `deck ${deckIndex} section ${sourceIndex} geometry`,
+      ))
       .filter((source): source is FacilitySection => source !== undefined)
     const compilerConnections = connections
-      .map(rawCompilerLengthSource)
+      .map((source, sourceIndex) => rawCompilerLengthSource(
+        source,
+        `deck ${deckIndex} connection ${sourceIndex} geometry`,
+      ))
       .filter((source): source is FacilitySection => source !== undefined)
     if (compilerSections.length + compilerConnections.length > 0) {
       validateFacilityCompilerInputLengthsV1({
@@ -600,21 +604,23 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       const route = rawRecord(routes[routeIndex])
       if (route === undefined) continue
       const path = rawRecord(route.path)
-      if (path === undefined) continue
-      const points = rawArray(path.points)
-      if (points === undefined) continue
-      routePoints += points.length
-      if (!Number.isSafeInteger(routePoints) || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
-        failFacilityValidatorCardinality(`deck ${deckIndex} route points exceed the validator limit`)
+      if (path !== undefined) {
+        const points = rawArray(path.points)
+        if (points !== undefined) {
+          routePoints += points.length
+          if (!Number.isSafeInteger(routePoints) || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
+            failFacilityValidatorCardinality(`deck ${deckIndex} route points exceed the validator limit`)
+          }
+          geometryVertices = checkedValidatorCount(
+            geometryVertices,
+            points.length,
+            `deck ${deckIndex} geometry vertices`,
+          )
+        }
+        const segmentIds = rawArray(path.segmentIds)
+        if (segmentIds !== undefined) addNested(segmentIds.length, 'document nested entries')
       }
-      geometryVertices = checkedValidatorCount(
-        geometryVertices,
-        points.length,
-        `deck ${deckIndex} geometry vertices`,
-      )
-      const segmentIds = rawArray(path.segmentIds)
       const linkedRouteIds = rawArray(route.linkedRouteIds)
-      if (segmentIds !== undefined) addNested(segmentIds.length, 'document nested entries')
       if (linkedRouteIds !== undefined) addNested(linkedRouteIds.length, 'document nested entries')
       const profile = rawRecord(route.profile)
       if (profile !== undefined) {
