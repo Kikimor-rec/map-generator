@@ -485,9 +485,11 @@ points, pressure field, or layer field cannot suppress a present array length
 that normalization or Zod will traverse.
 Other nested section-graph collection entries share one document-wide `32,768`
 ceiling before normalization so bounded room/route counts cannot hide unbounded
-provenance stages, locks, forbidden zone polygon/ring entries and adjacency
-constraints, room-port/door/junction route IDs, route metadata, layer elements,
-or pressure references.
+traversal. Every facility source, envelope, structural-void, forbidden-zone, and
+polygon-room `MultiPolygon` charges each polygon entry, hole entry, and outer/hole
+point before descending. Provenance stages, locks, zone adjacency constraints,
+room-port/door/junction route IDs, route metadata, layer elements, and pressure
+references consume the same ceiling.
 
 Endpoint throat validation consumes its normal compiler estimate, then before
 allocating its two independent masks consumes an additional exact conservative

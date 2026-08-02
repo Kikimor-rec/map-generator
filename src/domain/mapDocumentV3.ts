@@ -439,67 +439,52 @@ function checkedValidatorCount(total: number, additional: number, label: string)
   return result
 }
 
-function rawMultiPolygonVertexCount(value: unknown, label: string): number {
+function rawMultiPolygonVertexCount(
+  value: unknown,
+  label: string,
+  addTraversal: (length: number, label: string) => void,
+): number {
   const geometry = rawRecord(value)
   if (geometry === undefined) return 0
   const polygons = rawArray(geometry.polygons)
   if (polygons === undefined) return 0
-  if (polygons.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
-    failFacilityValidatorCardinality(`${label} polygon count exceeds the validator limit`)
-  }
+  addTraversal(polygons.length, label)
   let total = 0
   for (let polygonIndex = 0; polygonIndex < polygons.length; polygonIndex += 1) {
     const polygon = rawRecord(polygons[polygonIndex])
     if (polygon === undefined) continue
     const outer = rawArray(polygon.outer)
-    if (outer !== undefined) total = checkedValidatorCount(total, outer.length, label)
+    if (outer !== undefined) {
+      addTraversal(outer.length, label)
+      total = checkedValidatorCount(total, outer.length, label)
+    }
     const holes = polygon.holes === undefined
       ? []
       : rawArray(polygon.holes)
     if (holes === undefined) continue
-    if (holes.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
-      failFacilityValidatorCardinality(`${label} hole count exceeds the validator limit`)
-    }
+    addTraversal(holes.length, label)
     for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
       const hole = rawArray(holes[holeIndex])
       if (hole === undefined) continue
+      addTraversal(hole.length, label)
       total = checkedValidatorCount(total, hole.length, label)
     }
   }
   return total
 }
 
-function rawMultiPolygonTraversalCount(value: unknown, label: string): number {
-  const geometry = rawRecord(value)
-  if (geometry === undefined) return 0
-  const polygons = rawArray(geometry.polygons)
-  if (polygons === undefined) return 0
-  let total = checkedValidatorCount(0, polygons.length, label)
-  for (let polygonIndex = 0; polygonIndex < polygons.length; polygonIndex += 1) {
-    const polygon = rawRecord(polygons[polygonIndex])
-    if (polygon === undefined) continue
-    const outer = rawArray(polygon.outer)
-    if (outer !== undefined) total = checkedValidatorCount(total, outer.length, label)
-    const holes = polygon.holes === undefined ? [] : rawArray(polygon.holes)
-    if (holes === undefined) continue
-    total = checkedValidatorCount(total, holes.length, label)
-    for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
-      const hole = rawArray(holes[holeIndex])
-      if (hole === undefined) continue
-      total = checkedValidatorCount(total, hole.length, label)
-    }
-  }
-  return total
-}
-
-function rawCompilerLengthSource(value: unknown, label: string): FacilitySection | undefined {
+function rawCompilerLengthSource(
+  value: unknown,
+  label: string,
+  addTraversal: (length: number, label: string) => void,
+): FacilitySection | undefined {
   const source = rawRecord(value)
   if (source === undefined) return undefined
   const geometry = rawRecord(source.geometry)
   if (geometry === undefined) return undefined
   const polygons = rawArray(geometry.polygons)
   if (polygons === undefined) return undefined
-  rawMultiPolygonVertexCount(geometry, label)
+  rawMultiPolygonVertexCount(geometry, label, addTraversal)
   if (polygons.length !== 1) return value as FacilitySection
   const polygon = rawRecord(polygons[0])
   if (polygon === undefined || rawArray(polygon.outer) === undefined) return undefined
@@ -555,12 +540,14 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       .map((source, sourceIndex) => rawCompilerLengthSource(
         source,
         `deck ${deckIndex} section ${sourceIndex} geometry`,
+        addNested,
       ))
       .filter((source): source is FacilitySection => source !== undefined)
     const compilerConnections = connections
       .map((source, sourceIndex) => rawCompilerLengthSource(
         source,
         `deck ${deckIndex} connection ${sourceIndex} geometry`,
+        addNested,
       ))
       .filter((source): source is FacilitySection => source !== undefined)
     if (compilerSections.length + compilerConnections.length > 0) {
@@ -591,9 +578,10 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     for (let zoneIndex = 0; zoneIndex < zones.length; zoneIndex += 1) {
       const zone = rawRecord(zones[zoneIndex])
       if (zone === undefined) continue
-      addNested(
-        rawMultiPolygonTraversalCount(zone.geometry, `deck ${deckIndex} zone ${zoneIndex}`),
-        'document nested entries',
+      rawMultiPolygonVertexCount(
+        zone.geometry,
+        `deck ${deckIndex} zone ${zoneIndex}`,
+        addNested,
       )
       const adjacencyConstraints = rawArray(zone.adjacencyConstraints)
       if (adjacencyConstraints !== undefined) {
@@ -653,6 +641,7 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
         : rawMultiPolygonVertexCount(
             geometry.geometry,
             `deck ${deckIndex} room ${roomIndex} geometry`,
+            addNested,
           )
       geometryVertices = checkedValidatorCount(
         geometryVertices,
@@ -682,7 +671,11 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       if (value === undefined) continue
       geometryVertices = checkedValidatorCount(
         geometryVertices,
-        rawMultiPolygonVertexCount(value.geometry, `deck ${deckIndex} structural void ${voidIndex}`),
+        rawMultiPolygonVertexCount(
+          value.geometry,
+          `deck ${deckIndex} structural void ${voidIndex}`,
+          addNested,
+        ),
         `deck ${deckIndex} geometry vertices`,
       )
     }
@@ -722,7 +715,11 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
 
     const envelope = rawRecord(deck.facilityEnvelope)
     if (envelope !== undefined) {
-      rawMultiPolygonVertexCount(envelope.geometry, `deck ${deckIndex} facility envelope`)
+      rawMultiPolygonVertexCount(
+        envelope.geometry,
+        `deck ${deckIndex} facility envelope`,
+        addNested,
+      )
     }
   }
 }

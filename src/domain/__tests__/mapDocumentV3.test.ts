@@ -8,6 +8,7 @@ import {
   mapDeckV3StableIds,
   normalizeMultiPolygon,
   normalizeMapDocumentV3,
+  preflightMapDocumentV3SectionGraphsV1,
   validateMapDocumentV3,
   type MapDocumentV3Content,
 } from '..'
@@ -231,6 +232,23 @@ function sectionGraphContent(): MapDocumentV3Content {
 
 function cloneFixture(): MapDocumentV3Content {
   return structuredClone(sectionGraphContent())
+}
+
+function cumulativeContainerGeometry(onEntryRead: () => void): unknown {
+  const holes = new Proxy(Array(64), {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && /^\d+$/.test(property)) onEntryRead()
+      return Reflect.get(target, property, receiver)
+    },
+  })
+  const polygon = { outer: [], holes }
+  const polygons = new Proxy(Array(1_024).fill(polygon), {
+    get(target, property, receiver) {
+      if (typeof property === 'string' && /^\d+$/.test(property)) onEntryRead()
+      return Reflect.get(target, property, receiver)
+    },
+  })
+  return { polygons }
 }
 
 function overlapBudgetContent(): MapDocumentV3Content {
@@ -557,6 +575,63 @@ describe('MapDocumentV3', () => {
 
     expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
     expect(pointReads).toBe(0)
+  })
+
+  it.each([
+    ['section', (source: MapDocumentV3Content, geometry: unknown) => {
+      const graph = source.decks[0].facilityAuthorship
+      if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+      graph.sections[0].geometry = geometry as never
+    }],
+    ['connection', (source: MapDocumentV3Content, geometry: unknown) => {
+      const graph = source.decks[0].facilityAuthorship
+      if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+      graph.connections[0].geometry = geometry as never
+    }],
+    ['forbidden zone', (source: MapDocumentV3Content, geometry: unknown) => {
+      source.decks[0].zonePolygons = [{
+        id: 'cumulative-zone', role: 'forbidden', geometry, adjacencyConstraints: [],
+      }] as never
+    }],
+    ['room', (source: MapDocumentV3Content, geometry: unknown) => {
+      source.decks[0].rooms![0].geometry = { kind: 'polygon', geometry } as never
+    }],
+    ['structural void', (source: MapDocumentV3Content, geometry: unknown) => {
+      source.decks[0].structuralVoids = [{
+        id: 'cumulative-void', kind: 'shaft', traversable: false, geometry,
+      }] as never
+    }],
+    ['facility envelope', (source: MapDocumentV3Content, geometry: unknown) => {
+      source.decks[0].facilityEnvelope.geometry = geometry as never
+    }],
+  ] as const)('bounds cumulative %s polygon and hole container traversal', (_label, mutate) => {
+    const source = cloneFixture()
+    let entryReads = 0
+    mutate(source, cumulativeContainerGeometry(() => { entryReads += 1 }))
+
+    expect(() => preflightMapDocumentV3SectionGraphsV1(source)).toThrow(
+      'facility-validator-cardinality-budget',
+    )
+    expect(entryReads).toBeGreaterThan(0)
+    expect(entryReads).toBeLessThanOrEqual(FACILITY_VALIDATOR_V1.maxGeometryVertices)
+  })
+
+  it('accepts a normal multipolygon within the shared traversal budget', () => {
+    const source = cloneFixture()
+    source.decks[0].rooms![0].geometry = {
+      kind: 'polygon',
+      geometry: {
+        polygons: [
+          rectangle(U, U, U, U).polygons[0],
+          {
+            ...rectangle(3 * U, U, 2 * U, 2 * U).polygons[0],
+            holes: [rectangle(3.5 * U, 1.5 * U, U, U).polygons[0].outer],
+          },
+        ],
+      },
+    }
+
+    expect(() => preflightMapDocumentV3SectionGraphsV1(source)).not.toThrow()
   })
 
   it('rejects raw nested room-port cardinality before reading a port', () => {
