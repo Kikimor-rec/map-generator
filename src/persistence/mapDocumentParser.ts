@@ -7,6 +7,7 @@ import {
   MAP_DOCUMENT_V2_UNITS,
   MAP_DOCUMENT_V3_SCHEMA_VERSION,
   migrateMapDocumentV2ToV3,
+  preflightMapDocumentV3SectionGraphsV1,
   type MapDocumentV2,
   type MapDocumentV2Content,
   type MapDocumentV3,
@@ -609,7 +610,7 @@ function parseMapDocumentV2FromSnapshot(snapshot: unknown): ParseResult {
 /** Parses already materialized plain JSON-compatible V2 data. */
 export function parseMapDocumentV2(input: unknown): ParseResult {
   try {
-    return parseMapDocumentV2FromSnapshot(snapshotMapDocumentV3(input, false))
+    return parseMapDocumentV2FromSnapshot(snapshotMapDocumentV3(input))
   } catch (error) {
     return {
       ok: false,
@@ -653,6 +654,7 @@ function oversizedJsonDiagnostic(
 }
 
 function parseMapDocumentV3FromSnapshot(snapshot: unknown): MapDocumentParseResult {
+  preflightMapDocumentV3SectionGraphsV1(snapshot)
   let parsed: ReturnType<typeof mapDocumentV3Schema.safeParse>
   try {
     parsed = mapDocumentV3Schema.safeParse(snapshot)

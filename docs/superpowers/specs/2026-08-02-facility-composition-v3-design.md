@@ -474,13 +474,15 @@ FACILITY_VALIDATOR_V1 = {
 ```
 
 `maxDecks` applies to every public V3 document, including a V2 document after
-migration. Deck 17 rejects by container length before any deck element getter,
-normalization, or Zod nested traversal. Generic dispatch reads only `format` and
-`schemaVersion`, caches those values into the V3 read-once snapshot, then for V2
-reads and caches the top-level `decks` property
-exactly once and checks that cached array's length before V2 Zod or any deck
-element. A first-read getter failure remains a root `boundary_error`; a stateful
-second value cannot alter or evade the cached cardinality decision. Direct V2
+migration. After detached snapshot creation, deck 17 rejects by container length
+before normalization or Zod nested traversal. Generic dispatch first creates one
+validation-neutral detached snapshot, then reads `format`, `schemaVersion`, and
+for V2 the top-level `decks` property from that snapshot. It checks the cached
+deck array's length before V2 Zod or any deck element. Unsupported format/version
+and V2 dispatch never run V3 section-graph preflight; the selected trusted V3
+path runs it against the same detached snapshot before V3 Zod. A first-read
+getter failure remains a root `boundary_error`; a stateful second value cannot
+alter or evade the cached cardinality decision. Direct V2
 migration checks the same cached array length before mapping that array or deck
 element access. The explicit `parseMapDocumentV2` compatibility API remains V2-
 specific and accepts 17 otherwise valid V2 decks; generic V3 adoption rejects
@@ -488,9 +490,10 @@ them with `semantic_validation` and `facility-validator-cardinality-budget`.
 The last cap aggregates room
 polygon/rectangle vertices, structural-void vertices, and route points per
 section-graph deck. Raw preflight runs at the
-start of public construction, before V3 Zod parsing, and before direct
-validation stable-ID flattening. It reads the deck/authorship discriminator and
-array/ring lengths first: source 33 rejects before a source or portal is read,
+start of public construction against its detached snapshot, before V3 Zod
+parsing, and before direct validation stable-ID flattening. It reads the
+deck/authorship discriminator and array/ring lengths first: source 33 rejects
+before preflight descends into a source or portal,
 and compiler storage plus validator vertex totals reject before point-coordinate
 traversal. The section-graph-specific caps do not apply to envelope-authored
 decks produced by V2 migration. Missing, null, or wrong-type nested shapes defer
@@ -517,9 +520,10 @@ room-port/door/junction route IDs, route metadata, layer elements, and pressure
 references consume the same ceiling. Envelope-authored documents have no lower
 universal snapshot-entry cap: their untrusted persistence resource boundary is
 the public `16 * 1024 * 1024` character JSON text limit. Materialized generic
-dispatch creates one detached snapshot, reads `format`, `schemaVersion`, and
-`decks` from it, and passes that same snapshot to the selected trusted strict
-parser.
+dispatch creates one validation-neutral detached snapshot, reads `format`,
+`schemaVersion`, and `decks` from it, and passes that same snapshot to the
+selected trusted strict parser. Only the trusted V3 path applies section-graph
+preflight.
 
 Endpoint throat validation consumes its normal compiler estimate, then before
 allocating its two independent masks consumes an additional exact conservative

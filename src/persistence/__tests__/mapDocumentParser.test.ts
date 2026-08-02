@@ -335,6 +335,15 @@ function expectLargeTags(document: MapDocumentV3): void {
   expect(tags[tags.length - 1]).toBe('z')
 }
 
+function addOversizedUnknownSectionGraph(input: Record<string, unknown>): void {
+  nestedRecord(input, ['decks', 0]).facilityAuthorship = {
+    kind: 'section-graph',
+    compilerVersion: 1,
+    sections: Array(33),
+    connections: [],
+  }
+}
+
 function isUpgradedVersionPath(path: string): boolean {
   return path === '$.schemaVersion' || /^\$\.decks\[\d+\]\.pressure\.version$/.test(path)
 }
@@ -1171,6 +1180,64 @@ describe('MapDocument version dispatch', () => {
     expect(reads).toEqual({ format: 1, schemaVersion: 1, decks: 1 })
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
     expect(result.document.decks).toHaveLength((first.decks as unknown[]).length)
+  })
+
+  it('dispatches V2 before interpreting unknown section-graph-shaped fields', () => {
+    const input = fixtureRecord()
+    addOversizedUnknownSectionGraph(input)
+
+    const result = parseMapDocument(input)
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('Expected strict V2 parse failure')
+    expect(result.diagnostics[0]).toEqual(expect.objectContaining({
+      code: 'unrecognized_keys',
+      path: ['decks', 0],
+      message: expect.stringContaining('facilityAuthorship'),
+    }))
+  })
+
+  it('returns unsupported format before interpreting section-graph-shaped fields', () => {
+    const input = fixtureRecord()
+    input.format = 'unknown-map-document'
+    addOversizedUnknownSectionGraph(input)
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [{
+        code: 'unsupported_format',
+        path: ['format'],
+        message: 'Unsupported map document format: unknown-map-document',
+      }],
+    })
+  })
+
+  it('returns unsupported version before interpreting section-graph-shaped fields', () => {
+    const input = fixtureRecord()
+    input.schemaVersion = 99
+    addOversizedUnknownSectionGraph(input)
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [{
+        code: 'unsupported_version',
+        path: ['schemaVersion'],
+        message: 'Unsupported map document schema version: 99',
+      }],
+    })
+  })
+
+  it('runs section-graph preflight after generic dispatch selects V3', () => {
+    const input = structuredClone(v3Fixture())
+    input.decks[0].facilityAuthorship.sections = Array(33) as never
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-compiler-source-budget'),
+      })],
+    })
   })
 
   it('contains cyclic materialized input as a bounded diagnostic', () => {

@@ -758,12 +758,10 @@ export class MapDocumentV3BoundaryAccessError extends TypeError {
 /** Internal read-once boundary. The memoized hostile-source view never escapes. */
 export function snapshotMapDocumentV3(
   input: unknown,
-  preflightSectionGraphs = true,
 ): unknown {
   if (input === null || typeof input !== 'object') return input
 
   const cache = new WeakMap<object, Map<PropertyKey, unknown>>()
-  const views = new WeakMap<object, object>()
   const clones = new WeakMap<object, object>()
   const activeClones = new WeakSet<object>()
 
@@ -791,28 +789,6 @@ export function snapshotMapDocumentV3(
     })
     values.set(property, value)
     return value
-  }
-  const readView = (source: unknown): unknown => {
-    if (source === null || typeof source !== 'object') return source
-    const existing = views.get(source)
-    if (existing !== undefined) return existing
-    const sourceIsArray = isArray(source)
-    const facade = sourceIsArray ? [] : Object.create(null) as object
-    const proxy = new Proxy(facade, {
-      get(_target, property) {
-        if (sourceIsArray && property === Symbol.iterator) {
-          return function* cachedValues() {
-            const length = readOnce(source, 'length') as number
-            for (let index = 0; index < length; index += 1) {
-              yield readView(readOnce(source, String(index)))
-            }
-          }
-        }
-        return readView(readOnce(source, property))
-      },
-    })
-    views.set(source, proxy)
-    return proxy
   }
   const clone = (source: unknown, depth: number): unknown => {
     if (source === null || typeof source !== 'object') return source
@@ -845,11 +821,10 @@ export function snapshotMapDocumentV3(
     return result
   }
 
-  if (preflightSectionGraphs) preflightMapDocumentV3SectionGraphsV1(readView(input))
   return clone(input, 0)
 }
 
-/** Internal constructor for already detached, bounded plain data. */
+/** Internal constructor for already detached, validated plain data. */
 export function createMapDocumentV3FromSnapshot(content: MapDocumentV3Content): MapDocumentV3 {
   if (content.decks.length === 0) throw new TypeError('A map document must contain a deck')
   const base = createMapDocumentV2({
@@ -906,9 +881,9 @@ export function createMapDocumentV3FromSnapshot(content: MapDocumentV3Content): 
 
 /** Accepts already materialized plain JSON-compatible content. */
 export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
-  return createMapDocumentV3FromSnapshot(
-    snapshotMapDocumentV3(content) as MapDocumentV3Content,
-  )
+  const snapshot = snapshotMapDocumentV3(content) as MapDocumentV3Content
+  preflightMapDocumentV3SectionGraphsV1(snapshot)
+  return createMapDocumentV3FromSnapshot(snapshot)
 }
 
 function assertUnique(values: readonly (string | StableId)[], label: string): void {

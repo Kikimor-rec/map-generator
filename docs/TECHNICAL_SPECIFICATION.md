@@ -433,9 +433,10 @@ src/
   ограничивает section-graph decks: `maxRooms: 512`, `maxRoutes: 512`,
   `maxRoutePoints: 8_192` и
   `maxGeometryVertices: 32_768` для суммарных room/structural-void/route
-  vertices. Length-only raw preflight выполняется в `createMapDocumentV3`,
-  `parseMapDocumentV3` до Zod и direct validation до stable-ID flattening:
-  source count отклоняется до source/portal getters, затем ring lengths и
+  vertices. Length-only preflight выполняется в `createMapDocumentV3` и
+  `parseMapDocumentV3` against their one detached snapshot до Zod, а direct
+  validation до stable-ID flattening: source count отклоняется до preflight
+  traversal of sources/portals, затем ring lengths и
   compiler `1024` bytes/vertex storage проверяются до point coordinates.
   Каждая присутствующая array-valued sibling collection проверяется независимо:
   malformed source arrays, polygon `outer`, route `path`/`points` или другие
@@ -473,11 +474,14 @@ src/
   route metadata, layers, and pressure references. Envelope-authored decks do not
   consume this traversal ceiling.
 - `validateMapDocumentV3` создаёт один compiler work budget до deck loop и
-  передаёт его всем section-graph decks. Constructor/parser raw preflight
-  отклоняет deck 17 по длине до чтения deck element или Zod normalization;
+  передаёт его всем section-graph decks. Constructor/parser snapshot preflight
+  отклоняет deck 17 по длине до Zod normalization;
   generic V2 dispatch применяет тот же length-only cap после чтения dispatch
   fields, кешируя и читая top-level `decks` ровно один раз, но до V2 Zod и
-  чтения deck element. Direct V2 migration проверяет
+  чтения deck element. Generic dispatch сначала создаёт validation-neutral
+  detached snapshot; unsupported format/version и V2 никогда не запускают V3
+  section-graph preflight, а selected trusted V3 parser запускает его до Zod.
+  Direct V2 migration проверяет
   `decks.length` до `.map()` и использует тот же cached array при migration.
   Version-specific `parseMapDocumentV2` сохраняет
   V2 compatibility contract и принимает 17 корректных decks; generic V3
