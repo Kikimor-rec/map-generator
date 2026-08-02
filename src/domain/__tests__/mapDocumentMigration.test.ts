@@ -25,6 +25,55 @@ function rectangle(x = 0, y = 0, width = 10 * U, height = 8 * U): MultiPolygon {
   }
 }
 
+function isUpgradedVersionPath(path: string): boolean {
+  return path === '$.schemaVersion' || /^\$\.decks\[\d+\]\.pressure\.version$/.test(path)
+}
+
+function assertPreservedTreeIsIdentityDisjoint(
+  source: unknown,
+  target: unknown,
+  path = '$',
+): void {
+  if (path === '$.units') {
+    expect(target, `${path} is the intentionally shared immutable units singleton`).toBe(source)
+    return
+  }
+  if (source === null || typeof source !== 'object') {
+    if (!isUpgradedVersionPath(path)) expect(target, path).toBe(source)
+    return
+  }
+
+  expect(target, `${path} must remain an object or array`).not.toBeNull()
+  expect(typeof target, `${path} must remain an object or array`).toBe('object')
+  expect(target, `${path} must be detached from the V2 source`).not.toBe(source)
+  if (Array.isArray(source)) {
+    expect(Array.isArray(target), `${path} must remain an array`).toBe(true)
+    if (!Array.isArray(target)) return
+    expect(target, `${path} must preserve array length`).toHaveLength(source.length)
+    source.forEach((value, index) => {
+      assertPreservedTreeIsIdentityDisjoint(value, target[index], `${path}[${index}]`)
+    })
+    return
+  }
+  if (target === null || typeof target !== 'object') return
+  for (const key of Object.keys(source)) {
+    expect(Reflect.has(target, key), `${path}.${key} must remain present`).toBe(true)
+    assertPreservedTreeIsIdentityDisjoint(
+      Reflect.get(source, key),
+      Reflect.get(target, key),
+      `${path}.${key}`,
+    )
+  }
+}
+
+function assertDeepFrozen(value: unknown, path = '$'): void {
+  if (value === null || typeof value !== 'object') return
+  expect(Object.isFrozen(value), `${path} must be frozen`).toBe(true)
+  for (const key of Reflect.ownKeys(value)) {
+    assertDeepFrozen(Reflect.get(value, key), `${path}.${String(key)}`)
+  }
+}
+
 function pressureRouteDocument(): MapDocumentV2Content {
   return {
     id: 'map-1',
@@ -37,6 +86,7 @@ function pressureRouteDocument(): MapDocumentV2Content {
       subtype: ' deep-space-carrier ',
       sizeTier: ' capital ',
       generatedAt: ' 2026-07-30T18:00:00Z ',
+      parentDocumentId: 'parent-map',
       stages: [{ name: ' layout ', version: ' 3 ' }],
     },
     locks: [
@@ -55,6 +105,11 @@ function pressureRouteDocument(): MapDocumentV2Content {
         id: 'lock-deck',
         scope: 'hull',
         target: { kind: 'deck', deckId: 'deck-a' },
+      },
+      {
+        id: 'lock-document',
+        scope: 'style',
+        target: { kind: 'document' },
       },
     ],
     decks: [{
@@ -123,6 +178,31 @@ function pressureRouteDocument(): MapDocumentV2Content {
             routeIds: ['route-port'],
           }],
         },
+        {
+          id: 'internal-chamber',
+          type: ' internal-airlock ',
+          name: ' Internal Chamber ',
+          geometry: { kind: 'rect', x: U, y: 5 * U, width: 2 * U, height: 2 * U },
+          pressureCompartmentId: 'pressure-internal-chamber',
+          ports: [
+            {
+              id: 'port-internal-a',
+              side: 'west',
+              offset: 0.5,
+              mode: 'fixed',
+              routeIds: [],
+              doorId: 'door-internal-a',
+            },
+            {
+              id: 'port-internal-b',
+              side: 'east',
+              offset: 0.5,
+              mode: 'fixed',
+              routeIds: [],
+              doorId: 'door-internal-b',
+            },
+          ],
+        },
       ],
       doors: [
         {
@@ -148,6 +228,32 @@ function pressureRouteDocument(): MapDocumentV2Content {
           pressureRole: 'inner-hatch',
           interlockGroupId: 'interlock',
           fromCompartmentId: 'pressure-chamber',
+          toCompartmentId: 'pressure-main',
+          exterior: false,
+        },
+        {
+          id: 'door-internal-a',
+          roomId: 'internal-chamber',
+          portId: 'port-internal-a',
+          semantic: ' internal-hatch-a ',
+          routeIds: [],
+          pressureBoundary: true,
+          pressureRole: 'inner-hatch',
+          interlockGroupId: 'internal-interlock',
+          fromCompartmentId: 'pressure-internal-chamber',
+          toCompartmentId: 'pressure-main',
+          exterior: false,
+        },
+        {
+          id: 'door-internal-b',
+          roomId: 'internal-chamber',
+          portId: 'port-internal-b',
+          semantic: ' internal-hatch-b ',
+          routeIds: [],
+          pressureBoundary: true,
+          pressureRole: 'inner-hatch',
+          interlockGroupId: 'internal-interlock',
+          fromCompartmentId: 'pressure-internal-chamber',
           toCompartmentId: 'pressure-main',
           exterior: false,
         },
@@ -284,14 +390,28 @@ function pressureRouteDocument(): MapDocumentV2Content {
             nominalState: 'pressurized',
             roomIds: ['main-room'],
           },
+          {
+            id: 'pressure-internal-chamber',
+            label: ' Internal Chamber ',
+            kind: 'airlock',
+            nominalState: 'cycling',
+            roomIds: ['internal-chamber'],
+          },
         ],
         exteriorHatchDoorIds: ['door-outer'],
-        interlockGroups: [{
-          id: 'interlock',
-          chamberRoomId: 'chamber',
-          innerDoorIds: ['door-inner'],
-          outerDoorId: 'door-outer',
-        }],
+        interlockGroups: [
+          {
+            id: 'interlock',
+            chamberRoomId: 'chamber',
+            innerDoorIds: ['door-inner'],
+            outerDoorId: 'door-outer',
+          },
+          {
+            id: 'internal-interlock',
+            chamberRoomId: 'internal-chamber',
+            innerDoorIds: ['door-internal-a', 'door-internal-b'],
+          },
+        ],
       },
       layers: [{
         id: 'layer-main',
@@ -316,6 +436,47 @@ function pressureRouteDocument(): MapDocumentV2Content {
           { kind: 'junction', id: 'junction' },
         ],
       }],
+    }, {
+      id: 'deck-b',
+      name: ' Deck B ',
+      level: 1,
+      facilityEnvelope: {
+        id: 'hull-b',
+        archetype: 'ship',
+        geometry: rectangle(-2 * U, -U, 4 * U, 3 * U),
+      },
+      structuralVoids: [],
+      zonePolygons: [{
+        id: 'zone-b',
+        role: ' observation ',
+        geometry: rectangle(-2 * U, -U, 4 * U, 3 * U),
+        adjacencyConstraints: [],
+      }],
+      rooms: [{
+        id: 'room-b',
+        type: ' observation ',
+        name: ' Observation ',
+        geometry: { kind: 'rect', x: -U, y: 0, width: U, height: U },
+        ports: [],
+        zoneId: 'zone-b',
+      }],
+      doors: [],
+      routes: [],
+      junctions: [],
+      layers: [{
+        id: 'layer-b',
+        role: ' structure ',
+        name: ' Structure B ',
+        visible: true,
+        locked: false,
+        opacity: 0.75,
+        order: 1,
+        elements: [
+          { kind: 'envelope', id: 'hull-b' },
+          { kind: 'zone', id: 'zone-b' },
+          { kind: 'room', id: 'room-b' },
+        ],
+      }],
     }],
   }
 }
@@ -330,10 +491,8 @@ describe('migrateMapDocumentV2ToV3', () => {
 
     expect(normalizedDocumentJson(v2)).toBe(before)
     expect(normalizedDocumentJson(migratedAgain)).toBe(normalizedDocumentJson(migrated))
-    expect(migrated).not.toBe(v2)
-    expect(migrated.decks).not.toBe(v2.decks)
-    expect(migrated.locks).not.toBe(v2.locks)
-    expect(migrated.provenance).not.toBe(v2.provenance)
+    assertPreservedTreeIsIdentityDisjoint(v2, migrated)
+    assertDeepFrozen(migrated)
     expect(migrated.schemaVersion).toBe(3)
     expect(migrated.generatorVersion).toBe(v2.generatorVersion)
     expect(migrated.units).toEqual(v2.units)
@@ -341,6 +500,15 @@ describe('migrateMapDocumentV2ToV3', () => {
     expect(migrated.archetype).toBe(v2.archetype)
     expect(migrated.locks).toEqual(v2.locks)
     expect(migrated.provenance).toEqual(v2.provenance)
+    expect(migrated.provenance.parentDocumentId).toBe('parent-map')
+    expect(migrated.locks.map(lock => lock.target.kind)).toEqual(['entity', 'deck', 'document'])
+    expect(migrated.decks.map(deck => deck.facilityAuthorship)).toEqual([
+      { kind: 'envelope-authored' },
+      { kind: 'envelope-authored' },
+    ])
+    expect(migrated.decks[1].pressure).toBeUndefined()
+    expect(migrated.decks[1].zonePolygons).toEqual(v2.decks[1].zonePolygons)
+    expect(migrated.decks[1].rooms).toEqual(v2.decks[1].rooms)
 
     const sourceDeck = v2.decks[0]
     const deck = migrated.decks[0]
@@ -382,5 +550,7 @@ describe('migrateMapDocumentV2ToV3', () => {
       exteriorHatchDoorIds: sourceDeck.pressure?.exteriorHatchDoorIds,
       interlockGroups: sourceDeck.pressure?.interlockGroups,
     })
+    expect(deck.pressure?.interlockGroups[0].outerDoorId).toBe('door-outer')
+    expect(deck.pressure?.interlockGroups[1]).not.toHaveProperty('outerDoorId')
   })
 })
