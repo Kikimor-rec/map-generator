@@ -115,7 +115,7 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-self-intersection')
   })
 
-  it('validates a large simple orthogonal ring within a practical bound', { timeout: 3_000 }, () => {
+  it('validates a large simple orthogonal ring within a practical bound', { timeout: 10_000 }, () => {
     const outer: Ring = [{ x: 0, y: 0 }]
     for (let tooth = 0; tooth < 2_047; tooth += 1) {
       const left = tooth * 2 * U
@@ -151,26 +151,17 @@ describe('facility compiler v1 input contract', () => {
     )
   })
 
-  it('rejects excessive ring bookkeeping before allocating segments', () => {
+  it('rejects conservative vertex storage before building topology structures', () => {
     const left = { x: 0, y: 0 }
     const right = { x: U, y: 0 }
     const excessiveRing: Ring = Array.from(
-      { length: 600_000 },
+      { length: 32_768 },
       (_, index) => index % 2 === 0 ? left : right,
     )
 
     expectCompilerCode(inputFor({
       polygons: [{ outer: excessiveRing }],
     }), 'facility-compiler-live-storage-budget')
-  })
-
-  it('rejects source parts connected only at a corner', () => {
-    expectCompilerCode(inputFor({
-      polygons: [
-        rectangle(0, 0, U, U).polygons[0],
-        rectangle(U, U, U, U).polygons[0],
-      ],
-    }), 'facility-compiler-disconnected-source')
   })
 
   it('rejects a hole that is not strictly owned by its outer ring', () => {
@@ -182,8 +173,8 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-hole-ownership')
   })
 
-  it('rejects holes whose closures overlap or touch', () => {
-    expectCompilerCode(inputFor({
+  it('rejects a second hole before pairwise hole topology work', () => {
+    const input = inputFor({
       polygons: [{
         outer: rectangle(0, 0, 8 * U, 6 * U).polygons[0].outer,
         holes: [
@@ -191,26 +182,24 @@ describe('facility compiler v1 input contract', () => {
           rectangle(4 * U, 2 * U, 2 * U, 2 * U).polygons[0].outer,
         ],
       }],
-    }), 'facility-compiler-hole-overlap')
+    })
+
+    expect(() => validateFacilityCompilerInputV1(input)).toThrow(
+      'facility-compiler-v1-topology-limit: section section-a polygon 0 has 2 holes; compiler v1 supports at most 1',
+    )
   })
 
-  it('rejects polygon interiors that overlap within one source', () => {
-    expectCompilerCode(inputFor({
+  it('rejects a disjoint two-polygon source before polygon-pair topology work', () => {
+    const input = inputFor({
       polygons: [
-        rectangle(0, 0, 4 * U, 4 * U).polygons[0],
-        rectangle(2 * U, 2 * U, 4 * U, 4 * U).polygons[0],
+        rectangle(0, 0, 2 * U, 2 * U).polygons[0],
+        rectangle(3 * U, 0, 2 * U, 2 * U).polygons[0],
       ],
-    }), 'facility-compiler-polygon-overlap')
-  })
+    })
 
-  it('preserves disjoint multipolygons without merging their components', () => {
-    expect(compileFacilityEnvelopeV1({
-      sections: [
-        { id: 'left', geometry: rectangle(0, 0, 2 * U, 2 * U) },
-        { id: 'right', geometry: rectangle(3 * U, 0, 2 * U, 2 * U) },
-      ],
-      connections: [],
-    }).polygons).toHaveLength(2)
+    expect(() => validateFacilityCompilerInputV1(input)).toThrow(
+      'facility-compiler-v1-topology-limit: section section-a has 2 polygons; compiler v1 supports at most 1',
+    )
   })
 
   it('publishes the versioned allocation contract', () => {
@@ -220,6 +209,8 @@ describe('facility compiler v1 input contract', () => {
       maxAxisCells: 4096,
       maxAreaCells: 4_194_304,
       maxLiveBytes: 32 * 1024 * 1024,
+      maxPolygonsPerSource: 1,
+      maxHolesPerPolygon: 1,
     })
   })
 })

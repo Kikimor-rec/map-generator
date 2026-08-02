@@ -205,12 +205,14 @@ interface FacilitySection {
 `role` is non-empty and extensible. Archetype grammars and render themes
 interpret known roles but unknown values remain valid data.
 
-Canonical geometry uses safe-integer fixed-point units. The schema permits
-`MultiPolygon` so future tapered ships, station rings, and terrain-shaped
-outposts do not require a schema replacement. Compiler version 1 accepts
-orthogonal section and connection geometry. The first editor slice creates and
-edits one axis-aligned rectangle per section; unsupported section geometry is
-read-only with a precise diagnostic.
+Canonical geometry uses safe-integer fixed-point units. The V3 persisted type is
+`MultiPolygon`; envelope-authored documents preserve arbitrary multipolygon and
+multi-hole geometry without invoking the section-graph compiler. Compiler version
+1 accepts exactly one orthogonal polygon with zero or one hole per section or
+connection source. General multipolygon or multi-hole source compilation requires
+a future compiler version, without a V3 schema replacement. The first editor slice
+creates and edits one axis-aligned rectangle per section; unsupported section
+geometry is read-only with a precise diagnostic.
 
 Every room in a section-authored deck has one ownership reference:
 
@@ -412,21 +414,29 @@ Compiler version 1 specifies:
 
 1. safe-integer fixed-point input;
 2. an origin of `(0, 0)` and a `256`-canonical-unit lattice;
-3. every compiler-v1 edge is orthogonal and every vertex coordinate is an exact
+3. exactly one polygon with zero or one hole per section or connection source;
+   excess cardinality rejects with `facility-compiler-v1-topology-limit` before
+   topology edge, group, map, or sort allocation;
+4. every compiler-v1 edge is orthogonal and every vertex coordinate is an exact
    multiple of `256`; off-lattice, diagonal, and self-intersecting input rejects;
-4. cell-centre inclusion on lattice-aligned input, which exactly represents the
+5. cell-centre inclusion on lattice-aligned input, which exactly represents the
    accepted cell set without quantizing arbitrary coordinates;
-5. edge contact joins occupied cells; corner-only contact remains disconnected;
-6. deterministic row-major union independent of source array order;
-7. bounds derived from integer min/max cell coordinates with checked safe-
+6. edge contact joins occupied cells; corner-only contact remains disconnected;
+7. deterministic row-major union independent of source array order;
+8. bounds derived from integer min/max cell coordinates with checked safe-
    integer multiplication and explicit negative-origin support;
-8. maximum width and height of `4,096` cells, maximum mask area of `4,194,304`
-   cells, and maximum aggregate live compiler storage of `32 MiB`; over-budget
-   input rejects before allocation;
-9. deterministic boundary-edge tracing with no epsilon decisions;
-10. outer rings clockwise, holes counter-clockwise, with the lexicographically
-   smallest `(x, y)` vertex as start and direction selected by winding;
-11. polygons ordered by outer-ring minimum point then absolute area; holes use
+9. maximum width and height of `4,096` cells, maximum mask area of `4,194,304`
+   cells, and maximum aggregate live compiler storage of exactly `32 MiB`;
+   preflight conservatively reserves `1024` bytes per input vertex for edge
+   objects, group arrays/maps, filtered arrays, sorted copies, coordinate
+   sets/maps, and Fenwick storage, plus source sort storage; mask accounting
+   includes union/source masks and connectivity queues, while contour accounting
+   includes the boundary bitmap and output points, rings, and polygons;
+   over-budget input rejects before topology allocation;
+10. deterministic boundary-edge tracing with no epsilon decisions;
+11. outer rings clockwise, holes counter-clockwise, with the lexicographically
+    smallest `(x, y)` vertex as start and direction selected by winding;
+12. polygons ordered by outer-ring minimum point then absolute area; holes use
     the same key inside their owner polygon.
 
 The existing dependency-free raster kernel supplies cell-centre polygon-to-mask
@@ -640,7 +650,7 @@ validation.
 2. Section roles are non-empty; connection kinds and compiler versions are
    recognized closed discriminators.
 3. Each section and connection geometry is non-empty and connected under
-   compiler-v1 rules.
+   compiler-v1 rules: one polygon with zero or one hole per source.
 4. Section interiors do not overlap; shared boundaries are allowed.
 5. Every connection references two distinct existing sections.
 6. Each portal lies on exactly one valid section boundary interval.
@@ -765,7 +775,7 @@ clearance overlays never export.
 - V3 canonical fingerprint and round-trip stability;
 - compiler output under section/connection array permutations;
 - compiler rejection for off-lattice, diagonal, self-intersecting, overflowing,
-  and corner-only-connected geometry;
+  over-storage, excess polygon/hole cardinality, and corner-only-connected geometry;
 - negative-origin, edge-touching, hole, portal-throat, and route-tangency cases;
 - coincident paired portals for adjacent sections and rejection of third-party
   portal overlap;

@@ -400,14 +400,19 @@ src/
   `covered`, `exposed`, `buried`.
 - Public compiler API: `FACILITY_COMPILER_V1` с exact properties `version: 1`,
   `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`,
-  `maxLiveBytes: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1` и
-  `compileFacilityEnvelopeV1`.
+  `maxLiveBytes: 32 * 1024 * 1024`, `maxPolygonsPerSource: 1`,
+  `maxHolesPerPolygon: 1`; `validateFacilityCompilerInputV1` и
+  `compileFacilityEnvelopeV1`. Persisted V3 geometry remains `MultiPolygon`, and
+  envelope-authored documents preserve general multipolygon/multi-hole geometry;
+  compiler v1 accepts exactly one polygon with zero or one hole per section or
+  connection source. General source compilation requires a future compiler version.
 - Compiler-v1 проверяет orthogonal ring self-intersection через deterministic
   grouped interval checks и integer sweep, без quadratic edge-pair scan. До
-  rasterization он также отклоняет invalid outer/hole ownership, touching или
-  overlapping holes и overlapping polygon interiors с кодами
-  `facility-compiler-hole-ownership`, `facility-compiler-hole-overlap` и
-  `facility-compiler-polygon-overlap`.
+  topology structures он отклоняет превышение topology cardinality с кодом
+  `facility-compiler-v1-topology-limit`, резервирует не менее `1024` bytes на
+  входную вершину в пределах exact `32 MiB` live-storage budget и проверяет
+  simple-ring geometry и strict single-hole ownership с кодом
+  `facility-compiler-hole-ownership`.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:
   `purpose = V2 Route.kind`, `traversalMode: 'walk'`, `exposure: 'interior'`,
   без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.

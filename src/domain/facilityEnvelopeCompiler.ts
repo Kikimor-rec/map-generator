@@ -12,6 +12,8 @@ export const FACILITY_COMPILER_V1 = Object.freeze({
   maxAxisCells: 4096,
   maxAreaCells: 4_194_304,
   maxLiveBytes: 32 * 1024 * 1024,
+  maxPolygonsPerSource: 1,
+  maxHolesPerPolygon: 1,
 })
 
 export interface FacilityCompilerGeometrySource {
@@ -53,10 +55,12 @@ interface PreparedFacilityCompiler {
 }
 
 // Source bytes cover one copied reference plus one sort-workspace reference.
-// Vertex bytes conservatively reserve the removed segment-record footprint so
-// validation cannot add retained per-vertex state without crossing this gate.
+// Each vertex conservatively reserves all simultaneous topology object graphs:
+// edges, grouped/filtered arrays and maps, sorted copies, coordinate sets/maps,
+// and Fenwick storage. Per-cell and contour constants separately cover union and
+// source masks, connectivity queues, the boundary bitmap, and output geometry.
 const FIXED_LIVE_BYTES = 1024
-const VERTEX_BOOKKEEPING_BYTES = 64
+const VERTEX_BOOKKEEPING_BYTES = 1024
 const SORTED_SOURCE_BYTES = 16
 const MASK_LIVE_BYTES_PER_CELL = 6
 const CONTOUR_POINT_LIVE_BYTES = 96
@@ -347,32 +351,6 @@ function ringBoundariesContact(left: Ring, right: Ring): boolean {
     || crossAxisSetsContact(rightHorizontal, leftVertical)
 }
 
-function pointInPolygonInterior(point: IntPoint, polygon: Polygon): boolean {
-  return classifyPointInRing(point, polygon.outer) === 'inside'
-    && !(polygon.holes ?? []).some(hole => classifyPointInRing(point, hole) !== 'outside')
-}
-
-function polygonInteriorsOverlap(left: Polygon, right: Polygon): boolean {
-  if (left.outer.some(point => pointInPolygonInterior(point, right))
-    || right.outer.some(point => pointInPolygonInterior(point, left))) return true
-
-  for (const polygon of [left, right]) {
-    for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
-      for (let index = 0; index < ring.length; index += 1) {
-        const start = ring[index]
-        const end = ring[(index + 1) % ring.length]
-        const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-        const samples = start.y === end.y
-          ? [{ x: midpoint.x, y: midpoint.y - 0.5 }, { x: midpoint.x, y: midpoint.y + 0.5 }]
-          : [{ x: midpoint.x - 0.5, y: midpoint.y }, { x: midpoint.x + 0.5, y: midpoint.y }]
-        if (samples.some(sample =>
-          pointInPolygonInterior(sample, left) && pointInPolygonInterior(sample, right))) return true
-      }
-    }
-  }
-  return false
-}
-
 function assertPolygon(polygon: Polygon, label: string): void {
   assertSimpleRing(polygon.outer, `${label}.outer`)
   polygon.holes?.forEach((hole, index) => {
@@ -382,32 +360,10 @@ function assertPolygon(polygon: Polygon, label: string): void {
       fail('facility-compiler-hole-ownership', `${label}.holes[${index}] is not strictly inside its outer ring`)
     }
   })
-  const holes = polygon.holes ?? []
-  for (let left = 0; left < holes.length; left += 1) {
-    for (let right = left + 1; right < holes.length; right += 1) {
-      if (ringBoundariesContact(holes[left], holes[right])
-        || classifyPointInRing(holes[left][0], holes[right]) !== 'outside'
-        || classifyPointInRing(holes[right][0], holes[left]) !== 'outside') {
-        fail('facility-compiler-hole-overlap', `${label} has overlapping or touching holes`)
-      }
-    }
-  }
 }
 
 function assertSource(source: FacilityCompilerGeometrySource, label: string): void {
-  source.geometry.polygons.forEach((polygon, index) => {
-    assertPolygon(polygon, `${label}.geometry.polygons[${index}]`)
-  })
-  for (let left = 0; left < source.geometry.polygons.length; left += 1) {
-    for (let right = left + 1; right < source.geometry.polygons.length; right += 1) {
-      if (polygonInteriorsOverlap(
-        source.geometry.polygons[left],
-        source.geometry.polygons[right],
-      )) {
-        fail('facility-compiler-polygon-overlap', `${label} has overlapping polygon interiors`)
-      }
-    }
-  }
+  assertPolygon(source.geometry.polygons[0], `${label}.geometry.polygons[0]`)
 }
 
 function preflightFacilityCompilerInputV1(
@@ -424,7 +380,6 @@ function preflightFacilityCompilerInputV1(
   let minY = Number.POSITIVE_INFINITY
   let maxX = Number.NEGATIVE_INFINITY
   let maxY = Number.NEGATIVE_INFINITY
-  let sourceIndex = 0
 
   const visitRing = (ring: Ring, label: string): void => {
     if (ring.length < 3) {
@@ -454,14 +409,29 @@ function preflightFacilityCompilerInputV1(
     }
   }
 
-  const visitSource = (source: FacilityCompilerGeometrySource): void => {
-    const label = `sources[${sourceIndex}]`
-    sourceIndex += 1
+  const visitSource = (
+    source: FacilityCompilerGeometrySource,
+    entityKind: 'section' | 'connection',
+  ): void => {
+    const label = `${entityKind} ${source.id}`
     if (source.geometry.polygons.length === 0) {
       fail('facility-compiler-empty-source', `${label} has no polygons`)
     }
+    if (source.geometry.polygons.length > FACILITY_COMPILER_V1.maxPolygonsPerSource) {
+      fail(
+        'facility-compiler-v1-topology-limit',
+        `${label} has ${source.geometry.polygons.length} polygons; compiler v1 supports at most 1`,
+      )
+    }
     source.geometry.polygons.forEach((polygon, polygonIndex) => {
       const polygonLabel = `${label}.geometry.polygons[${polygonIndex}]`
+      const holeCount = polygon.holes?.length ?? 0
+      if (holeCount > FACILITY_COMPILER_V1.maxHolesPerPolygon) {
+        fail(
+          'facility-compiler-v1-topology-limit',
+          `${label} polygon ${polygonIndex} has ${holeCount} holes; compiler v1 supports at most 1`,
+        )
+      }
       visitRing(polygon.outer, `${polygonLabel}.outer`)
       polygon.holes?.forEach((hole, holeIndex) => {
         visitRing(hole, `${polygonLabel}.holes[${holeIndex}]`)
@@ -469,8 +439,8 @@ function preflightFacilityCompilerInputV1(
     })
   }
 
-  input.sections.forEach(visitSource)
-  input.connections.forEach(visitSource)
+  input.sections.forEach(source => visitSource(source, 'section'))
+  input.connections.forEach(source => visitSource(source, 'connection'))
 
   return { sourceCount, vertexCount, minX, minY, maxX, maxY }
 }
