@@ -39,49 +39,189 @@ function expectFailure(result: ReturnType<typeof parseMapDocumentV2>) {
   return result.diagnostics
 }
 
-function v3Fixture(): MapDocumentV3 {
-  const geometry = {
+const U = 256
+
+function rectangle(x: number, y: number, width: number, height: number) {
+  return {
     polygons: [{
       outer: [
-        { x: 0, y: 0 },
-        { x: 1024, y: 0 },
-        { x: 1024, y: 1024 },
-        { x: 0, y: 1024 },
+        { x, y },
+        { x: x + width, y },
+        { x: x + width, y: y + height },
+        { x, y: y + height },
       ],
       holes: [],
     }],
   }
+}
+
+function v3Envelope() {
+  return {
+    polygons: [{
+      outer: [
+        { x: 0, y: 0 },
+        { x: 6 * U, y: 0 },
+        { x: 6 * U, y: 3 * U },
+        { x: 10 * U, y: 3 * U },
+        { x: 10 * U, y: 0 },
+        { x: 16 * U, y: 0 },
+        { x: 16 * U, y: 8 * U },
+        { x: 10 * U, y: 8 * U },
+        { x: 10 * U, y: 5 * U },
+        { x: 6 * U, y: 5 * U },
+        { x: 6 * U, y: 8 * U },
+        { x: 0, y: 8 * U },
+      ],
+      holes: [],
+    }],
+  }
+}
+
+function v3Fixture(): MapDocumentV3 {
   return createMapDocumentV3({
     id: 'v3-fixture',
     archetype: 'ship',
     provenance: { source: 'test', sourceVersion: 'v3', stages: [] },
-    locks: [{
-      id: 'section-lock',
-      scope: 'geometry',
-      target: {
-        kind: 'entity',
-        deckId: 'deck-v3',
-        entityKind: 'facilitySection',
-        entityId: 'section-v3',
+    locks: [
+      {
+        id: 'section-lock',
+        scope: 'geometry',
+        target: {
+          kind: 'entity',
+          deckId: 'deck-v3',
+          entityKind: 'facilitySection',
+          entityId: 'section-command',
+        },
       },
-    }],
+      {
+        id: 'connection-lock',
+        scope: 'connections',
+        target: {
+          kind: 'entity',
+          deckId: 'deck-v3',
+          entityKind: 'facilityConnection',
+          entityId: 'connection-spine',
+        },
+      },
+    ],
     decks: [{
       id: 'deck-v3',
       name: 'V3 Deck',
       level: 0,
-      facilityEnvelope: { id: 'envelope-v3', archetype: 'ship', geometry },
+      facilityEnvelope: { id: 'envelope-v3', archetype: 'ship', geometry: v3Envelope() },
       facilityAuthorship: {
         kind: 'section-graph',
         compilerVersion: 1,
-        sections: [{ id: 'section-v3', role: 'command', geometry }],
-        connections: [],
+        sections: [
+          {
+            id: 'section-command',
+            role: 'command',
+            geometry: rectangle(0, 0, 6 * U, 8 * U),
+            pressureCompartmentId: 'pressure-inside',
+          },
+          {
+            id: 'section-engineering',
+            role: 'engineering',
+            geometry: rectangle(10 * U, 0, 6 * U, 8 * U),
+            pressureCompartmentId: 'pressure-outside',
+          },
+        ],
+        connections: [{
+          id: 'connection-spine',
+          kind: 'covered-link',
+          geometry: rectangle(6 * U, 3 * U, 4 * U, 2 * U),
+          pressureCompartmentId: 'pressure-outside',
+          from: {
+            id: 'portal-command',
+            sectionId: 'section-command',
+            position: { x: 6 * U, y: 4 * U },
+            width: 2 * U,
+            pressureBoundary: true,
+            pressureRole: 'bulkhead',
+            fromCompartmentId: 'pressure-inside',
+            toCompartmentId: 'pressure-outside',
+            accessRole: 'crew-secure',
+          },
+          to: {
+            id: 'portal-engineering',
+            sectionId: 'section-engineering',
+            position: { x: 10 * U, y: 4 * U },
+            width: 2 * U,
+            pressureBoundary: false,
+            accessRole: 'service',
+          },
+        }],
       },
       structuralVoids: [],
       zonePolygons: [],
-      rooms: [],
+      rooms: [{
+        id: 'room-command',
+        type: 'bridge',
+        name: 'Command',
+        geometry: { kind: 'rect', x: U, y: U, width: 2 * U, height: 2 * U },
+        ports: [],
+        exterior: false,
+        tags: ['critical'],
+        circulationRole: 'destination',
+        pressureCompartmentId: 'pressure-inside',
+        facilitySectionId: 'section-command',
+      }],
       doors: [],
-      routes: [],
+      routes: [{
+        id: 'route-spine',
+        kind: 'corridor',
+        layerId: 'layer-v3',
+        width: 2 * U,
+        clearance: 0,
+        startAnchor: { kind: 'free', position: { x: 4 * U, y: 4 * U } },
+        endAnchor: { kind: 'free', position: { x: 12 * U, y: 4 * U } },
+        path: {
+          kind: 'orthogonal',
+          points: [
+            { id: 'route-point-a', position: { x: 4 * U, y: 4 * U }, locked: false },
+            { id: 'route-point-b', position: { x: 12 * U, y: 4 * U }, locked: false },
+          ],
+          segmentIds: ['route-segment'],
+        },
+        linkedRouteIds: [],
+        profile: {
+          version: 1,
+          purpose: 'crew-primary',
+          traversalMode: 'walk',
+          exposure: 'covered',
+          accessRole: 'crew-secure',
+          hazardRoles: ['decompression'],
+          scenarioRoles: ['chokepoint'],
+        },
+      }],
       junctions: [],
+      pressure: {
+        version: 2,
+        outsideCompartmentId: 'pressure-outside',
+        externalEnvironment: 'vacuum',
+        compartments: [
+          {
+            id: 'pressure-outside',
+            label: 'Outside',
+            kind: 'exterior',
+            nominalState: 'vacuum',
+            roomIds: [],
+            facilitySectionIds: ['section-engineering'],
+            facilityConnectionIds: ['connection-spine'],
+          },
+          {
+            id: 'pressure-inside',
+            label: 'Inside',
+            kind: 'pressurized',
+            nominalState: 'pressurized',
+            roomIds: ['room-command'],
+            facilitySectionIds: ['section-command'],
+            facilityConnectionIds: [],
+          },
+        ],
+        exteriorHatchDoorIds: [],
+        interlockGroups: [],
+      },
       layers: [{
         id: 'layer-v3',
         role: 'structure',
@@ -92,11 +232,61 @@ function v3Fixture(): MapDocumentV3 {
         order: 0,
         elements: [
           { kind: 'envelope', id: 'envelope-v3' },
-          { kind: 'facilitySection', id: 'section-v3' },
+          { kind: 'facilitySection', id: 'section-command' },
+          { kind: 'facilitySection', id: 'section-engineering' },
+          { kind: 'facilityConnection', id: 'connection-spine' },
+          { kind: 'room', id: 'room-command' },
+          { kind: 'route', id: 'route-spine' },
         ],
       }],
     }],
   })
+}
+
+function nestedRecord(value: unknown, path: readonly (string | number)[]): Record<string, unknown> {
+  let current = value
+  for (const part of path) current = Reflect.get(current as object, part)
+  if (typeof current !== 'object' || current === null || Array.isArray(current)) {
+    throw new Error(`Expected record at ${path.join('.')}`)
+  }
+  return current as Record<string, unknown>
+}
+
+function isUpgradedVersionPath(path: string): boolean {
+  return path === '$.schemaVersion' || /^\$\.decks\[\d+\]\.pressure\.version$/.test(path)
+}
+
+function assertPreservedTreeIsIdentityDisjoint(source: unknown, target: unknown, path = '$'): void {
+  if (path === '$.units') {
+    expect(target, `${path} is the intentionally shared immutable units singleton`).toBe(source)
+    return
+  }
+  if (source === null || typeof source !== 'object') {
+    if (!isUpgradedVersionPath(path)) expect(target, path).toBe(source)
+    return
+  }
+
+  expect(target, `${path} must remain an object or array`).not.toBeNull()
+  expect(typeof target, `${path} must remain an object or array`).toBe('object')
+  expect(target, `${path} must be detached from normalized V2 input`).not.toBe(source)
+  if (Array.isArray(source)) {
+    expect(Array.isArray(target), `${path} must remain an array`).toBe(true)
+    if (!Array.isArray(target)) return
+    expect(target, `${path} must preserve array length`).toHaveLength(source.length)
+    source.forEach((item, index) => {
+      assertPreservedTreeIsIdentityDisjoint(item, target[index], `${path}[${index}]`)
+    })
+    return
+  }
+  if (target === null || typeof target !== 'object') return
+  for (const key of Object.keys(source)) {
+    expect(Reflect.has(target, key), `${path}.${key} must remain present`).toBe(true)
+    assertPreservedTreeIsIdentityDisjoint(
+      Reflect.get(source, key),
+      Reflect.get(target, key),
+      `${path}.${key}`,
+    )
+  }
 }
 
 describe('MapDocumentV2 persistence boundary', () => {
@@ -404,38 +594,110 @@ describe('MapDocumentV2 persistence boundary', () => {
 })
 
 describe('MapDocument version dispatch', () => {
+  it('uses a populated V3 persistence fixture for every V3-specific branch', () => {
+    const fixture = v3Fixture()
+    const deck = fixture.decks[0]
+    expect(deck.facilityAuthorship).toMatchObject({
+      kind: 'section-graph',
+      sections: [{ pressureCompartmentId: expect.any(String) }, expect.any(Object)],
+      connections: [{
+        from: { pressureRole: 'bulkhead', accessRole: expect.any(String) },
+        to: { sectionId: expect.any(String) },
+      }],
+    })
+    expect(deck.rooms[0]).toMatchObject({ facilitySectionId: expect.any(String) })
+    expect(deck.routes[0].profile).toMatchObject({
+      accessRole: expect.any(String),
+      hazardRoles: [expect.any(String)],
+      scenarioRoles: [expect.any(String)],
+    })
+    expect(deck.pressure).toMatchObject({
+      version: 2,
+      compartments: [
+        { facilitySectionIds: expect.any(Array), facilityConnectionIds: expect.any(Array) },
+        { facilitySectionIds: expect.any(Array), facilityConnectionIds: expect.any(Array) },
+      ],
+    })
+    expect(deck.layers[0].elements).toEqual(expect.arrayContaining([
+      { kind: 'facilitySection', id: 'section-command' },
+      { kind: 'facilityConnection', id: 'connection-spine' },
+    ]))
+    expect(fixture.locks).toHaveLength(2)
+  })
+
   it('strictly parses a V3 section graph', () => {
-    const result = parseMapDocumentV3(structuredClone(v3Fixture()))
+    const fixture = v3Fixture()
+    const result = parseMapDocumentV3(structuredClone(fixture))
 
     expect(result.ok).toBe(true)
     if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
     expect(result.document.schemaVersion).toBe(3)
-    expect(result.document).toEqual(v3Fixture())
+    expect(result.document).toEqual(fixture)
     expect(Object.isFrozen(result.document)).toBe(true)
+
+    const dispatched = parseMapDocument(structuredClone(fixture))
+    expect(dispatched.ok).toBe(true)
+    if (!dispatched.ok) throw new Error(JSON.stringify(dispatched.diagnostics))
+    expect(dispatched.document).toEqual(fixture)
+    expect(dispatched.document).not.toBe(fixture)
   })
 
-  it('rejects unknown V3 fields at the owning object', () => {
-    const input = structuredClone(v3Fixture()) as unknown as Record<string, unknown>
-    const decks = input.decks as Record<string, unknown>[]
-    const authorship = decks[0].facilityAuthorship as Record<string, unknown>
-    const sections = authorship.sections as Record<string, unknown>[]
-    sections[0].unexpected = true
+  it.each([
+    ['section', ['decks', 0, 'facilityAuthorship', 'sections', 0]],
+    ['connection portal', ['decks', 0, 'facilityAuthorship', 'connections', 0, 'from']],
+    ['route profile', ['decks', 0, 'routes', 0, 'profile']],
+    ['pressure compartment', ['decks', 0, 'pressure', 'compartments', 0]],
+  ] as const)('rejects unknown V3 fields on a nested %s', (_label, path) => {
+    const input = structuredClone(v3Fixture())
+    nestedRecord(input, path).unexpected = true
 
     const result = parseMapDocumentV3(input)
     expect(result.ok).toBe(false)
     if (result.ok) throw new Error('Expected strict V3 parse failure')
     expect(result.diagnostics[0]).toEqual(expect.objectContaining({
       code: 'unrecognized_keys',
-      path: ['decks', 0, 'facilityAuthorship', 'sections', 0],
+      path: [...path],
     }))
   })
 
-  it('dispatches V2 through migration while the V2 API stays on V2', () => {
-    const dispatched = parseMapDocument(fixtureValue())
-    expect(dispatched).toMatchObject({ ok: true, document: { schemaVersion: 3 } })
-
+  it('dispatches V2 through a recursively detached migration while the V2 API stays on V2', () => {
     const versionSpecific = parseMapDocumentV2(fixtureValue())
-    expect(versionSpecific).toMatchObject({ ok: true, document: { schemaVersion: 2 } })
+    expect(versionSpecific.ok).toBe(true)
+    if (!versionSpecific.ok) throw new Error(JSON.stringify(versionSpecific.diagnostics))
+
+    const dispatched = parseMapDocument(versionSpecific.document)
+    expect(dispatched).toMatchObject({ ok: true, document: { schemaVersion: 3 } })
+    if (!dispatched.ok) throw new Error(JSON.stringify(dispatched.diagnostics))
+    assertPreservedTreeIsIdentityDisjoint(versionSpecific.document, dispatched.document)
+  })
+
+  it('contains hostile generic dispatch access and reads only dispatch fields', () => {
+    const hostileGetter = Object.defineProperty({}, 'format', {
+      get() {
+        throw new Error('hostile dispatch getter')
+      },
+    })
+    expect(() => parseMapDocument(hostileGetter)).not.toThrow()
+    expect(parseMapDocument(hostileGetter)).toEqual({
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: 'hostile dispatch getter' }],
+    })
+
+    const reads: PropertyKey[] = []
+    const hostileProxy = new Proxy({}, {
+      get(_target, property) {
+        reads.push(property)
+        if (property === 'format') return 'sci-fi-map-document'
+        throw new Error('hostile dispatch proxy')
+      },
+    })
+    expect(() => parseMapDocument(hostileProxy)).not.toThrow()
+    reads.length = 0
+    expect(parseMapDocument(hostileProxy)).toEqual({
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: 'hostile dispatch proxy' }],
+    })
+    expect(reads).toEqual(['format', 'schemaVersion'])
   })
 
   it('returns the exact unsupported-version diagnostic', () => {
