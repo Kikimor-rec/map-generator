@@ -164,6 +164,27 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-live-storage-budget')
   })
 
+  it('rejects combined vertex and mask storage before building topology structures', () => {
+    const mixedBudgetRing: Ring = [{ x: 0, y: U }]
+    for (let x = 1; x <= 4_096; x += 1) mixedBudgetRing.push({ x: x * U, y: U })
+    for (let y = 2; y <= 1_024; y += 1) {
+      mixedBudgetRing.push({ x: 4_096 * U, y: y * U })
+    }
+    for (let x = 4_095; x >= 1; x -= 1) {
+      mixedBudgetRing.push({ x: x * U, y: 1_024 * U })
+    }
+    mixedBudgetRing.push(
+      { x: U, y: 0 },
+      { x: 2 * U, y: 0 },
+      { x: 2 * U, y: 2 * U },
+      { x: 0, y: 2 * U },
+    )
+
+    expectCompilerCode(inputFor({
+      polygons: [{ outer: mixedBudgetRing }],
+    }), 'facility-compiler-live-storage-budget')
+  })
+
   it('rejects a hole that is not strictly owned by its outer ring', () => {
     expectCompilerCode(inputFor({
       polygons: [{

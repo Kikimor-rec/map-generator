@@ -512,8 +512,8 @@ function assertConnectedSourceMask(
 function buildFacilityUnionMaskV1(
   input: FacilityCompilerInput,
   bounds: FacilityCompilerBounds,
+  area: number,
 ): Uint8Array {
-  const area = bounds.width * bounds.height
   const union = new Uint8Array(area)
   const sources = [...input.sections, ...input.connections].sort((left, right) => (
     left.id < right.id ? -1 : left.id > right.id ? 1 : 0
@@ -539,16 +539,6 @@ function prepareFacilityCompilerV1(
   input: FacilityCompilerInput,
 ): PreparedFacilityCompiler {
   const preflight = preflightFacilityCompilerInputV1(input)
-  let sourceIndex = 0
-  for (const source of input.sections) {
-    assertSource(source, `sources[${sourceIndex}]`)
-    sourceIndex += 1
-  }
-  for (const source of input.connections) {
-    assertSource(source, `sources[${sourceIndex}]`)
-    sourceIndex += 1
-  }
-
   const width = (preflight.maxX - preflight.minX) / FACILITY_COMPILER_V1.latticeUnits
   const height = (preflight.maxY - preflight.minY) / FACILITY_COMPILER_V1.latticeUnits
   if (
@@ -579,9 +569,20 @@ function prepareFacilityCompilerV1(
     width,
     height,
   }
+
+  let sourceIndex = 0
+  for (const source of input.sections) {
+    assertSource(source, `sources[${sourceIndex}]`)
+    sourceIndex += 1
+  }
+  for (const source of input.connections) {
+    assertSource(source, `sources[${sourceIndex}]`)
+    sourceIndex += 1
+  }
+
   return {
     bounds,
-    mask: buildFacilityUnionMaskV1(input, bounds),
+    mask: buildFacilityUnionMaskV1(input, bounds, area),
     bookkeepingBytes,
   }
 }
