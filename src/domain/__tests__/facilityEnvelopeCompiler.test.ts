@@ -168,6 +168,24 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-live-storage-budget')
   })
 
+  it('rejects lazy ring storage by length before reading any point', () => {
+    let pointReads = 0
+    const excessiveRing = new Proxy({ length: 32_768 }, {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          pointReads += 1
+          throw new Error('ring point must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as unknown as Ring
+
+    expect(() => estimateFacilityCompilerWorkV1(inputFor({
+      polygons: [{ outer: excessiveRing }],
+    }))).toThrow('facility-compiler-live-storage-budget')
+    expect(pointReads).toBe(0)
+  })
+
   it('rejects combined vertex and mask storage before building topology structures', () => {
     const mixedBudgetRing: Ring = [{ x: 0, y: U }]
     for (let x = 1; x <= 4_096; x += 1) mixedBudgetRing.push({ x: x * U, y: U })

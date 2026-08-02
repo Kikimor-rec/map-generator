@@ -4,6 +4,7 @@ import {
   compileFacilityPressureSkinV1,
   classifyFacilityRoute,
   createMapDocumentV3,
+  FACILITY_VALIDATOR_V1,
   mapDeckV3StableIds,
   normalizeMultiPolygon,
   normalizeMapDocumentV3,
@@ -335,22 +336,260 @@ function routeBudgetContent(routeCount: number): MapDocumentV3Content {
   }
 }
 
+function combGeometry(x: number, mirror: boolean): MultiPolygon {
+    const local: Ring = [
+      { x: 0, y: 0 }, { x: 2 * U, y: 0 },
+      { x: 2 * U, y: 100 * U },
+    ]
+    for (let row = 100; row >= 2; row -= 2) {
+      local.push(
+        { x: U, y: row * U },
+        { x: U, y: (row - 1) * U },
+        { x: 0, y: (row - 1) * U },
+        ...((row === 2 ? [] : [{ x: 0, y: (row - 2) * U }])),
+      )
+    }
+  return {
+      polygons: [{
+        outer: local.map(point => ({
+          x: x + (mirror ? 2 * U - point.x : point.x),
+          y: point.y,
+        })),
+        holes: [],
+      }],
+    }
+}
+
+function endpointBudgetContent(): MapDocumentV3Content {
+  const sections = [
+    { id: 'endpoint-left', role: 'left', geometry: combGeometry(0, false) },
+    { id: 'endpoint-right', role: 'right', geometry: combGeometry(1_002 * U, true) },
+  ]
+  const connections = [{
+    id: 'endpoint-connection', kind: 'covered-link' as const,
+    geometry: normalizeMultiPolygon(rectangle(2 * U, 49 * U, 1_000 * U, 2 * U)),
+    from: {
+      id: 'endpoint-left-portal', sectionId: 'endpoint-left',
+      position: { x: 2 * U, y: 50 * U }, width: 2 * U, pressureBoundary: false,
+    },
+    to: {
+      id: 'endpoint-right-portal', sectionId: 'endpoint-right',
+      position: { x: 1_002 * U, y: 50 * U }, width: 2 * U, pressureBoundary: false,
+    },
+  }]
+  return {
+    id: 'endpoint-budget-document', archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] }, locks: [],
+    decks: [{
+      id: 'endpoint-budget-deck', name: 'Endpoint Budget', level: 0,
+      facilityEnvelope: {
+        id: 'endpoint-budget-envelope', archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections, connections }),
+      },
+      facilityAuthorship: { kind: 'section-graph', compilerVersion: 1, sections, connections },
+      structuralVoids: [], zonePolygons: [], rooms: [], doors: [], routes: [], junctions: [],
+      layers: [{
+        id: 'endpoint-budget-layer', role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: 'endpoint-budget-envelope' },
+          ...sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+          { kind: 'facilityConnection', id: 'endpoint-connection' },
+        ],
+      }],
+    }],
+  }
+}
+
+function ownershipBudgetContent(
+  owner: 'internal' | 'connection',
+  routeCount: number,
+): MapDocumentV3Content {
+  const sections = [
+    { id: 'owner-left', role: 'left', geometry: combGeometry(0, false) },
+    { id: 'owner-right', role: 'right', geometry: combGeometry(6 * U, true) },
+  ]
+  const connections = [{
+    id: 'owner-connection', kind: 'covered-link' as const,
+    geometry: normalizeMultiPolygon(rectangle(2 * U, 49 * U, 4 * U, 2 * U)),
+    from: {
+      id: 'owner-left-portal', sectionId: 'owner-left',
+      position: { x: 2 * U, y: 50 * U }, width: 2 * U, pressureBoundary: false,
+    },
+    to: {
+      id: 'owner-right-portal', sectionId: 'owner-right',
+      position: { x: 6 * U, y: 50 * U }, width: 2 * U, pressureBoundary: false,
+    },
+  }]
+  const start = owner === 'internal' ? { x: U + U / 2, y: 10 * U } : { x: 3 * U, y: 50 * U }
+  const end = owner === 'internal' ? { x: U + U / 2, y: 90 * U } : { x: 5 * U, y: 50 * U }
+  const routes = Array.from({ length: routeCount }, (_, index) => ({
+    id: `${owner}-budget-route-${index}`, kind: 'corridor', layerId: 'owner-budget-layer',
+    width: U, clearance: 0,
+    startAnchor: { kind: 'free' as const, position: start },
+    endAnchor: { kind: 'free' as const, position: end },
+    path: {
+      kind: 'orthogonal' as const,
+      points: [
+        { id: `${owner}-budget-route-${index}-start`, position: start, locked: false },
+        { id: `${owner}-budget-route-${index}-end`, position: end, locked: false },
+      ],
+      segmentIds: [`${owner}-budget-route-${index}-segment`],
+    },
+    linkedRouteIds: [],
+    profile: {
+      version: 1 as const, purpose: 'crew', traversalMode: 'walk', exposure: 'interior' as const,
+      hazardRoles: [], scenarioRoles: [],
+    },
+  }))
+  return {
+    id: `${owner}-budget-document`, archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] }, locks: [],
+    decks: [{
+      id: `${owner}-budget-deck`, name: 'Ownership Budget', level: 0,
+      facilityEnvelope: {
+        id: `${owner}-budget-envelope`, archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections, connections }),
+      },
+      facilityAuthorship: { kind: 'section-graph', compilerVersion: 1, sections, connections },
+      structuralVoids: [], zonePolygons: [], rooms: [], doors: [], routes, junctions: [],
+      layers: [{
+        id: 'owner-budget-layer', role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: `${owner}-budget-envelope` },
+          ...sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+          { kind: 'facilityConnection', id: 'owner-connection' },
+          ...routes.map(route => ({ kind: 'route' as const, id: route.id })),
+        ],
+      }],
+    }],
+  }
+}
+
 describe('MapDocumentV3', () => {
-  it('rejects 33 graph sources before reading connection geometry for pair checks', () => {
+  it('publishes frozen section-graph validator caps', () => {
+    expect(FACILITY_VALIDATOR_V1).toEqual({
+      maxRooms: 512,
+      maxRoutes: 512,
+      maxRoutePoints: 8_192,
+      maxGeometryVertices: 32_768,
+    })
+    expect(Object.isFrozen(FACILITY_VALIDATOR_V1)).toBe(true)
+  })
+
+  it('rejects raw source 33 before reading any source or portal', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+    let sourceReads = 0
+    graph.sections = new Proxy(Array(33), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          sourceReads += 1
+          throw new Error('source and portal must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof graph.sections
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-compiler-source-budget')
+    expect(sourceReads).toBe(0)
+  })
+
+  it('rejects raw aggregate route points before reading any point', () => {
+    const source = cloneFixture()
+    let pointReads = 0
+    source.decks[0].routes![0].path.points = new Proxy(Array(8_193), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          pointReads += 1
+          throw new Error('route point must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof source.decks[0]['routes'][number]['path']['points']
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(pointReads).toBe(0)
+  })
+
+  it.each([
+    ['rooms', 513],
+    ['routes', 513],
+  ] as const)('rejects raw %s cardinality before reading an entity', (key, length) => {
+    const source = cloneFixture()
+    let entityReads = 0
+    source.decks[0][key] = new Proxy(Array(length), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          entityReads += 1
+          throw new Error(`${key} entity must not be read`)
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as never
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(entityReads).toBe(0)
+  })
+
+  it('rejects raw room geometry vertices before reading any point', () => {
+    const source = cloneFixture()
+    let pointReads = 0
+    source.decks[0].rooms![0].geometry = {
+      kind: 'polygon',
+      geometry: {
+        polygons: [{
+          outer: new Proxy(Array(32_769), {
+            get(target, property, receiver) {
+              if (typeof property === 'string' && /^\d+$/.test(property)) {
+                pointReads += 1
+                throw new Error('room geometry point must not be read')
+              }
+              return Reflect.get(target, property, receiver)
+            },
+          }) as unknown as Ring,
+          holes: [],
+        }],
+      },
+    }
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(pointReads).toBe(0)
+  })
+
+  it('rejects raw nested room-port cardinality before reading a port', () => {
+    const source = cloneFixture()
+    let portReads = 0
+    source.decks[0].rooms![0].ports = new Proxy(Array(32_769), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          portReads += 1
+          throw new Error('room port must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof source.decks[0]['rooms'][number]['ports']
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(portReads).toBe(0)
+  })
+
+  it('direct validation rejects 33 sources before stable-id source traversal', () => {
     const document = createMapDocumentV3(sectionGraphContent())
     const graph = document.decks[0].facilityAuthorship
     if (graph.kind !== 'section-graph') throw new Error('fixture changed')
-    let geometryReads = 0
-    const connections = [graph.connections[0], ...Array.from({ length: 30 }, (_, index) => ({
-      ...graph.connections[0],
-      id: `source-budget-connection-${index}`,
-      from: { ...graph.connections[0].from, id: `source-budget-from-${index}` },
-      to: { ...graph.connections[0].to, id: `source-budget-to-${index}` },
-      get geometry(): MultiPolygon {
-        geometryReads += 1
-        throw new Error('connection geometry must not be read')
+    let sourceReads = 0
+    const connections = new Proxy(Array(31), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          sourceReads += 1
+          throw new Error('stable-id source must not be read')
+        }
+        return Reflect.get(target, property, receiver)
       },
-    }))]
+    }) as unknown as typeof graph.connections
     const overSourceDeck = {
       ...document.decks[0],
       facilityAuthorship: { ...graph, connections },
@@ -359,7 +598,7 @@ describe('MapDocumentV3', () => {
     expect(() => validateMapDocumentV3({ ...document, decks: [overSourceDeck] })).toThrow(
       'facility-compiler-source-budget',
     )
-    expect(geometryReads).toBe(0)
+    expect(sourceReads).toBe(0)
   })
 
   it('shares one document budget across individually legal overlap compiles', { timeout: 10_000 }, () => {
@@ -375,12 +614,39 @@ describe('MapDocumentV3', () => {
     expect(() => createMapDocumentV3(source)).toThrow('facility-compiler-work-budget')
   })
 
+  it('meters endpoint raster work beyond individually legal compiler calls', { timeout: 10_000 }, () => {
+    const source = endpointBudgetContent()
+    const graph = source.decks[0].facilityAuthorship
+    if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+    const compilerEstimates = [
+      estimateFacilityCompilerWorkV1({ sections: graph.sections, connections: graph.connections }),
+      estimateFacilityCompilerWorkV1({ sections: graph.sections, connections: [] }),
+      ...graph.sections.map(section => estimateFacilityCompilerWorkV1({
+        sections: [section], connections: graph.connections,
+      })),
+    ]
+
+    expect(Math.max(...compilerEstimates)).toBeLessThan(FACILITY_COMPILER_V1.maxWorkUnits)
+    expect(() => createMapDocumentV3(source)).toThrow('facility-compiler-work-budget')
+  })
+
   it('shares one document budget across repeated route transition compiles', { timeout: 10_000 }, () => {
     expect(() => createMapDocumentV3(routeBudgetContent(1))).not.toThrow()
     expect(() => createMapDocumentV3(routeBudgetContent(33))).toThrow(
       'facility-compiler-work-budget',
     )
   })
+
+  it.each(['internal', 'connection'] as const)(
+    'shares one document budget across repeated %s-only route scans',
+    { timeout: 10_000 },
+    (owner) => {
+      expect(() => createMapDocumentV3(ownershipBudgetContent(owner, 1))).not.toThrow()
+      expect(() => createMapDocumentV3(ownershipBudgetContent(owner, 100))).toThrow(
+        'facility-compiler-work-budget',
+      )
+    },
+  )
 
   it('normalizes and validates a section graph with a connection-only span', () => {
     const normalized = createMapDocumentV3(sectionGraphContent())

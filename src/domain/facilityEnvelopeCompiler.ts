@@ -125,8 +125,64 @@ function assertSourceBudget(input: FacilityCompilerInput): number {
   return sourceCount
 }
 
-export function estimateFacilityCompilerWorkV1(input: FacilityCompilerInput): number {
+interface FacilityCompilerLengthPreflight {
+  readonly sourceCount: number
+  readonly vertexCount: number
+}
+
+function preflightFacilityCompilerInputLengthsV1(
+  input: FacilityCompilerInput,
+): FacilityCompilerLengthPreflight {
   const sourceCount = assertSourceBudget(input)
+  assertBookkeepingBudget(sourceCount, 0)
+  let vertexCount = 0
+
+  const visitSource = (
+    source: FacilityCompilerGeometrySource,
+    entityKind: 'section' | 'connection',
+  ): void => {
+    const label = `${entityKind} ${source.id}`
+    const polygons = source.geometry.polygons
+    if (polygons.length === 0) {
+      fail('facility-compiler-empty-source', `${label} has no polygons`)
+    }
+    if (polygons.length > FACILITY_COMPILER_V1.maxPolygonsPerSource) {
+      fail(
+        'facility-compiler-v1-topology-limit',
+        `${label} has ${polygons.length} polygons; compiler v1 supports at most 1`,
+      )
+    }
+    const polygon = polygons[0]
+    const holes = polygon.holes ?? []
+    if (holes.length > FACILITY_COMPILER_V1.maxHolesPerPolygon) {
+      fail(
+        'facility-compiler-v1-topology-limit',
+        `${label} polygon 0 has ${holes.length} holes; compiler v1 supports at most 1`,
+      )
+    }
+    for (const [ringIndex, ring] of [polygon.outer, ...holes].entries()) {
+      if (ring.length < 3) {
+        fail('facility-compiler-invalid-ring', `${label}.rings[${ringIndex}] must contain at least three points`)
+      }
+      vertexCount += ring.length
+      if (!Number.isSafeInteger(vertexCount)) {
+        fail('facility-compiler-live-storage-budget', 'vertex bookkeeping exceeds the compiler limit')
+      }
+      assertBookkeepingBudget(sourceCount, vertexCount)
+    }
+  }
+
+  input.sections.forEach(source => visitSource(source, 'section'))
+  input.connections.forEach(source => visitSource(source, 'connection'))
+  return { sourceCount, vertexCount }
+}
+
+export function validateFacilityCompilerInputLengthsV1(input: FacilityCompilerInput): void {
+  preflightFacilityCompilerInputLengthsV1(input)
+}
+
+export function estimateFacilityCompilerWorkV1(input: FacilityCompilerInput): number {
+  const { sourceCount } = preflightFacilityCompilerInputLengthsV1(input)
   let total = 0
   let globalMinX = Number.POSITIVE_INFINITY
   let globalMinY = Number.POSITIVE_INFINITY
@@ -136,17 +192,8 @@ export function estimateFacilityCompilerWorkV1(input: FacilityCompilerInput): nu
   const sources = [...input.sections, ...input.connections]
   for (const [sourceIndex, source] of sources.entries()) {
     const label = `sources[${sourceIndex}]`
-    if (source.geometry.polygons.length === 0) {
-      fail('facility-compiler-empty-source', `${label} has no polygons`)
-    }
-    if (source.geometry.polygons.length > FACILITY_COMPILER_V1.maxPolygonsPerSource) {
-      fail('facility-compiler-v1-topology-limit', `${label} has too many polygons`)
-    }
     const polygon = source.geometry.polygons[0]
     const holes = polygon.holes ?? []
-    if (holes.length > FACILITY_COMPILER_V1.maxHolesPerPolygon) {
-      fail('facility-compiler-v1-topology-limit', `${label} has too many holes`)
-    }
 
     let edgeCount = 0
     let minX = Number.POSITIVE_INFINITY
@@ -154,11 +201,9 @@ export function estimateFacilityCompilerWorkV1(input: FacilityCompilerInput): nu
     let maxX = Number.NEGATIVE_INFINITY
     let maxY = Number.NEGATIVE_INFINITY
     for (const [ringIndex, ring] of [polygon.outer, ...holes].entries()) {
-      if (ring.length < 3) {
-        fail('facility-compiler-invalid-ring', `${label}.rings[${ringIndex}] must contain at least three points`)
-      }
       edgeCount = checkedWorkAdd(edgeCount, ring.length)
-      for (const [pointIndex, point] of ring.entries()) {
+      for (let pointIndex = 0; pointIndex < ring.length; pointIndex += 1) {
+        const point = ring[pointIndex]
         if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
           fail('facility-compiler-unsafe-integer', `${label}.rings[${ringIndex}][${pointIndex}] must use safe integers`)
         }
@@ -201,12 +246,12 @@ export function createFacilityCompilerWorkBudgetV1(): FacilityCompilerWorkBudget
   return budget
 }
 
-function consumeFacilityCompilerWorkV1(
+export function consumeFacilityCompilerWorkV1(
   budget: FacilityCompilerWorkBudgetV1,
   work: number,
 ): void {
   const state = workBudgets.get(budget)
-  if (!state || work > state.remaining) {
+  if (!Number.isSafeInteger(work) || work < 0 || !state || work > state.remaining) {
     fail('facility-compiler-work-budget', 'aggregate compiler work exceeds the compiler limit')
   }
   state.remaining -= work
@@ -503,25 +548,14 @@ function assertSource(source: FacilityCompilerGeometrySource, label: string): vo
 function preflightFacilityCompilerInputV1(
   input: FacilityCompilerInput,
 ): FacilityCompilerPreflight {
-  const sourceCount = assertSourceBudget(input)
-  assertBookkeepingBudget(sourceCount, 0)
+  const { sourceCount, vertexCount } = preflightFacilityCompilerInputLengthsV1(input)
 
-  let vertexCount = 0
   let minX = Number.POSITIVE_INFINITY
   let minY = Number.POSITIVE_INFINITY
   let maxX = Number.NEGATIVE_INFINITY
   let maxY = Number.NEGATIVE_INFINITY
 
   const visitRing = (ring: Ring, label: string): void => {
-    if (ring.length < 3) {
-      fail('facility-compiler-invalid-ring', `${label} must contain at least three points`)
-    }
-    vertexCount += ring.length
-    if (!Number.isSafeInteger(vertexCount)) {
-      fail('facility-compiler-live-storage-budget', 'vertex bookkeeping exceeds the compiler limit')
-    }
-    assertBookkeepingBudget(sourceCount, vertexCount)
-
     for (let index = 0; index < ring.length; index += 1) {
       const point = ring[index]
       if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
@@ -545,24 +579,8 @@ function preflightFacilityCompilerInputV1(
     entityKind: 'section' | 'connection',
   ): void => {
     const label = `${entityKind} ${source.id}`
-    if (source.geometry.polygons.length === 0) {
-      fail('facility-compiler-empty-source', `${label} has no polygons`)
-    }
-    if (source.geometry.polygons.length > FACILITY_COMPILER_V1.maxPolygonsPerSource) {
-      fail(
-        'facility-compiler-v1-topology-limit',
-        `${label} has ${source.geometry.polygons.length} polygons; compiler v1 supports at most 1`,
-      )
-    }
     source.geometry.polygons.forEach((polygon, polygonIndex) => {
       const polygonLabel = `${label}.geometry.polygons[${polygonIndex}]`
-      const holeCount = polygon.holes?.length ?? 0
-      if (holeCount > FACILITY_COMPILER_V1.maxHolesPerPolygon) {
-        fail(
-          'facility-compiler-v1-topology-limit',
-          `${label} polygon ${polygonIndex} has ${holeCount} holes; compiler v1 supports at most 1`,
-        )
-      }
       visitRing(polygon.outer, `${polygonLabel}.outer`)
       polygon.holes?.forEach((hole, holeIndex) => {
         visitRing(hole, `${polygonLabel}.holes[${holeIndex}]`)

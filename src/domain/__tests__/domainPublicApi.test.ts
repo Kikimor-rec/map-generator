@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   FACILITY_COMPILER_V1,
+  FACILITY_VALIDATOR_V1,
   compileFacilityEnvelopeV1,
   validateFacilityCompilerInputV1,
 } from '..'
@@ -26,6 +27,7 @@ describe('domain public API', () => {
     }
 
     expect(FACILITY_COMPILER_V1.version).toBe(1)
+    expect(FACILITY_VALIDATOR_V1.maxRoutePoints).toBe(8_192)
     expect(validateFacilityCompilerInputV1(input)).toEqual({
       origin: { x: 0, y: 0 },
       width: 1,

@@ -3,10 +3,12 @@ import { rasterizePolygonGeometry } from '../geometry/rasterize'
 import { routeSafetyPadding, CANONICAL_ROUTE_LATTICE_UNITS } from './canonicalRouteRouter'
 import {
   compileFacilityEnvelopeV1,
+  consumeFacilityCompilerWorkV1,
   createFacilityCompilerWorkBudgetV1,
   FACILITY_COMPILER_V1,
   FacilityCompilerError,
   validateFacilityCompilerInputV1,
+  validateFacilityCompilerInputLengthsV1,
   type FacilityCompilerWorkBudgetV1,
 } from './facilityEnvelopeCompiler'
 import {
@@ -157,6 +159,13 @@ export interface MapDocumentV3 extends Omit<MapDocumentV2, 'schemaVersion' | 'de
 }
 
 export type MapDocument = MapDocumentV3
+
+export const FACILITY_VALIDATOR_V1 = Object.freeze({
+  maxRooms: 512,
+  maxRoutes: 512,
+  maxRoutePoints: 8_192,
+  maxGeometryVertices: 32_768,
+})
 
 type InputValue<T> = T extends StableId
   ? string
@@ -406,7 +415,189 @@ function deepFreeze<T>(value: T): T {
   return value
 }
 
+type RawRecord = Record<PropertyKey, unknown>
+
+function rawRecord(value: unknown, label: string): RawRecord {
+  if (value === null || typeof value !== 'object') throw new TypeError(`${label} must be an object`)
+  return value as RawRecord
+}
+
+function rawArray(value: unknown, label: string): readonly unknown[] {
+  if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`)
+  return value
+}
+
+function failFacilityValidatorCardinality(message: string): never {
+  throw new TypeError(`facility-validator-cardinality-budget: ${message}`)
+}
+
+function checkedValidatorCount(total: number, additional: number, label: string): number {
+  const result = total + additional
+  if (!Number.isSafeInteger(result) || result > FACILITY_VALIDATOR_V1.maxGeometryVertices) {
+    failFacilityValidatorCardinality(`${label} exceeds ${FACILITY_VALIDATOR_V1.maxGeometryVertices}`)
+  }
+  return result
+}
+
+function rawMultiPolygonVertexCount(value: unknown, label: string): number {
+  const geometry = rawRecord(value, label)
+  const polygons = rawArray(geometry.polygons, `${label}.polygons`)
+  if (polygons.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
+    failFacilityValidatorCardinality(`${label} polygon count exceeds the validator limit`)
+  }
+  let total = 0
+  for (let polygonIndex = 0; polygonIndex < polygons.length; polygonIndex += 1) {
+    const polygon = rawRecord(polygons[polygonIndex], `${label}.polygons[${polygonIndex}]`)
+    const outer = rawArray(polygon.outer, `${label}.polygons[${polygonIndex}].outer`)
+    total = checkedValidatorCount(total, outer.length, label)
+    const holes = polygon.holes === undefined
+      ? []
+      : rawArray(polygon.holes, `${label}.polygons[${polygonIndex}].holes`)
+    if (holes.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
+      failFacilityValidatorCardinality(`${label} hole count exceeds the validator limit`)
+    }
+    for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
+      const hole = rawArray(holes[holeIndex], `${label}.holes[${holeIndex}]`)
+      total = checkedValidatorCount(total, hole.length, label)
+    }
+  }
+  return total
+}
+
+/** Length-only preflight used before normalization or schema traversal. */
+export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
+  if (input === null || typeof input !== 'object') return
+  const document = input as RawRecord
+  if (!Array.isArray(document.decks)) return
+  const decks = document.decks
+  const deckCount = decks.length
+  for (let deckIndex = 0; deckIndex < deckCount; deckIndex += 1) {
+    const deckValue = decks[deckIndex]
+    if (deckValue === null || typeof deckValue !== 'object') continue
+    const deck = deckValue as RawRecord
+    const authorshipValue = deck.facilityAuthorship
+    if (authorshipValue === null || typeof authorshipValue !== 'object') continue
+    const authorship = authorshipValue as RawRecord
+    if (authorship.kind !== 'section-graph') continue
+    if (!Array.isArray(authorship.sections) || !Array.isArray(authorship.connections)) continue
+
+    const sections = authorship.sections
+    const connections = authorship.connections
+    const sourceCount = sections.length + connections.length
+    if (!Number.isSafeInteger(sourceCount) || sourceCount > FACILITY_COMPILER_V1.maxSources) {
+      throw new FacilityCompilerError(
+        'facility-compiler-source-budget',
+        `deck ${deckIndex} facility graph exceeds compiler v1 cardinality`,
+      )
+    }
+
+    const rooms = rawArray(deck.rooms ?? [], `deck ${deckIndex} rooms`)
+    const routes = rawArray(deck.routes ?? [], `deck ${deckIndex} routes`)
+    if (rooms.length > FACILITY_VALIDATOR_V1.maxRooms) {
+      failFacilityValidatorCardinality(`deck ${deckIndex} has too many rooms`)
+    }
+    if (routes.length > FACILITY_VALIDATOR_V1.maxRoutes) {
+      failFacilityValidatorCardinality(`deck ${deckIndex} has too many routes`)
+    }
+
+    validateFacilityCompilerInputLengthsV1({
+      sections: sections as FacilitySection[],
+      connections: connections as FacilityConnection[],
+    })
+
+    let routePoints = 0
+    let geometryVertices = 0
+    let nestedEntries = 0
+    const addNested = (length: number, label: string): void => {
+      nestedEntries = checkedValidatorCount(nestedEntries, length, label)
+    }
+    addNested(rawArray(document.locks ?? [], 'MapDocumentV3.locks').length, 'document nested entries')
+    addNested(rawArray(deck.doors ?? [], `deck ${deckIndex} doors`).length, 'deck nested entries')
+    addNested(rawArray(deck.junctions ?? [], `deck ${deckIndex} junctions`).length, 'deck nested entries')
+    const layers = rawArray(deck.layers ?? [], `deck ${deckIndex} layers`)
+    addNested(layers.length, 'deck nested entries')
+    for (let routeIndex = 0; routeIndex < routes.length; routeIndex += 1) {
+      const route = rawRecord(routes[routeIndex], `deck ${deckIndex} route ${routeIndex}`)
+      const path = rawRecord(route.path, `deck ${deckIndex} route ${routeIndex} path`)
+      const points = rawArray(path.points, `deck ${deckIndex} route ${routeIndex} points`)
+      routePoints += points.length
+      if (!Number.isSafeInteger(routePoints) || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
+        failFacilityValidatorCardinality(`deck ${deckIndex} route points exceed the validator limit`)
+      }
+      geometryVertices = checkedValidatorCount(
+        geometryVertices,
+        points.length,
+        `deck ${deckIndex} geometry vertices`,
+      )
+      addNested(rawArray(path.segmentIds ?? [], 'route segment ids').length, 'deck nested entries')
+      addNested(rawArray(route.linkedRouteIds ?? [], 'linked route ids').length, 'deck nested entries')
+      if (route.profile !== null && typeof route.profile === 'object') {
+        const profile = route.profile as RawRecord
+        addNested(rawArray(profile.hazardRoles ?? [], 'route hazard roles').length, 'deck nested entries')
+        addNested(rawArray(profile.scenarioRoles ?? [], 'route scenario roles').length, 'deck nested entries')
+      }
+    }
+
+    for (let roomIndex = 0; roomIndex < rooms.length; roomIndex += 1) {
+      const room = rawRecord(rooms[roomIndex], `deck ${deckIndex} room ${roomIndex}`)
+      addNested(rawArray(room.ports ?? [], `deck ${deckIndex} room ${roomIndex} ports`).length, 'deck nested entries')
+      addNested(rawArray(room.tags ?? [], `deck ${deckIndex} room ${roomIndex} tags`).length, 'deck nested entries')
+      const geometry = rawRecord(room.geometry, `deck ${deckIndex} room ${roomIndex} geometry`)
+      const count = geometry.kind === 'rect'
+        ? 4
+        : rawMultiPolygonVertexCount(
+            geometry.geometry,
+            `deck ${deckIndex} room ${roomIndex} geometry`,
+          )
+      geometryVertices = checkedValidatorCount(
+        geometryVertices,
+        count,
+        `deck ${deckIndex} geometry vertices`,
+      )
+    }
+
+    const voids = rawArray(deck.structuralVoids ?? [], `deck ${deckIndex} structural voids`)
+    if (voids.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
+      failFacilityValidatorCardinality(`deck ${deckIndex} has too many structural voids`)
+    }
+    for (let voidIndex = 0; voidIndex < voids.length; voidIndex += 1) {
+      const value = rawRecord(voids[voidIndex], `deck ${deckIndex} structural void ${voidIndex}`)
+      geometryVertices = checkedValidatorCount(
+        geometryVertices,
+        rawMultiPolygonVertexCount(value.geometry, `deck ${deckIndex} structural void ${voidIndex}`),
+        `deck ${deckIndex} geometry vertices`,
+      )
+    }
+
+    for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
+      const layer = rawRecord(layers[layerIndex], `deck ${deckIndex} layer ${layerIndex}`)
+      addNested(rawArray(layer.elements ?? [], `deck ${deckIndex} layer elements`).length, 'deck nested entries')
+    }
+    if (deck.pressure !== undefined && deck.pressure !== null && typeof deck.pressure === 'object') {
+      const pressure = deck.pressure as RawRecord
+      const compartments = rawArray(pressure.compartments ?? [], 'pressure compartments')
+      const groups = rawArray(pressure.interlockGroups ?? [], 'pressure interlock groups')
+      addNested(compartments.length + groups.length, 'deck nested entries')
+      addNested(rawArray(pressure.exteriorHatchDoorIds ?? [], 'pressure exterior hatch ids').length, 'deck nested entries')
+      for (const compartmentValue of compartments) {
+        const compartment = rawRecord(compartmentValue, 'pressure compartment')
+        addNested(rawArray(compartment.roomIds ?? [], 'pressure room ids').length, 'deck nested entries')
+        addNested(rawArray(compartment.facilitySectionIds ?? [], 'pressure section ids').length, 'deck nested entries')
+        addNested(rawArray(compartment.facilityConnectionIds ?? [], 'pressure connection ids').length, 'deck nested entries')
+      }
+      for (const groupValue of groups) {
+        const group = rawRecord(groupValue, 'pressure interlock group')
+        addNested(rawArray(group.innerDoorIds ?? [], 'pressure inner door ids').length, 'deck nested entries')
+      }
+    }
+
+    const envelope = rawRecord(deck.facilityEnvelope, `deck ${deckIndex} facility envelope`)
+    rawMultiPolygonVertexCount(envelope.geometry, `deck ${deckIndex} facility envelope`)
+  }
+}
+
 export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
+  preflightMapDocumentV3SectionGraphsV1(content)
   if (content.decks.length === 0) throw new TypeError('A map document must contain a deck')
   const base = createMapDocumentV2({
     id: content.id,
@@ -652,6 +843,12 @@ function endpointOverlapStaysInPortalThroat(
   const bounds = validateFacilityCompilerInputV1(
     { sections: [section], connections: [connection] },
     budget,
+  )
+  const edgeCount = rings(section.geometry).reduce((sum, ring) => sum + ring.length, 0)
+    + rings(connection.geometry).reduce((sum, ring) => sum + ring.length, 0)
+  consumeFacilityCompilerWorkV1(
+    budget,
+    bounds.width * bounds.height * (edgeCount + 1),
   )
   const grid = {
     width: bounds.width,
@@ -1126,13 +1323,73 @@ function assertTransitionCapsule(
   }
 }
 
+function checkedRouteWork(value: number): number {
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new FacilityCompilerError(
+      'facility-compiler-work-budget',
+      'route classification work exceeds safe integer range',
+    )
+  }
+  return value
+}
+
+function routeClassificationWorkV1(deck: MapDeckV3, route: RouteV3): number {
+  if (deck.facilityAuthorship.kind !== 'section-graph') return 0
+  const segments = checkedRouteWork(route.path.points.length - 1)
+  const edgeCount = (geometry: MultiPolygon): number => checkedRouteWork(
+    rings(geometry).reduce((sum, ring) => checkedRouteWork(sum + ring.length), 0),
+  )
+  const envelopeEdges = edgeCount(deck.facilityEnvelope.geometry)
+  const sectionEdges = deck.facilityAuthorship.sections.reduce(
+    (sum, section) => checkedRouteWork(sum + edgeCount(section.geometry)),
+    0,
+  )
+  const connectionEdges = deck.facilityAuthorship.connections.reduce(
+    (sum, connection) => checkedRouteWork(sum + edgeCount(connection.geometry)),
+    0,
+  )
+  const voidEdges = deck.structuralVoids.reduce(
+    (sum, value) => checkedRouteWork(sum + edgeCount(value.geometry)),
+    0,
+  )
+  const portalCount = checkedRouteWork(deck.facilityAuthorship.connections.length * 2)
+  const boundaryCandidates = checkedRouteWork(segments * sectionEdges)
+  const perSegment = checkedRouteWork(
+    envelopeEdges * 3
+      + voidEdges * 3
+      + sectionEdges * 4
+      + connectionEdges * 3
+      + portalCount,
+  )
+  return checkedRouteWork(
+    route.path.points.length
+      + checkedRouteWork(segments * perSegment)
+      + checkedRouteWork(boundaryCandidates * checkedRouteWork(
+        sectionEdges * 4
+          + portalCount
+          + route.path.points.length * 2
+          + boundaryCandidates,
+      )),
+  )
+}
+
+function consumeRouteClassificationWorkV1(
+  deck: MapDeckV3,
+  route: RouteV3,
+  budget: FacilityCompilerWorkBudgetV1,
+): void {
+  consumeFacilityCompilerWorkV1(budget, routeClassificationWorkV1(deck, route))
+}
+
 function classifyFacilityRouteWithIntervals(
   deck: MapDeckV3,
   route: RouteV3,
   sections: readonly FacilitySection[],
   intervals: readonly PortalInterval[],
   budget: FacilityCompilerWorkBudgetV1,
+  consumeWork = true,
 ): FacilityRouteClassification {
+  if (consumeWork) consumeRouteClassificationWorkV1(deck, route, budget)
   const padding = routeSafetyPadding(route)
   for (let index = 0; index < route.path.points.length - 1; index += 1) {
     const start = route.path.points[index].position
@@ -1258,6 +1515,7 @@ export function classifyFacilityRoute(
       connectionIds: Object.freeze([]),
     })
   }
+  consumeRouteClassificationWorkV1(deck, route, budget)
   const sections = new Map(deck.facilityAuthorship.sections.map(section => [section.id, section]))
   const intervals = deck.facilityAuthorship.connections.flatMap(connection => [
     portalInterval(connection.from, connection, sections.get(connection.from.sectionId)!),
@@ -1269,6 +1527,7 @@ export function classifyFacilityRoute(
     deck.facilityAuthorship.sections,
     intervals,
     budget,
+    false,
   )
 }
 
@@ -1575,6 +1834,7 @@ function validateSectionGraph(deck: MapDeckV3): void {
 }
 
 export function validateMapDocumentV3(document: MapDocumentV3): void {
+  preflightMapDocumentV3SectionGraphsV1(document)
   assertUnique([document.id, ...document.decks.map(value => value.id)], 'document or deck id')
   for (const deck of document.decks) {
     assertUnique(mapDeckV3StableIds(deck), `stable id on deck ${deck.id}`)

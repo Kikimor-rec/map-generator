@@ -545,6 +545,69 @@ function dependencyBudgetDocument() {
   return createMapDocumentV3(source)
 }
 
+function dependencyCombGeometry(x: number, mirror: boolean) {
+  const local = [
+    { x: 0, y: 0 }, { x: 2 * U, y: 0 }, { x: 2 * U, y: 100 * U },
+  ]
+  for (let row = 100; row >= 2; row -= 2) {
+    local.push(
+      { x: U, y: row * U },
+      { x: U, y: (row - 1) * U },
+      { x: 0, y: (row - 1) * U },
+      ...((row === 2 ? [] : [{ x: 0, y: (row - 2) * U }])),
+    )
+  }
+  return {
+    polygons: [{
+      outer: local.map(point => ({
+        x: x + (mirror ? 2 * U - point.x : point.x),
+        y: point.y,
+      })),
+      holes: [],
+    }],
+  }
+}
+
+function ownershipDependencyDocument(owner: 'internal' | 'connection') {
+  const source = facilityDocumentContent()
+  const deck = source.decks[0]
+  const graph = deck.facilityAuthorship
+  if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+  graph.sections[0].geometry = dependencyCombGeometry(0, false)
+  graph.sections[1].geometry = dependencyCombGeometry(6 * U, true)
+  delete graph.sections[0].pressureCompartmentId
+  delete graph.sections[1].pressureCompartmentId
+  const connection = graph.connections[1]
+  connection.geometry = facilityRectangle(2 * U, 49 * U, 4 * U, 2 * U)
+  connection.from.position = { x: 2 * U, y: 50 * U }
+  connection.to.position = { x: 6 * U, y: 50 * U }
+  delete connection.pressureCompartmentId
+  graph.connections = [connection]
+  const route = deck.routes!.find(value => value.id === (
+    owner === 'internal' ? 'route-a-internal' : 'route-connection-only'
+  ))!
+  const start = owner === 'internal' ? { x: U + U / 2, y: 10 * U } : { x: 3 * U, y: 50 * U }
+  const end = owner === 'internal' ? { x: U + U / 2, y: 90 * U } : { x: 5 * U, y: 50 * U }
+  route.startAnchor = { kind: 'free', position: start }
+  route.endAnchor = { kind: 'free', position: end }
+  route.path.points[0].position = start
+  route.path.points[1].position = end
+  deck.rooms = []
+  deck.routes = [route]
+  delete deck.pressure
+  deck.facilityEnvelope.geometry = compileFacilityEnvelopeV1({
+    sections: graph.sections,
+    connections: graph.connections,
+  })
+  deck.layers![0].elements = [
+    { kind: 'envelope', id: deck.facilityEnvelope.id },
+    ...graph.sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+    { kind: 'facilityConnection', id: connection.id },
+    { kind: 'route', id: route.id },
+  ]
+  return createMapDocumentV3(source)
+}
+
 describe('MapDependencyIndex', () => {
   it('keeps duplicate entity ids deck-scoped and derives direct anchor relationships', () => {
     const document = createMapDocumentV2(documentContent())
@@ -648,6 +711,36 @@ describe('FacilityDependencyIndex', () => {
       'facility-compiler-work-budget',
     )
   })
+
+  it.each(['internal', 'connection'] as const)(
+    'shares one dependency budget across repeated %s-only route scans',
+    { timeout: 10_000 },
+    (owner) => {
+      const document = ownershipDependencyDocument(owner)
+      expect(() => createFacilityDependencyIndex(document)).not.toThrow()
+      const route = document.decks[0].routes[0]
+      const routes = Array.from({ length: 100 }, (_, index) => ({
+        ...route,
+        id: stableId(`${owner}-dependency-route-${index}`),
+        path: {
+          ...route.path,
+          points: route.path.points.map((point, pointIndex) => ({
+            ...point,
+            id: stableId(`${owner}-dependency-route-${index}-point-${pointIndex}`),
+          })),
+          segmentIds: [stableId(`${owner}-dependency-route-${index}-segment`)],
+        },
+      }))
+      const overBudget = {
+        ...document,
+        decks: [{ ...document.decks[0], routes }],
+      }
+
+      expect(() => createFacilityDependencyIndex(overBudget)).toThrow(
+        'facility-compiler-work-budget',
+      )
+    },
+  )
 
   it('returns sorted section contents and routes for exact connection crossings', () => {
     const document = createMapDocumentV3(facilityDocumentContent())

@@ -642,6 +642,65 @@ describe('MapDocument version dispatch', () => {
     expect(dispatched.document).not.toBe(fixture)
   })
 
+  it('leaves malformed V3 structure to addressable Zod diagnostics', () => {
+    const result = parseMapDocumentV3({})
+
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: expect.arrayContaining([
+        expect.objectContaining({ code: 'invalid_type', path: ['decks'] }),
+      ]),
+    })
+  })
+
+  it('rejects raw V3 source cardinality before Zod reads a source or portal', () => {
+    const input = structuredClone(v3Fixture())
+    let sourceReads = 0
+    input.decks[0].facilityAuthorship.connections = new Proxy(Array(31), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          sourceReads += 1
+          throw new Error('parser source and portal must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof input.decks[0]['facilityAuthorship']['connections']
+
+    const result = parseMapDocumentV3(input)
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'boundary_error',
+        message: expect.stringContaining('facility-compiler-source-budget'),
+      })],
+    })
+    expect(sourceReads).toBe(0)
+  })
+
+  it('rejects raw V3 route-point cardinality before Zod reads a point', () => {
+    const input = structuredClone(v3Fixture())
+    let pointReads = 0
+    input.decks[0].routes[0].path.points = new Proxy(Array(8_193), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          pointReads += 1
+          throw new Error('parser route point must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof input.decks[0]['routes'][number]['path']['points']
+
+    const result = parseMapDocumentV3(input)
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'boundary_error',
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(pointReads).toBe(0)
+  })
+
   it.each([
     ['section', ['decks', 0, 'facilityAuthorship', 'sections', 0]],
     ['connection portal', ['decks', 0, 'facilityAuthorship', 'connections', 0, 'from']],

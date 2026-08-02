@@ -7,6 +7,7 @@ import {
   MAP_DOCUMENT_V2_UNITS,
   MAP_DOCUMENT_V3_SCHEMA_VERSION,
   migrateMapDocumentV2ToV3,
+  preflightMapDocumentV3SectionGraphsV1,
   type MapDocumentV2,
   type MapDocumentV2Content,
   type MapDocumentV3,
@@ -606,6 +607,7 @@ export function parseMapDocumentV2Json(text: string): ParseResult {
 
 export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
   try {
+    preflightMapDocumentV3SectionGraphsV1(input)
     const parsed = mapDocumentV3Schema.safeParse(input)
     if (!parsed.success) {
       return { ok: false, diagnostics: zodDiagnostics(parsed.error) }

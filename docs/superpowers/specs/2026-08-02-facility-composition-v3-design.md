@@ -459,6 +459,50 @@ dependency indexing similarly shares one budget across route classifications.
 Before connection and portal pair loops, a graph permits at most `32` total
 sections+connections and `64` portals.
 
+The frozen section-graph validator contract is:
+
+```ts
+FACILITY_VALIDATOR_V1 = {
+  maxRooms: 512,
+  maxRoutes: 512,
+  maxRoutePoints: 8192,
+  maxGeometryVertices: 32768,
+}
+```
+
+The last cap aggregates room polygon/rectangle vertices, structural-void
+vertices, and route points per section-graph deck. Raw preflight runs at the
+start of public construction, before V3 Zod parsing, and before direct
+validation stable-ID flattening. It reads the deck/authorship discriminator and
+array/ring lengths first: source 33 rejects before a source or portal is read,
+and compiler storage plus validator vertex totals reject before point-coordinate
+traversal. These caps do not apply to envelope-authored decks produced by V2
+migration.
+Other nested section-graph collection entries share the same `32,768` ceiling
+before normalization so bounded room/route counts cannot hide unbounded ports,
+IDs, layer elements, or pressure references.
+
+Endpoint throat validation consumes its normal compiler estimate, then before
+allocating its two independent masks consumes an additional exact conservative
+charge:
+
+```text
+mask area * (section edge count + connection edge count + 1 overlap scan)
+```
+
+Every route classification consumes before geometry scans. For route segments
+`S`, points `P`, envelope edges `E`, structural-void edges `V`, section edges
+`Q`, connection edges `C`, and portal count `T`, the conservative charge is:
+
+```text
+P + S * (3E + 3V + 4Q + 3C + T) + (S * Q) * (4Q + T + 2P + S*Q)
+```
+
+This reserves capsule/ownership scans plus worst-case section-boundary candidate
+and portal-event work. Ordered transition compiler calls consume additionally.
+Internal, connection-only, and crossing routes all use the same non-resettable
+validation budget; dependency-index classifications similarly share one budget.
+
 These limits bound synchronous compiler-v1 work. Async or worker compilation
 requires a separate design and is not implied by this V3 foundation.
 

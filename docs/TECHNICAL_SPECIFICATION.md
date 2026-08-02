@@ -426,6 +426,24 @@ src/
   также делит один budget между всеми route classifications. Graph validation
   до connection/portal pair loops требует не более `32` sections+connections и
   не более `64` portals.
+- Frozen `FACILITY_VALIDATOR_V1` ограничивает только section-graph decks:
+  `maxRooms: 512`, `maxRoutes: 512`, `maxRoutePoints: 8_192` и
+  `maxGeometryVertices: 32_768` для суммарных room/structural-void/route
+  vertices. Length-only raw preflight выполняется в `createMapDocumentV3`,
+  `parseMapDocumentV3` до Zod и direct validation до stable-ID flattening:
+  source count отклоняется до source/portal getters, затем ring lengths и
+  compiler `1024` bytes/vertex storage проверяются до point coordinates.
+  Envelope-authored migrated V2 decks эти facility caps не ограничивают.
+- Endpoint throat helper до двух raster allocations дополнительно списывает
+  `mask area * (section edges + connection edges + 1)` units: две
+  point-in-ring rasterizations и один full-mask overlap scan. Для route с `S`
+  segments, `P` points, edge counts `E` envelope, `V` void, `Q` section, `C`
+  connection и `T` portals route classification до geometry scans списывает
+  `P + S*(3E + 3V + 4Q + 3C + T) + (S*Q)*(4Q + T + 2P + S*Q)` units. Transition compiler
+  calls списываются дополнительно; validation и dependency index используют
+  тот же non-resettable aggregate budget также для internal/connection-only routes.
+  Remaining nested section-graph collection entries are cumulatively capped by
+  `maxGeometryVertices` before normalization traversal.
 - Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
   compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:
