@@ -1051,6 +1051,67 @@ describe('MapDocument version dispatch', () => {
     expect(deckReads).toBe(0)
   })
 
+  it('reads a throwing parent decks getter once before rejecting V2 deck 17', () => {
+    const input = structuredClone(v2DeckLimitFixture(1))
+    let decksReads = 0
+    Object.defineProperty(input, 'decks', {
+      get() {
+        decksReads += 1
+        if (decksReads === 1) return Array(17)
+        throw new Error('generic V2 dispatch read parent decks twice')
+      },
+    })
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(decksReads).toBe(1)
+  })
+
+  it('cannot evade the V2 deck limit with a bounded second parent decks value', () => {
+    const input = structuredClone(v2DeckLimitFixture(1))
+    const validDecks = input.decks
+    let decksReads = 0
+    Object.defineProperty(input, 'decks', {
+      get() {
+        decksReads += 1
+        return decksReads === 1 ? Array(17) : validDecks
+      },
+    })
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(decksReads).toBe(1)
+  })
+
+  it('contains a first-read parent decks getter failure as a boundary error', () => {
+    const input = structuredClone(v2DeckLimitFixture(1))
+    let decksReads = 0
+    Object.defineProperty(input, 'decks', {
+      get() {
+        decksReads += 1
+        throw new Error('hostile parent decks getter')
+      },
+    })
+
+    expect(parseMapDocument(input)).toEqual({
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: 'hostile parent decks getter' }],
+    })
+    expect(decksReads).toBe(1)
+  })
+
   it('rejects direct V2 migration from deck length before reading a deck element', () => {
     const input = structuredClone(v2DeckLimitFixture(1))
     let deckReads = 0

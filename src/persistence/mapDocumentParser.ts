@@ -654,8 +654,8 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
     }
     if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) return parseMapDocumentV3(input)
     if (schemaVersion === MAP_DOCUMENT_V2_SCHEMA_VERSION) {
-      if (Array.isArray(candidate.decks)
-        && candidate.decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
+      const decks = candidate.decks
+      if (Array.isArray(decks) && decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
         return {
           ok: false,
           diagnostics: [{

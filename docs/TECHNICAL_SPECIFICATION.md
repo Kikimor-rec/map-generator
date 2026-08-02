@@ -465,7 +465,8 @@ src/
   передаёт его всем section-graph decks. Constructor/parser raw preflight
   отклоняет deck 17 по длине до чтения deck element или Zod normalization;
   generic V2 dispatch применяет тот же length-only cap после чтения dispatch
-  fields, но до V2 Zod и чтения deck element. Direct V2 migration проверяет
+  fields, кешируя и читая top-level `decks` ровно один раз, но до V2 Zod и
+  чтения deck element. Direct V2 migration проверяет
   `decks.length` до `.map()`. Version-specific `parseMapDocumentV2` сохраняет
   V2 compatibility contract и принимает 17 корректных decks; generic V3
   adoption отклоняет их. Room containment также расходует общий document budget

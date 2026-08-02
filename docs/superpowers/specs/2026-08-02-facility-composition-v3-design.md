@@ -476,8 +476,11 @@ FACILITY_VALIDATOR_V1 = {
 `maxDecks` applies to every public V3 document, including a V2 document after
 migration. Deck 17 rejects by container length before any deck element getter,
 normalization, or Zod nested traversal. Generic dispatch reads only `format` and
-`schemaVersion`, then for V2 checks raw `decks.length` before V2 Zod or any deck
-element. Direct V2 migration checks the same length before `decks.map` or deck
+`schemaVersion`, then for V2 reads and caches the top-level `decks` property
+exactly once and checks that cached array's length before V2 Zod or any deck
+element. A first-read getter failure remains a root `boundary_error`; a stateful
+second value cannot alter or evade the cached cardinality decision. Direct V2
+migration checks the same length before `decks.map` or deck
 element access. The explicit `parseMapDocumentV2` compatibility API remains V2-
 specific and accepts 17 otherwise valid V2 decks; generic V3 adoption rejects
 them with `semantic_validation` and `facility-validator-cardinality-budget`.
