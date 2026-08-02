@@ -500,7 +500,12 @@ decks produced by V2 migration. Missing, null, or wrong-type nested shapes defer
 to strict Zod diagnostics at their exact paths. The untrusted persistence
 security boundary is JSON text: every generic or version-specific JSON parser
 rejects more than `16 * 1024 * 1024` characters before `JSON.parse` with
-`document-json-size-budget`. Object parsers and constructors accept already
+`document-json-size-budget`. Version-specific V2/V3 serializers count the one
+trailing newline against the same cap. They preserve two-space pretty JSON while
+it fits, deterministically fall back to compact JSON plus one newline when only
+that representation fits, and throw a `TypeError` containing
+`document-json-size-budget` when compact output also exceeds the cap. Object
+parsers and constructors accept already
 materialized plain JSON-compatible values. Their snapshot preserves ordinary
 getter values across preflight, strict Zod and normalization and contains caught
 access exceptions as root `boundary_error` best-effort, but does not promise

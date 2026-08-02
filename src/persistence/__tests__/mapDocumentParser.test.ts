@@ -328,6 +328,14 @@ function largeEnvelopeV2Input(): Record<string, unknown> {
   return input
 }
 
+function serializerBoundaryV2Document(tagCount: number, tag = 'x'): MapDocumentV2 {
+  const input = fixtureRecord()
+  nestedRecord(input, ['decks', 0, 'rooms', 0]).tags = Array<string>(tagCount).fill(tag)
+  const parsed = parseMapDocumentV2(input)
+  if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics))
+  return parsed.document
+}
+
 function expectLargeTags(document: MapDocumentV3): void {
   const tags = document.decks[0].rooms[0].tags
   expect(tags).toHaveLength(524_289)
@@ -415,6 +423,7 @@ describe('MapDocumentV2 persistence boundary', () => {
     if (!first.ok) throw new Error('Fixture did not parse')
 
     const serialized = serializeMapDocumentV2(first.document)
+    expect(serialized).toBe(`${JSON.stringify(first.document, null, 2)}\n`)
     const reparsed = parseMapDocumentV2Json(serialized)
     expect(reparsed.ok).toBe(true)
     if (!reparsed.ok) throw new Error('Serialized fixture did not parse')
@@ -1535,4 +1544,74 @@ describe('MapDocument version dispatch', () => {
     })
     expect(serializeMapDocumentV3(reparsed.document)).toBe(serialized)
   })
+
+  it.each([
+    ['V2', () => serializerBoundaryV2Document(1_000_000), serializeMapDocumentV2],
+    [
+      'V3',
+      () => migrateMapDocumentV2ToV3(serializerBoundaryV2Document(1_000_000)),
+      serializeMapDocumentV3,
+    ],
+  ] as const)('falls back to reopenable compact %s JSON when pretty JSON exceeds the cap', (
+    version,
+    createDocument,
+    serialize,
+  ) => {
+    const document = createDocument()
+    expect(`${JSON.stringify(document, null, 2)}\n`.length).toBeGreaterThan(
+      MAX_MAP_DOCUMENT_JSON_CHARACTERS,
+    )
+
+    const serialized = serialize(document as never)
+    const compact = `${JSON.stringify(document)}\n`
+    expect(serialized === compact).toBe(true)
+    expect(serialized.length).toBeLessThanOrEqual(MAX_MAP_DOCUMENT_JSON_CHARACTERS)
+    expect(serialized.endsWith('\n')).toBe(true)
+    expect(serialized.endsWith('\n\n')).toBe(false)
+
+    const versionSpecific = version === 'V2'
+      ? parseMapDocumentV2Json(serialized)
+      : parseMapDocumentV3Json(serialized)
+    expect(versionSpecific.ok).toBe(true)
+    if (!versionSpecific.ok) throw new Error(JSON.stringify(versionSpecific.diagnostics))
+    expect(versionSpecific.document).toEqual(document)
+
+    const generic = parseMapDocumentJson(serialized)
+    expect(generic.ok).toBe(true)
+    if (!generic.ok) throw new Error(JSON.stringify(generic.diagnostics))
+    expect(generic.document).toEqual(
+      version === 'V2' ? migrateMapDocumentV2ToV3(document as MapDocumentV2) : document,
+    )
+  }, 30_000)
+
+  it.each([
+    [
+      'V2',
+      () => serializerBoundaryV2Document(1, 'x'.repeat(MAX_MAP_DOCUMENT_JSON_CHARACTERS)),
+      serializeMapDocumentV2,
+    ],
+    [
+      'V3',
+      () => migrateMapDocumentV2ToV3(
+        serializerBoundaryV2Document(1, 'x'.repeat(MAX_MAP_DOCUMENT_JSON_CHARACTERS)),
+      ),
+      serializeMapDocumentV3,
+    ],
+  ] as const)('rejects %s serialization when compact JSON exceeds the parser cap', (
+    _version,
+    createDocument,
+    serialize,
+  ) => {
+    const document = createDocument()
+    expect(`${JSON.stringify(document)}\n`.length).toBeGreaterThan(
+      MAX_MAP_DOCUMENT_JSON_CHARACTERS,
+    )
+
+    expect(() => serialize(document as never)).toThrow(
+      expect.objectContaining({
+        name: 'TypeError',
+        message: expect.stringContaining('document-json-size-budget'),
+      }),
+    )
+  }, 30_000)
 })

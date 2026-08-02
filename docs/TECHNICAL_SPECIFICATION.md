@@ -445,7 +445,11 @@ src/
   diagnostics по точному пути. Security boundary persistence import is JSON text:
   `parseMapDocumentJson`, `parseMapDocumentV2Json` и `parseMapDocumentV3Json`
   отклоняют более `16 * 1024 * 1024` characters до `JSON.parse` с
-  `document-json-size-budget`. Object parsers и `createMapDocumentV3` принимают
+  `document-json-size-budget`. V2/V3 serializers сохраняют two-space pretty JSON
+  с одним trailing newline, пока полный текст помещается в этот cap; иначе они
+  детерминированно используют compact JSON с одним newline, а если и он превышает
+  cap, бросают `TypeError` с `document-json-size-budget`. Object parsers и
+  `createMapDocumentV3` принимают
   уже materialized plain JSON-compatible data. Они сохраняют read-once ordinary
   getter values и best-effort root `boundary_error` для caught access failures,
   но не обещают CPU/allocation bounds или one-read structural traps для hostile
@@ -498,7 +502,9 @@ src/
   без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.
 - Строгие APIs: `parseMapDocumentV2`, `parseMapDocumentV2Json`,
   `parseMapDocumentV3`, `parseMapDocumentV3Json`, `parseMapDocument`, `parseMapDocumentJson`,
-  `serializeMapDocumentV2`, `serializeMapDocumentV3`. Dispatch мигрирует
+  `serializeMapDocumentV2`, `serializeMapDocumentV3`. Serializers сохраняют
+  normal pretty bytes и переходят на compact JSON только для reopenable output
+  в пределах parser cap. Dispatch мигрирует
   корректный V2 в detached V3, но это ещё не production editor runtime cutover.
 - Реализованы V2/V3 `normalizedDocumentJson`/`normalizedDocumentHash` и
   read-only `createFacilityDependencyIndex` queries `contentsOfSection` и

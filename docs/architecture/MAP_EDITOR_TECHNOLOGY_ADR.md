@@ -216,7 +216,11 @@ route profile v1 и pressure topology v2 с reciprocal
 - pure `migrateMapDocumentV2ToV3`, который создаёт только
   `envelope-authored` decks, сохраняет V2 geometry/IDs и не изобретает секции;
 - строгие version-specific V2/V3 parsers, `parseMapDocument` dispatch с
-  V2-to-V3 migration, JSON dispatch и V3 serializer;
+  V2-to-V3 migration, JSON dispatch и V2/V3 serializers; serializers сохраняют
+  обычный two-space pretty JSON с одним trailing newline, переходят на compact
+  JSON только когда pretty output превышает parser cap `16 * 1024 * 1024`
+  characters, и отклоняют compact-over-cap output с
+  `document-json-size-budget`;
 - неизменённые `normalizedDocumentJson`/`normalizedDocumentHash` canonical
   JSON/FNV rules для V2 и V3;
 - `createFacilityDependencyIndex` с sorted `contentsOfSection` и

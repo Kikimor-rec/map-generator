@@ -803,13 +803,25 @@ export function prepareDocumentImport(
   return parseMapDocumentV2(input)
 }
 
+function serializeMapDocumentJson(document: MapDocumentV2 | MapDocumentV3): string {
+  const pretty = `${JSON.stringify(document, null, 2)}\n`
+  if (pretty.length <= MAX_MAP_DOCUMENT_JSON_CHARACTERS) return pretty
+
+  const compact = `${JSON.stringify(document)}\n`
+  if (compact.length <= MAX_MAP_DOCUMENT_JSON_CHARACTERS) return compact
+
+  throw new TypeError(
+    `document-json-size-budget: Map document JSON exceeds ${MAX_MAP_DOCUMENT_JSON_CHARACTERS} characters`,
+  )
+}
+
 export function serializeMapDocumentV2(document: MapDocumentV2): string {
   const prepared = prepareDocumentImport(document)
   if (!prepared.ok) {
     const detail = prepared.diagnostics.map(item => item.message).join('; ')
     throw new TypeError(`Cannot serialize invalid MapDocumentV2: ${detail}`)
   }
-  return `${JSON.stringify(prepared.document, null, 2)}\n`
+  return serializeMapDocumentJson(prepared.document)
 }
 
 export function serializeMapDocumentV3(document: MapDocumentV3): string {
@@ -818,5 +830,5 @@ export function serializeMapDocumentV3(document: MapDocumentV3): string {
     const detail = parsed.diagnostics.map(item => item.message).join('; ')
     throw new TypeError(`Cannot serialize invalid MapDocumentV3: ${detail}`)
   }
-  return `${JSON.stringify(parsed.document, null, 2)}\n`
+  return serializeMapDocumentJson(parsed.document)
 }

@@ -16,6 +16,14 @@ pressure topology v2 memberships; compiler v1 (`256` units, `4096` cells/axis,
 `createFacilityDependencyIndex` queries `contentsOfSection` и
 `routesAffectedByConnection`.
 
+V2/V3 document serializers по-прежнему выдают two-space pretty JSON и ровно
+один trailing newline для обычных документов. Полный serialized text, включая
+newline, должен помещаться в parser cap `16 * 1024 * 1024` characters. Если
+pretty text превышает cap, serializer детерминированно возвращает compact JSON с
+одним newline; если compact text также превышает cap, serialization бросает
+`TypeError` с `document-json-size-budget`, а не возвращает документ, который
+невозможно открыть matching или generic JSON parser.
+
 `MapJSON v2`, generated facility plans, worker/import cutover, production
 generation, editor runtime V3 cutover, facility commands и canvas/UI не
 реализованы. Следовательно, этот контракт не должен интерпретироваться как
