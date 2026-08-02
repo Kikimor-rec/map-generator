@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  compileFacilityEnvelopeV1,
   FACILITY_COMPILER_V1,
   FacilityCompilerError,
   validateFacilityCompilerInputV1,
@@ -136,6 +137,137 @@ describe('facility compiler v1 input contract', () => {
       maxAxisCells: 4096,
       maxAreaCells: 4_194_304,
       maxLiveBytes: 32 * 1024 * 1024,
+    })
+  })
+})
+
+describe('facility compiler v1 mask-to-vector output', () => {
+  it('merges edge-touching sections into one exact canonical ring', () => {
+    expect(compileFacilityEnvelopeV1({
+      sections: [
+        { id: 'left', geometry: rectangle(0, 0, 2 * U, 2 * U) },
+        { id: 'right', geometry: rectangle(2 * U, 0, 2 * U, 2 * U) },
+      ],
+      connections: [],
+    })).toEqual({
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 },
+          { x: 4 * U, y: 0 },
+          { x: 4 * U, y: 2 * U },
+          { x: 0, y: 2 * U },
+        ],
+        holes: [],
+      }],
+    })
+  })
+
+  it('emits exact canonical coordinates from a negative origin', () => {
+    expect(compileFacilityEnvelopeV1(inputFor(
+      rectangle(-2 * U, -U, 3 * U, 2 * U),
+    ))).toEqual({
+      polygons: [{
+        outer: [
+          { x: -2 * U, y: -U },
+          { x: U, y: -U },
+          { x: U, y: U },
+          { x: -2 * U, y: U },
+        ],
+        holes: [],
+      }],
+    })
+  })
+
+  it('preserves a lattice-aligned hole with canonical winding', () => {
+    const ring: MultiPolygon = {
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 }, { x: 4 * U, y: 0 },
+          { x: 4 * U, y: 4 * U }, { x: 0, y: 4 * U },
+        ],
+        holes: [[
+          { x: U, y: U }, { x: U, y: 3 * U },
+          { x: 3 * U, y: 3 * U }, { x: 3 * U, y: U },
+        ]],
+      }],
+    }
+
+    expect(compileFacilityEnvelopeV1({
+      sections: [{ id: 'ring', geometry: ring }],
+      connections: [],
+    })).toEqual(ring)
+  })
+
+  it('is byte-identical under source permutation', () => {
+    const left = { id: 'left', geometry: rectangle(-2 * U, 0, 2 * U, 2 * U) }
+    const right = { id: 'right', geometry: rectangle(0, 0, 2 * U, 2 * U) }
+    const first = compileFacilityEnvelopeV1({ sections: [left, right], connections: [] })
+    const second = compileFacilityEnvelopeV1({ sections: [right, left], connections: [] })
+
+    expect(JSON.stringify(first)).toBe(JSON.stringify(second))
+  })
+
+  it('is byte-identical across repeated runs', () => {
+    const input = {
+      sections: [
+        { id: 'lower', geometry: rectangle(0, 2 * U, 2 * U, U) },
+        { id: 'upper', geometry: rectangle(0, 0, U, 2 * U) },
+      ],
+      connections: [],
+    }
+
+    expect(JSON.stringify(compileFacilityEnvelopeV1(input))).toBe(
+      JSON.stringify(compileFacilityEnvelopeV1(input)),
+    )
+  })
+
+  it('compiles a coincident shared-boundary connection without adding a seam', () => {
+    expect(compileFacilityEnvelopeV1({
+      sections: [
+        { id: 'left', geometry: rectangle(0, 0, 2 * U, 2 * U) },
+        { id: 'right', geometry: rectangle(2 * U, 0, 2 * U, 2 * U) },
+      ],
+      connections: [{
+        id: 'shared-boundary',
+        geometry: rectangle(U, 0, 2 * U, 2 * U),
+      }],
+    })).toEqual({
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 },
+          { x: 4 * U, y: 0 },
+          { x: 4 * U, y: 2 * U },
+          { x: 0, y: 2 * U },
+        ],
+        holes: [],
+      }],
+    })
+  })
+
+  it('keeps corner-touching sources as deterministically ordered polygons', () => {
+    expect(compileFacilityEnvelopeV1({
+      sections: [
+        { id: 'lower-right', geometry: rectangle(U, U, U, U) },
+        { id: 'upper-left', geometry: rectangle(0, 0, U, U) },
+      ],
+      connections: [],
+    })).toEqual({
+      polygons: [
+        {
+          outer: [
+            { x: 0, y: 0 }, { x: U, y: 0 },
+            { x: U, y: U }, { x: 0, y: U },
+          ],
+          holes: [],
+        },
+        {
+          outer: [
+            { x: U, y: U }, { x: 2 * U, y: U },
+            { x: 2 * U, y: 2 * U }, { x: U, y: 2 * U },
+          ],
+          holes: [],
+        },
+      ],
     })
   })
 })
