@@ -358,9 +358,14 @@ part-library experiment forward. The accepted design is
   materialized envelope, existing tactical `Route` truth, and a versioned
   `MapJSON v2` generator/import bridge.
 
-Implementation remains sliced in dependency order: V3 migration and runtime
-boundary; facility compiler; generated-map transport; freighter plan and
-validation; canonical commands; projection and rendering; desktop/mobile
+**Foundation status (2026-08-02, feature branch):** the detached V3 domain,
+V2-to-V3 migration, strict parser dispatch, deterministic facility compiler,
+fingerprint support, and facility dependency queries are complete on this
+branch. This annotation does not claim merge or production adoption.
+
+The next planned dependency is `MapJSON v2` worker/import transport together
+with the V3 editor-runtime cutover. Later slices remain freighter plan and
+validation; canonical commands; projection and rendering; then desktop/mobile
 interaction evidence. Each prerequisite must pass its focused and repository
 gate before the next slice depends on it.
 

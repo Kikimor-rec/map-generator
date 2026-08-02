@@ -238,14 +238,14 @@
 
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| `MapDocumentV3` domain | ✅ | Strict schema v3; `envelope-authored` / `section-graph`; sections, connections, route profile v1, pressure topology v2, V3 layers/locks |
-| Facility envelope compiler v1 | ✅ | 256-unit lattice; 4096 cells/axis; 4 194 304-cell mask; 32 MiB live-storage cap; deterministic canonical contours |
-| Pure V2 -> V3 migration | ✅ | `migrateMapDocumentV2ToV3`; preserves V2 geometry/IDs, creates no sections, adds empty facility pressure memberships and deterministic route profiles |
-| Strict parser dispatch and serialization | ✅ | Version-specific V2/V3 parsers; `parseMapDocument` migrates V2 and accepts V3; unsupported versions reject |
+| `MapDocumentV3` domain | ✅ | Strict schema v3; `envelope-authored` / `section-graph`; sections/connections; pressure v2; V3 layers/locks; `RouteProfileV1` fields `version`, `purpose`, `traversalMode`, optional `accessRole`, `hazardRoles`, `scenarioRoles`, and `exposure: interior/covered/exposed/buried` |
+| Facility envelope compiler v1 | ✅ | Public `FACILITY_COMPILER_V1`: `version: 1`, `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`, `maxLiveBytes: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1`; `compileFacilityEnvelopeV1` |
+| Pure V2 -> V3 migration | ✅ | `migrateMapDocumentV2ToV3`; no invented sections; route defaults are V2 `kind` purpose, `walk`, `interior`, no `accessRole`, and empty hazard/scenario roles |
+| Strict parser dispatch and serialization | ✅ | `parseMapDocumentV2`, `parseMapDocumentV2Json`, `parseMapDocumentV3`, `parseMapDocument`, `parseMapDocumentJson`, `serializeMapDocumentV2`, `serializeMapDocumentV3` |
 | Fingerprint and dependency APIs | ✅ | `normalizedDocumentJson`/`normalizedDocumentHash` accept V2/V3; `createFacilityDependencyIndex` exposes sorted `contentsOfSection` and `routesAffectedByConnection` |
 | `MapJSON v2` production transport/import | ❌ | Approved design only; worker and generated-map importer remain v1/V2 |
 | V3 editor runtime cutover | ❌ | Store, persistence controllers and production editor continue using `MapDocumentV2` |
-| V3 facility generation | ❌ | Freighter plan, route profiles and operational gates are follow-on work |
+| V3 facility generation | ❌ | Freighter plan, generator population/use of implemented route profiles, and operational gates are follow-on work |
 | Facility commands | ❌ | Section/connection create, edit, delete and body-drag reconciliation are not implemented |
 | Facility canvas/UI | ❌ | Projection, rendering and desktop/mobile interaction are not implemented |
 

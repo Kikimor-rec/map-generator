@@ -393,15 +393,22 @@ src/
 
 - Реализован строгий домен `MapDocumentV3` (`schemaVersion: 3`) с режимами
   авторства палубы `envelope-authored` и `section-graph`, секциями, соединениями,
-  route profile v1, pressure topology v2 с reciprocal `facilitySectionIds` и
-  `facilityConnectionIds`, V3 layers/locks и стабильными ID.
-- Реализован детерминированный compiler v1 для materialized facility envelope:
-  lattice `256` geometry units, максимум `4096` cells по оси,
-  `4 194 304` cells площади mask и `32 MiB` aggregate live storage.
-- Реализованы pure `migrateMapDocumentV2ToV3`, строгие
-  `parseMapDocumentV2`/`parseMapDocumentV3`, dispatch `parseMapDocument` и
-  V3 serialization. Dispatch мигрирует корректный V2 в detached V3, но это ещё
-  не означает смену production editor runtime.
+  pressure topology v2 с reciprocal `facilitySectionIds` и
+  `facilityConnectionIds`, V3 layers/locks и стабильными ID. `RouteProfileV1`
+  содержит `version`, `purpose`, `traversalMode`, optional `accessRole`,
+  `hazardRoles`, `scenarioRoles` и `exposure` со значениями `interior`,
+  `covered`, `exposed`, `buried`.
+- Public compiler API: `FACILITY_COMPILER_V1` с exact properties `version: 1`,
+  `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`,
+  `maxLiveBytes: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1` и
+  `compileFacilityEnvelopeV1`.
+- Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:
+  `purpose = V2 Route.kind`, `traversalMode: 'walk'`, `exposure: 'interior'`,
+  без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.
+- Строгие APIs: `parseMapDocumentV2`, `parseMapDocumentV2Json`,
+  `parseMapDocumentV3`, `parseMapDocument`, `parseMapDocumentJson`,
+  `serializeMapDocumentV2`, `serializeMapDocumentV3`. Dispatch мигрирует
+  корректный V2 в detached V3, но это ещё не production editor runtime cutover.
 - Реализованы V2/V3 `normalizedDocumentJson`/`normalizedDocumentHash` и
   read-only `createFacilityDependencyIndex` queries `contentsOfSection` и
   `routesAffectedByConnection`.

@@ -16,6 +16,7 @@ export type {
 } from './canonicalRouteRouter'
 export * from './documentFingerprint'
 export * from './editorCommands'
+export * from './facilityEnvelopeCompiler'
 export * from './geometryUnits'
 export * from './mapDependencyIndex'
 export * from './mapDocumentMigration'
