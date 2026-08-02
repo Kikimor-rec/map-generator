@@ -1,0 +1,1200 @@
+import type { IntPoint, MultiPolygon, Ring } from '../geometry/types'
+import { rasterizePolygonGeometry } from '../geometry/rasterize'
+import { routeSafetyPadding, CANONICAL_ROUTE_LATTICE_UNITS } from './canonicalRouteRouter'
+import {
+  compileFacilityEnvelopeV1,
+  FACILITY_COMPILER_V1,
+  validateFacilityCompilerInputV1,
+} from './facilityEnvelopeCompiler'
+import {
+  CURRENT_GENERATOR_VERSION,
+  MAP_DOCUMENT_V2_FORMAT,
+  createMapDocumentV2,
+  getRoomPortPosition,
+  normalizeMultiPolygon,
+  stableId,
+  type DeckPressureTopology,
+  type Door,
+  type Junction,
+  type LayerElementKind,
+  type LockScope,
+  type MapArchetype,
+  type MapDeck,
+  type MapDocumentV2,
+  type MapDocumentV2Content,
+  type MapLayer,
+  type MapLock,
+  type MapProvenance,
+  type PressureCompartment,
+  type Room,
+  type Route,
+  type StableId,
+  type StructuralVoid,
+  type ZonePolygon,
+} from './mapDocumentV2'
+import {
+  geometryUnits,
+  MAP_DOCUMENT_V2_UNITS,
+  type GeometryUnitSystem,
+} from './geometryUnits'
+
+export const MAP_DOCUMENT_V3_SCHEMA_VERSION = 3 as const
+
+export type LayerElementKindV3 =
+  | LayerElementKind
+  | 'facilitySection'
+  | 'facilityConnection'
+export type LockEntityKindV3 = LayerElementKindV3 | 'layer'
+export type FacilityConnectionKind =
+  | 'sealed-neck'
+  | 'covered-link'
+  | 'exposed-link'
+  | 'buried-link'
+
+export interface FacilitySection {
+  readonly id: StableId
+  readonly role: string
+  readonly geometry: MultiPolygon
+  readonly pressureCompartmentId?: StableId
+}
+
+export interface FacilityBoundaryPortal {
+  readonly id: StableId
+  readonly sectionId: StableId
+  readonly position: IntPoint
+  readonly width: number
+  readonly pressureBoundary: boolean
+  readonly pressureRole?: 'bulkhead'
+  readonly fromCompartmentId?: StableId
+  readonly toCompartmentId?: StableId
+  readonly accessRole?: string
+}
+
+export interface FacilityConnection {
+  readonly id: StableId
+  readonly kind: FacilityConnectionKind
+  readonly geometry: MultiPolygon
+  readonly pressureCompartmentId?: StableId
+  readonly from: FacilityBoundaryPortal
+  readonly to: FacilityBoundaryPortal
+}
+
+export type FacilityAuthorship =
+  | { readonly kind: 'envelope-authored' }
+  | {
+      readonly kind: 'section-graph'
+      readonly compilerVersion: 1
+      readonly sections: readonly FacilitySection[]
+      readonly connections: readonly FacilityConnection[]
+    }
+
+export interface RoomV3 extends Room {
+  readonly facilitySectionId?: StableId
+}
+
+export interface RouteProfileV1 {
+  readonly version: 1
+  readonly purpose: string
+  readonly traversalMode: string
+  readonly exposure: 'interior' | 'covered' | 'exposed' | 'buried'
+  readonly accessRole?: string
+  readonly hazardRoles: readonly string[]
+  readonly scenarioRoles: readonly string[]
+}
+
+export interface RouteV3 extends Route {
+  readonly profile: RouteProfileV1
+}
+
+export interface PressureCompartmentV3 extends PressureCompartment {
+  readonly facilitySectionIds: readonly StableId[]
+  readonly facilityConnectionIds: readonly StableId[]
+}
+
+export interface DeckPressureTopologyV3 extends Omit<DeckPressureTopology, 'version' | 'compartments'> {
+  readonly version: 2
+  readonly compartments: readonly PressureCompartmentV3[]
+}
+
+export interface LayerElementRefV3 {
+  readonly kind: LayerElementKindV3
+  readonly id: StableId
+}
+
+export interface MapLayerV3 extends Omit<MapLayer, 'elements'> {
+  readonly elements: readonly LayerElementRefV3[]
+}
+
+export type LockTargetV3 =
+  | { readonly kind: 'document' }
+  | { readonly kind: 'deck'; readonly deckId: StableId }
+  | {
+      readonly kind: 'entity'
+      readonly deckId: StableId
+      readonly entityKind: LockEntityKindV3
+      readonly entityId: StableId
+    }
+
+export interface MapLockV3 extends Omit<MapLock, 'target'> {
+  readonly target: LockTargetV3
+}
+
+export interface MapDeckV3 extends Omit<MapDeck, 'rooms' | 'routes' | 'pressure' | 'layers'> {
+  readonly facilityAuthorship: FacilityAuthorship
+  readonly rooms: readonly RoomV3[]
+  readonly routes: readonly RouteV3[]
+  readonly pressure?: DeckPressureTopologyV3
+  readonly layers: readonly MapLayerV3[]
+}
+
+export interface MapDocumentV3 extends Omit<MapDocumentV2, 'schemaVersion' | 'decks' | 'locks'> {
+  readonly schemaVersion: typeof MAP_DOCUMENT_V3_SCHEMA_VERSION
+  readonly decks: readonly MapDeckV3[]
+  readonly locks: readonly MapLockV3[]
+}
+
+export type MapDocument = MapDocumentV3
+
+type InputValue<T> = T extends StableId
+  ? string
+  : T extends readonly (infer Item)[]
+    ? InputValue<Item>[]
+    : T extends object
+      ? { -readonly [Key in keyof T]: InputValue<T[Key]> }
+      : T
+
+type RoomV3Content = Omit<InputValue<RoomV3>, 'exterior' | 'tags'> & {
+  exterior?: boolean
+  tags?: string[]
+}
+
+export type MapDeckV3Content = Omit<
+  InputValue<MapDeckV3>,
+  'structuralVoids' | 'zonePolygons' | 'rooms' | 'doors' | 'routes' | 'junctions' | 'layers'
+> & {
+  structuralVoids?: InputValue<readonly StructuralVoid[]>
+  zonePolygons?: InputValue<readonly ZonePolygon[]>
+  rooms?: RoomV3Content[]
+  doors?: InputValue<readonly Door[]>
+  routes?: InputValue<readonly RouteV3[]>
+  junctions?: InputValue<readonly Junction[]>
+  layers?: InputValue<readonly MapLayerV3[]>
+}
+
+export interface MapDocumentV3Content {
+  id: string
+  archetype: MapArchetype
+  decks: MapDeckV3Content[]
+  locks?: InputValue<readonly MapLockV3[]>
+  provenance: InputValue<MapProvenance>
+  generatorVersion?: string
+}
+
+const connectionKinds = new Set<FacilityConnectionKind>([
+  'sealed-neck',
+  'covered-link',
+  'exposed-link',
+  'buried-link',
+])
+const layerKinds = new Set<LayerElementKindV3>([
+  'envelope',
+  'structuralVoid',
+  'zone',
+  'facilitySection',
+  'facilityConnection',
+  'room',
+  'port',
+  'door',
+  'route',
+  'junction',
+])
+const lockEntityKinds = new Set<LockEntityKindV3>([...layerKinds, 'layer'])
+
+function semantic(value: string, label: string): string {
+  if (value.trim().length === 0) throw new TypeError(`${label} must not be empty`)
+  return value
+}
+
+function positiveUnits(value: number, label: string): number {
+  const units = geometryUnits(value)
+  if (units <= 0) throw new RangeError(`${label} must be positive`)
+  return units
+}
+
+function point(value: IntPoint): IntPoint {
+  return { x: geometryUnits(value.x), y: geometryUnits(value.y) }
+}
+
+function ids(values: readonly string[], label: string): StableId[] {
+  const normalized = values.map(stableId)
+  assertUnique(normalized, label)
+  return normalized
+}
+
+function normalizeProfile(profile: InputValue<RouteProfileV1>, routeId: string): RouteProfileV1 {
+  if (profile.version !== 1) throw new TypeError(`Route ${routeId} has an unsupported profile version`)
+  if (!['interior', 'covered', 'exposed', 'buried'].includes(profile.exposure)) {
+    throw new TypeError(`Route ${routeId} has an unsupported exposure`)
+  }
+  return {
+    version: 1,
+    purpose: semantic(profile.purpose, 'Route profile purpose'),
+    traversalMode: semantic(profile.traversalMode, 'Route traversal mode'),
+    exposure: profile.exposure,
+    ...(profile.accessRole === undefined
+      ? {}
+      : { accessRole: semantic(profile.accessRole, 'Route access role') }),
+    hazardRoles: profile.hazardRoles.map(value => semantic(value, 'Route hazard role')),
+    scenarioRoles: profile.scenarioRoles.map(value => semantic(value, 'Route scenario role')),
+  }
+}
+
+function normalizePortal(portal: InputValue<FacilityBoundaryPortal>): FacilityBoundaryPortal {
+  return {
+    id: stableId(portal.id),
+    sectionId: stableId(portal.sectionId),
+    position: point(portal.position),
+    width: positiveUnits(portal.width, 'Facility portal width'),
+    pressureBoundary: portal.pressureBoundary,
+    ...(portal.pressureRole === undefined ? {} : { pressureRole: portal.pressureRole }),
+    ...(portal.fromCompartmentId === undefined
+      ? {}
+      : { fromCompartmentId: stableId(portal.fromCompartmentId) }),
+    ...(portal.toCompartmentId === undefined
+      ? {}
+      : { toCompartmentId: stableId(portal.toCompartmentId) }),
+    ...(portal.accessRole === undefined
+      ? {}
+      : { accessRole: semantic(portal.accessRole, 'Facility portal access role') }),
+  }
+}
+
+function normalizeAuthorship(value: InputValue<FacilityAuthorship>): FacilityAuthorship {
+  if (value.kind === 'envelope-authored') return { kind: value.kind }
+  if (value.kind !== 'section-graph' || value.compilerVersion !== 1) {
+    throw new TypeError('Unsupported facility authorship or compiler version')
+  }
+  return {
+    kind: value.kind,
+    compilerVersion: 1,
+    sections: value.sections.map(section => ({
+      id: stableId(section.id),
+      role: semantic(section.role, 'Facility section role'),
+      geometry: normalizeMultiPolygon(section.geometry),
+      ...(section.pressureCompartmentId === undefined
+        ? {}
+        : { pressureCompartmentId: stableId(section.pressureCompartmentId) }),
+    })),
+    connections: value.connections.map(connection => {
+      if (!connectionKinds.has(connection.kind)) {
+        throw new TypeError(`Unsupported facility connection kind: ${connection.kind}`)
+      }
+      return {
+        id: stableId(connection.id),
+        kind: connection.kind,
+        geometry: normalizeMultiPolygon(connection.geometry),
+        ...(connection.pressureCompartmentId === undefined
+          ? {}
+          : { pressureCompartmentId: stableId(connection.pressureCompartmentId) }),
+        from: normalizePortal(connection.from),
+        to: normalizePortal(connection.to),
+      }
+    }),
+  }
+}
+
+function v2DeckContent(content: MapDeckV3Content): MapDocumentV2Content['decks'][number] {
+  const { facilityAuthorship: _authorship, ...deck } = content
+  return {
+    ...deck,
+    rooms: (content.rooms ?? []).map(room => {
+      const { facilitySectionId: _section, ...base } = room
+      return base
+    }),
+    routes: (content.routes ?? []).map(route => {
+      const { profile: _profile, ...base } = route
+      return base
+    }),
+    layers: (content.layers ?? []).map(layer => ({
+      ...layer,
+      elements: layer.elements.filter(element =>
+        element.kind !== 'facilitySection' && element.kind !== 'facilityConnection'
+      ) as InputValue<MapLayer['elements']>,
+    })),
+    ...(content.pressure === undefined
+      ? {}
+      : {
+          pressure: {
+            ...content.pressure,
+            version: 1,
+            compartments: content.pressure.compartments.map(compartment => {
+              const {
+                facilitySectionIds: _sections,
+                facilityConnectionIds: _connections,
+                ...base
+              } = compartment
+              return base
+            }),
+          },
+        }),
+  } as MapDocumentV2Content['decks'][number]
+}
+
+function normalizePressure(
+  content: MapDeckV3Content['pressure'],
+  base: DeckPressureTopology | undefined,
+): DeckPressureTopologyV3 | undefined {
+  if (content === undefined || base === undefined) return undefined
+  if (content.version !== 2) throw new TypeError('Unsupported pressure topology version')
+  return {
+    ...base,
+    version: 2,
+    compartments: base.compartments.map((compartment, index) => ({
+      ...compartment,
+      facilitySectionIds: ids(
+        content.compartments[index].facilitySectionIds,
+        'Pressure compartment facility section ids',
+      ),
+      facilityConnectionIds: ids(
+        content.compartments[index].facilityConnectionIds,
+        'Pressure compartment facility connection ids',
+      ),
+    })),
+  }
+}
+
+function normalizeLock(lock: InputValue<MapLockV3>): MapLockV3 {
+  if (lock.target.kind === 'entity' && !lockEntityKinds.has(lock.target.entityKind)) {
+    throw new TypeError(`Unsupported lock entity kind: ${lock.target.entityKind}`)
+  }
+  return {
+    id: stableId(lock.id),
+    scope: lock.scope as LockScope,
+    target: lock.target.kind === 'document'
+      ? { kind: 'document' }
+      : lock.target.kind === 'deck'
+        ? { kind: 'deck', deckId: stableId(lock.target.deckId) }
+        : {
+            kind: 'entity',
+            deckId: stableId(lock.target.deckId),
+            entityKind: lock.target.entityKind,
+            entityId: stableId(lock.target.entityId),
+          },
+    ...(lock.reason === undefined ? {} : { reason: semantic(lock.reason, 'Lock reason') }),
+  }
+}
+
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) deepFreeze(child)
+  }
+  return value
+}
+
+export function createMapDocumentV3(content: MapDocumentV3Content): MapDocumentV3 {
+  if (content.decks.length === 0) throw new TypeError('A map document must contain a deck')
+  const base = createMapDocumentV2({
+    id: content.id,
+    archetype: content.archetype,
+    generatorVersion: content.generatorVersion ?? CURRENT_GENERATOR_VERSION,
+    provenance: content.provenance,
+    decks: content.decks.map(v2DeckContent),
+    locks: (content.locks ?? []).filter(lock =>
+      lock.target.kind !== 'entity'
+      || (lock.target.entityKind !== 'facilitySection'
+        && lock.target.entityKind !== 'facilityConnection')
+    ) as MapDocumentV2Content['locks'],
+  })
+  const document: MapDocumentV3 = {
+    ...base,
+    schemaVersion: MAP_DOCUMENT_V3_SCHEMA_VERSION,
+    decks: base.decks.map((baseDeck, deckIndex) => {
+      const source = content.decks[deckIndex]
+      const authorship = normalizeAuthorship(source.facilityAuthorship)
+      const { pressure: basePressure, ...baseDeckWithoutPressure } = baseDeck
+      return {
+        ...baseDeckWithoutPressure,
+        facilityAuthorship: authorship,
+        rooms: baseDeck.rooms.map((room, index) => ({
+          ...room,
+          ...(source.rooms?.[index].facilitySectionId === undefined
+            ? {}
+            : { facilitySectionId: stableId(source.rooms[index].facilitySectionId) }),
+        })),
+        routes: baseDeck.routes.map((route, index) => ({
+          ...route,
+          profile: normalizeProfile(source.routes![index].profile, route.id),
+        })),
+        ...(source.pressure === undefined
+          ? {}
+          : { pressure: normalizePressure(source.pressure, basePressure)! }),
+        layers: baseDeck.layers.map((layer, index) => ({
+          ...layer,
+          elements: source.layers![index].elements.map(element => {
+            if (!layerKinds.has(element.kind)) {
+              throw new TypeError(`Unsupported layer element kind: ${element.kind}`)
+            }
+            return { kind: element.kind, id: stableId(element.id) }
+          }),
+        })),
+      }
+    }),
+    locks: (content.locks ?? []).map(normalizeLock),
+  }
+  validateMapDocumentV3(document)
+  return deepFreeze(document)
+}
+
+function assertUnique(values: readonly (string | StableId)[], label: string): void {
+  const seen = new Set<string>()
+  for (const value of values) {
+    if (seen.has(value)) throw new TypeError(`Duplicate ${label}: ${value}`)
+    seen.add(value)
+  }
+}
+
+export function mapDeckV3StableIds(deck: MapDeckV3): readonly StableId[] {
+  const composition = deck.facilityAuthorship.kind === 'section-graph'
+    ? [
+        ...deck.facilityAuthorship.sections.map(value => value.id),
+        ...deck.facilityAuthorship.connections.flatMap(value => [value.id, value.from.id, value.to.id]),
+      ]
+    : []
+  return [
+    deck.facilityEnvelope.id,
+    ...deck.structuralVoids.map(value => value.id),
+    ...deck.zonePolygons.map(value => value.id),
+    ...composition,
+    ...deck.rooms.flatMap(room => [room.id, ...room.ports.map(port => port.id)]),
+    ...deck.doors.map(value => value.id),
+    ...deck.routes.flatMap(route => [
+      route.id,
+      ...route.path.points.map(value => value.id),
+      ...route.path.segmentIds,
+    ]),
+    ...deck.junctions.map(value => value.id),
+    ...deck.layers.map(value => value.id),
+    ...(deck.pressure?.compartments.map(value => value.id) ?? []),
+    ...(deck.pressure?.interlockGroups.map(value => value.id) ?? []),
+  ]
+}
+
+function ringAreaTwice(ring: Ring): bigint {
+  return ring.reduce((sum, current, index) => {
+    const next = ring[(index + 1) % ring.length]
+    return sum + BigInt(current.x) * BigInt(next.y) - BigInt(next.x) * BigInt(current.y)
+  }, 0n)
+}
+
+function absolute(value: bigint): bigint {
+  return value < 0n ? -value : value
+}
+
+function geometryAreaTwice(geometry: MultiPolygon): bigint {
+  return geometry.polygons.reduce((sum, polygon) =>
+    sum + absolute(ringAreaTwice(polygon.outer))
+      - (polygon.holes ?? []).reduce((holes, ring) => holes + absolute(ringAreaTwice(ring)), 0n), 0n)
+}
+
+function geometriesOverlap(
+  left: { readonly id: string; readonly geometry: MultiPolygon },
+  right: { readonly id: string; readonly geometry: MultiPolygon },
+): boolean {
+  const union = compileFacilityEnvelopeV1({ sections: [left, right], connections: [] })
+  return geometryAreaTwice(union)
+    < geometryAreaTwice(left.geometry) + geometryAreaTwice(right.geometry)
+}
+
+type PortalInterval = {
+  readonly portal: FacilityBoundaryPortal
+  readonly connection: FacilityConnection
+  readonly orientation: 'horizontal' | 'vertical'
+  readonly fixed: number
+  readonly minimum: number
+  readonly maximum: number
+}
+
+function portalInterval(
+  portal: FacilityBoundaryPortal,
+  connection: FacilityConnection,
+  section: FacilitySection,
+): PortalInterval {
+  const matches: PortalInterval[] = []
+  for (const polygon of section.geometry.polygons) {
+    for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
+      for (let index = 0; index < ring.length; index += 1) {
+        const start = ring[index]
+        const end = ring[(index + 1) % ring.length]
+        const horizontal = start.y === end.y
+        const fixed = horizontal ? start.y : start.x
+        const axis = horizontal ? portal.position.x : portal.position.y
+        const boundaryAxis = horizontal ? portal.position.y : portal.position.x
+        const edgeMinimum = Math.min(horizontal ? start.x : start.y, horizontal ? end.x : end.y)
+        const edgeMaximum = Math.max(horizontal ? start.x : start.y, horizontal ? end.x : end.y)
+        const doubledMinimum = axis * 2 - portal.width
+        const doubledMaximum = axis * 2 + portal.width
+        if (
+          boundaryAxis === fixed
+          && axis > edgeMinimum
+          && axis < edgeMaximum
+          && doubledMinimum >= edgeMinimum * 2
+          && doubledMaximum <= edgeMaximum * 2
+          && doubledMinimum % (FACILITY_COMPILER_V1.latticeUnits * 2) === 0
+          && doubledMaximum % (FACILITY_COMPILER_V1.latticeUnits * 2) === 0
+        ) {
+          matches.push({
+            portal,
+            connection,
+            orientation: horizontal ? 'horizontal' : 'vertical',
+            fixed,
+            minimum: doubledMinimum / 2,
+            maximum: doubledMaximum / 2,
+          })
+        }
+      }
+    }
+  }
+  if (matches.length !== 1) {
+    throw new TypeError(`Facility portal ${portal.id} is not on exactly one valid section boundary interval`)
+  }
+  return matches[0]
+}
+
+function intervalsOverlap(left: PortalInterval, right: PortalInterval): boolean {
+  return left.orientation === right.orientation
+    && left.fixed === right.fixed
+    && Math.max(left.minimum, right.minimum) < Math.min(left.maximum, right.maximum)
+}
+
+function pointInGeometryExact(value: IntPoint, geometry: MultiPolygon): boolean {
+  const classify = (ring: Ring): 'inside' | 'outside' | 'boundary' => {
+    let inside = false
+    for (let index = 0; index < ring.length; index += 1) {
+      const start = ring[index]
+      const end = ring[(index + 1) % ring.length]
+      if (pointOnSegment(start, value, end)) return 'boundary'
+      if ((start.y > value.y) === (end.y > value.y)) continue
+      const dy = BigInt(end.y) - BigInt(start.y)
+      const left = (BigInt(value.x) - BigInt(start.x)) * dy
+      const right = (BigInt(value.y) - BigInt(start.y))
+        * (BigInt(end.x) - BigInt(start.x))
+      if (dy > 0n ? left < right : left > right) inside = !inside
+    }
+    return inside ? 'inside' : 'outside'
+  }
+  return geometry.polygons.some(polygon =>
+    classify(polygon.outer) !== 'outside'
+    && !(polygon.holes ?? []).some(hole => classify(hole) !== 'outside')
+  )
+}
+
+function portalCoveredByConnection(interval: PortalInterval): boolean {
+  const positions = interval.orientation === 'horizontal'
+    ? [interval.minimum, interval.portal.position.x, interval.maximum].map(x => ({ x, y: interval.fixed }))
+    : [interval.minimum, interval.portal.position.y, interval.maximum].map(y => ({ x: interval.fixed, y }))
+  return positions.every(value => pointInGeometryExact(value, interval.connection.geometry))
+}
+
+function endpointOverlapStaysInPortalThroat(
+  connection: FacilityConnection,
+  section: FacilitySection,
+  interval: PortalInterval,
+): boolean {
+  const bounds = validateFacilityCompilerInputV1({ sections: [section], connections: [connection] })
+  const grid = {
+    width: bounds.width,
+    height: bounds.height,
+    cellSize: FACILITY_COMPILER_V1.latticeUnits,
+    origin: bounds.origin,
+  }
+  const sectionMask = rasterizePolygonGeometry(section.geometry, grid)
+  const connectionMask = rasterizePolygonGeometry(connection.geometry, grid)
+  for (let index = 0; index < sectionMask.length; index += 1) {
+    if (sectionMask[index] === 0 || connectionMask[index] === 0) continue
+    const column = index % bounds.width
+    const row = Math.floor(index / bounds.width)
+    const tangent = interval.orientation === 'horizontal'
+      ? bounds.origin.x + column * FACILITY_COMPILER_V1.latticeUnits
+        + FACILITY_COMPILER_V1.latticeUnits / 2
+      : bounds.origin.y + row * FACILITY_COMPILER_V1.latticeUnits
+        + FACILITY_COMPILER_V1.latticeUnits / 2
+    if (tangent < interval.minimum || tangent > interval.maximum) return false
+  }
+  return true
+}
+
+function roomGeometry(room: RoomV3): MultiPolygon {
+  if (room.geometry.kind === 'polygon') return room.geometry.geometry
+  const { x, y, width, height } = room.geometry
+  if (!Number.isSafeInteger(x + width) || !Number.isSafeInteger(y + height)) {
+    throw new RangeError(`Room ${room.id} extent exceeds safe integer range`)
+  }
+  return {
+    polygons: [{
+      outer: [
+        { x, y },
+        { x: x + width, y },
+        { x: x + width, y: y + height },
+        { x, y: y + height },
+      ],
+      holes: [],
+    }],
+  }
+}
+
+function orientation(a: IntPoint, b: IntPoint, c: IntPoint): bigint {
+  return (BigInt(b.x) - BigInt(a.x)) * (BigInt(c.y) - BigInt(a.y))
+    - (BigInt(b.y) - BigInt(a.y)) * (BigInt(c.x) - BigInt(a.x))
+}
+
+function pointOnSegment(start: IntPoint, value: IntPoint, end: IntPoint): boolean {
+  return orientation(start, value, end) === 0n
+    && value.x >= Math.min(start.x, end.x) && value.x <= Math.max(start.x, end.x)
+    && value.y >= Math.min(start.y, end.y) && value.y <= Math.max(start.y, end.y)
+}
+
+function properSegmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
+  const first = orientation(a, b, c)
+  const second = orientation(a, b, d)
+  const third = orientation(c, d, a)
+  const fourth = orientation(c, d, b)
+  return first !== 0n && second !== 0n && third !== 0n && fourth !== 0n
+    && (first > 0n) !== (second > 0n) && (third > 0n) !== (fourth > 0n)
+}
+
+function rings(geometry: MultiPolygon): readonly Ring[] {
+  return geometry.polygons.flatMap(polygon => [polygon.outer, ...(polygon.holes ?? [])])
+}
+
+function geometryContained(inner: MultiPolygon, outer: MultiPolygon): boolean {
+  for (const ring of rings(inner)) {
+    if (!ring.every(value => pointInGeometryExact(value, outer))) return false
+    for (let index = 0; index < ring.length; index += 1) {
+      const start = ring[index]
+      const end = ring[(index + 1) % ring.length]
+      for (const boundary of rings(outer)) {
+        for (let edge = 0; edge < boundary.length; edge += 1) {
+          if (properSegmentsIntersect(start, end, boundary[edge], boundary[(edge + 1) % boundary.length])) {
+            return false
+          }
+        }
+      }
+    }
+  }
+  for (const polygon of outer.polygons) {
+    for (const hole of polygon.holes ?? []) {
+      if (inner.polygons.some(candidate => pointInGeometryExact(hole[0], { polygons: [candidate] }))) {
+        return false
+      }
+    }
+  }
+  return true
+}
+
+function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
+  const first = orientation(a, b, c)
+  const second = orientation(a, b, d)
+  const third = orientation(c, d, a)
+  const fourth = orientation(c, d, b)
+  if (properSegmentsIntersect(a, b, c, d)) return true
+  if (first === 0n && pointOnSegment(a, c, b)) return true
+  if (second === 0n && pointOnSegment(a, d, b)) return true
+  if (third === 0n && pointOnSegment(c, a, d)) return true
+  return fourth === 0n && pointOnSegment(c, b, d)
+}
+
+function compareSquared(left: bigint, right: bigint, inclusive: boolean): boolean {
+  return inclusive ? left <= right : left < right
+}
+
+function pointWithinSegmentDistance(
+  value: IntPoint,
+  start: IntPoint,
+  end: IntPoint,
+  padding: number,
+  inclusive: boolean,
+): boolean {
+  const dx = BigInt(end.x) - BigInt(start.x)
+  const dy = BigInt(end.y) - BigInt(start.y)
+  const px = BigInt(value.x) - BigInt(start.x)
+  const py = BigInt(value.y) - BigInt(start.y)
+  const lengthSquared = dx * dx + dy * dy
+  const paddingSquared = BigInt(padding) * BigInt(padding)
+  const projection = px * dx + py * dy
+  if (projection <= 0n) return compareSquared(px * px + py * py, paddingSquared, inclusive)
+  if (projection >= lengthSquared) {
+    const ex = BigInt(value.x) - BigInt(end.x)
+    const ey = BigInt(value.y) - BigInt(end.y)
+    return compareSquared(ex * ex + ey * ey, paddingSquared, inclusive)
+  }
+  const cross = px * dy - py * dx
+  return compareSquared(cross * cross, paddingSquared * lengthSquared, inclusive)
+}
+
+function segmentsWithinDistance(
+  a: IntPoint,
+  b: IntPoint,
+  c: IntPoint,
+  d: IntPoint,
+  padding: number,
+  inclusive: boolean,
+): boolean {
+  if (segmentsIntersect(a, b, c, d)) return inclusive || padding > 0
+  return pointWithinSegmentDistance(a, c, d, padding, inclusive)
+    || pointWithinSegmentDistance(b, c, d, padding, inclusive)
+    || pointWithinSegmentDistance(c, a, b, padding, inclusive)
+    || pointWithinSegmentDistance(d, a, b, padding, inclusive)
+}
+
+function boundaryWithinDistance(
+  start: IntPoint,
+  end: IntPoint,
+  padding: number,
+  geometry: MultiPolygon,
+  inclusive: boolean,
+): boolean {
+  return rings(geometry).some(ring => ring.some((value, index) =>
+    segmentsWithinDistance(start, end, value, ring[(index + 1) % ring.length], padding, inclusive)
+  ))
+}
+
+function capsuleInsideGeometry(
+  start: IntPoint,
+  end: IntPoint,
+  padding: number,
+  geometry: MultiPolygon,
+): boolean {
+  return pointInGeometryExact(start, geometry)
+    && pointInGeometryExact(end, geometry)
+    && !boundaryWithinDistance(start, end, padding, geometry, false)
+    && !(padding === 0 && boundaryWithinDistance(start, end, 0, geometry, true))
+}
+
+function capsuleIntersectsGeometry(
+  start: IntPoint,
+  end: IntPoint,
+  padding: number,
+  geometry: MultiPolygon,
+): boolean {
+  return pointInGeometryExact(start, geometry)
+    || pointInGeometryExact(end, geometry)
+    || boundaryWithinDistance(start, end, padding, geometry, true)
+}
+
+function segmentPortalCrossing(
+  start: IntPoint,
+  end: IntPoint,
+  interval: PortalInterval,
+  padding: number,
+): IntPoint | undefined {
+  const horizontalSegment = start.y === end.y
+  if ((interval.orientation === 'vertical') !== horizontalSegment) return undefined
+  const startNormal = horizontalSegment ? start.x : start.y
+  const endNormal = horizontalSegment ? end.x : end.y
+  if (!((startNormal < interval.fixed && endNormal > interval.fixed)
+    || (startNormal > interval.fixed && endNormal < interval.fixed))) return undefined
+  const tangent = horizontalSegment ? start.y : start.x
+  if (tangent - padding < interval.minimum || tangent + padding > interval.maximum) return undefined
+  return horizontalSegment ? { x: interval.fixed, y: tangent } : { x: tangent, y: interval.fixed }
+}
+
+function sectionBoundaryCrossings(
+  start: IntPoint,
+  end: IntPoint,
+  sections: readonly FacilitySection[],
+): IntPoint[] {
+  const result = new Map<string, IntPoint>()
+  const horizontalSegment = start.y === end.y
+  for (const section of sections) {
+    for (const ring of rings(section.geometry)) {
+      for (let index = 0; index < ring.length; index += 1) {
+        const edgeStart = ring[index]
+        const edgeEnd = ring[(index + 1) % ring.length]
+        const horizontalEdge = edgeStart.y === edgeEnd.y
+        if (horizontalSegment === horizontalEdge) continue
+        const fixed = horizontalEdge ? edgeStart.y : edgeStart.x
+        const normalStart = horizontalSegment ? start.x : start.y
+        const normalEnd = horizontalSegment ? end.x : end.y
+        if (!((normalStart < fixed && normalEnd > fixed) || (normalStart > fixed && normalEnd < fixed))) {
+          continue
+        }
+        const tangent = horizontalSegment ? start.y : start.x
+        const minimum = Math.min(
+          horizontalEdge ? edgeStart.x : edgeStart.y,
+          horizontalEdge ? edgeEnd.x : edgeEnd.y,
+        )
+        const maximum = Math.max(
+          horizontalEdge ? edgeStart.x : edgeStart.y,
+          horizontalEdge ? edgeEnd.x : edgeEnd.y,
+        )
+        if (tangent < minimum || tangent > maximum) continue
+        const crossing = horizontalSegment ? { x: fixed, y: tangent } : { x: tangent, y: fixed }
+        result.set(`${crossing.x},${crossing.y}`, crossing)
+      }
+    }
+  }
+  return [...result.values()]
+}
+
+function validateRoutes(
+  deck: MapDeckV3,
+  sections: readonly FacilitySection[],
+  intervals: readonly PortalInterval[],
+): void {
+  for (const route of deck.routes) {
+    const padding = routeSafetyPadding(route)
+    for (let index = 0; index < route.path.points.length - 1; index += 1) {
+      const start = route.path.points[index].position
+      const end = route.path.points[index + 1].position
+      if (!capsuleInsideGeometry(start, end, padding, deck.facilityEnvelope.geometry)) {
+        throw new TypeError(`Route ${route.id} route capsule is outside facility geometry`)
+      }
+      const blockingVoid = deck.structuralVoids.find(value =>
+        !value.traversable && capsuleIntersectsGeometry(start, end, padding, value.geometry)
+      )
+      if (blockingVoid) {
+        throw new TypeError(`Route ${route.id} route capsule intersects structural void ${blockingVoid.id}`)
+      }
+      for (const crossing of sectionBoundaryCrossings(start, end, sections)) {
+        const matches = intervals.filter(interval => {
+          const event = segmentPortalCrossing(start, end, interval, 0)
+          return event?.x === crossing.x && event.y === crossing.y
+        })
+        if (matches.length === 0) {
+          throw new TypeError(`Route ${route.id} crosses a facility section without a connection portal`)
+        }
+        const connectionIds = new Set(matches.map(value => value.connection.id))
+        if (connectionIds.size !== 1 || matches.length > 2) {
+          throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
+        }
+        if (matches.length === 2 && matches[0].connection.id !== matches[1].connection.id) {
+          throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
+        }
+        for (const match of matches) {
+          if (
+            match.portal.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || match.portal.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || match.portal.width % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || crossing.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || crossing.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || start.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || start.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || end.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+            || end.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+          ) {
+            throw new TypeError(`Route ${route.id} portal crossing is not route-lattice compatible`)
+          }
+          if (padding * 2 > match.portal.width) {
+            throw new TypeError(`Route ${route.id} route capsule exceeds portal width`)
+          }
+          if (segmentPortalCrossing(start, end, match, padding) === undefined) {
+            throw new TypeError(`Route ${route.id} route capsule exceeds portal width interval`)
+          }
+        }
+      }
+    }
+  }
+}
+
+function validatePressureV3(deck: MapDeckV3): void {
+  const graph = deck.facilityAuthorship.kind === 'section-graph' ? deck.facilityAuthorship : undefined
+  const hasCompositionPressure = graph?.sections.some(value => value.pressureCompartmentId !== undefined)
+    || graph?.connections.some(value =>
+      value.pressureCompartmentId !== undefined
+      || value.from.pressureBoundary || value.to.pressureBoundary
+      || value.from.pressureRole !== undefined || value.to.pressureRole !== undefined
+      || value.from.fromCompartmentId !== undefined || value.to.fromCompartmentId !== undefined
+      || value.from.toCompartmentId !== undefined || value.to.toCompartmentId !== undefined
+    )
+  if (!deck.pressure) {
+    if (hasCompositionPressure) {
+      throw new TypeError(`Deck ${deck.id} has facility pressure references without pressure topology`)
+    }
+    return
+  }
+  const compartments = new Map(deck.pressure.compartments.map(value => [value.id, value]))
+  const outside = compartments.get(deck.pressure.outsideCompartmentId)
+  if (!outside || outside.kind !== 'exterior') {
+    throw new TypeError('Pressure outside compartment must exist and be exterior')
+  }
+  if (!graph) {
+    for (const compartment of deck.pressure.compartments) {
+      if (compartment.facilitySectionIds.length || compartment.facilityConnectionIds.length) {
+        throw new TypeError(`Envelope-authored deck ${deck.id} has facility pressure membership`)
+      }
+    }
+    return
+  }
+  const sections = new Map(graph.sections.map(value => [value.id, value]))
+  const connections = new Map(graph.connections.map(value => [value.id, value]))
+  const assignedSections = new Set<StableId>()
+  const assignedConnections = new Set<StableId>()
+  for (const compartment of deck.pressure.compartments) {
+    for (const sectionId of compartment.facilitySectionIds) {
+      const section = sections.get(sectionId)
+      if (!section || section.pressureCompartmentId !== compartment.id || assignedSections.has(sectionId)) {
+        throw new TypeError(`Pressure compartment ${compartment.id} has a non-reciprocal facility section link`)
+      }
+      assignedSections.add(sectionId)
+    }
+    for (const connectionId of compartment.facilityConnectionIds) {
+      const connection = connections.get(connectionId)
+      if (!connection
+        || connection.pressureCompartmentId !== compartment.id
+        || assignedConnections.has(connectionId)) {
+        throw new TypeError(`Pressure compartment ${compartment.id} has a non-reciprocal facility connection link`)
+      }
+      assignedConnections.add(connectionId)
+    }
+  }
+  for (const section of graph.sections) {
+    if (section.pressureCompartmentId !== undefined
+      && !compartments.get(section.pressureCompartmentId)?.facilitySectionIds.includes(section.id)) {
+      throw new TypeError(`Facility section ${section.id} has a non-reciprocal pressure link`)
+    }
+  }
+  for (const connection of graph.connections) {
+    if (connection.pressureCompartmentId !== undefined
+      && !compartments.get(connection.pressureCompartmentId)?.facilityConnectionIds.includes(connection.id)) {
+      throw new TypeError(`Facility connection ${connection.id} has a non-reciprocal pressure link`)
+    }
+    for (const portal of [connection.from, connection.to]) {
+      if (!portal.pressureBoundary) {
+        if (portal.pressureRole !== undefined
+          || portal.fromCompartmentId !== undefined
+          || portal.toCompartmentId !== undefined) {
+          throw new TypeError(`Facility portal ${portal.id} has pressure metadata without a boundary`)
+        }
+        continue
+      }
+      if (portal.pressureRole !== 'bulkhead') {
+        throw new TypeError(`Facility portal ${portal.id} compiler v1 pressure role must be bulkhead`)
+      }
+      const section = sections.get(portal.sectionId)!
+      const from = portal.fromCompartmentId
+      const to = portal.toCompartmentId
+      if (section.pressureCompartmentId === undefined
+        || connection.pressureCompartmentId === undefined
+        || section.pressureCompartmentId === connection.pressureCompartmentId
+        || from === undefined || to === undefined || from === to
+        || !compartments.has(from) || !compartments.has(to)
+        || !([from, to].includes(section.pressureCompartmentId)
+          && [from, to].includes(connection.pressureCompartmentId))) {
+        throw new TypeError(`Facility portal ${portal.id} has invalid portal pressure ownership`)
+      }
+    }
+  }
+}
+
+function validateLayersV3(deck: MapDeckV3): void {
+  const idsOnDeck = new Set(mapDeckV3StableIds(deck))
+  const expected = new Map<LayerElementKindV3, Set<StableId>>([
+    ['envelope', new Set([deck.facilityEnvelope.id])],
+    ['structuralVoid', new Set(deck.structuralVoids.map(value => value.id))],
+    ['zone', new Set(deck.zonePolygons.map(value => value.id))],
+    ['facilitySection', new Set(
+      deck.facilityAuthorship.kind === 'section-graph'
+        ? deck.facilityAuthorship.sections.map(value => value.id)
+        : [],
+    )],
+    ['facilityConnection', new Set(
+      deck.facilityAuthorship.kind === 'section-graph'
+        ? deck.facilityAuthorship.connections.map(value => value.id)
+        : [],
+    )],
+    ['room', new Set(deck.rooms.map(value => value.id))],
+    ['port', new Set(deck.rooms.flatMap(room => room.ports.map(value => value.id)))],
+    ['door', new Set(deck.doors.map(value => value.id))],
+    ['route', new Set(deck.routes.map(value => value.id))],
+    ['junction', new Set(deck.junctions.map(value => value.id))],
+  ])
+  for (const layer of deck.layers) {
+    assertUnique(layer.elements.map(value => value.id), `layer element id in ${layer.id}`)
+    for (const element of layer.elements) {
+      if (!idsOnDeck.has(element.id) || !expected.get(element.kind)?.has(element.id)) {
+        throw new TypeError(`Layer ${layer.id} has a dangling ${element.kind} reference`)
+      }
+    }
+  }
+  if (deck.facilityAuthorship.kind === 'section-graph') {
+    for (const [kind, values] of [
+      ['facilitySection', deck.facilityAuthorship.sections],
+      ['facilityConnection', deck.facilityAuthorship.connections],
+    ] as const) {
+      for (const value of values) {
+        const count = deck.layers.reduce((total, layer) => total + layer.elements.filter(element =>
+          element.kind === kind && element.id === value.id
+        ).length, 0)
+        if (count !== 1) throw new TypeError(`${kind} ${value.id} must appear exactly once in a layer`)
+      }
+    }
+  }
+}
+
+function validateLocksV3(document: MapDocumentV3): void {
+  assertUnique(document.locks.map(value => value.id), 'lock id')
+  const decks = new Map(document.decks.map(value => [value.id, value]))
+  for (const lock of document.locks) {
+    if (lock.target.kind === 'document') continue
+    const deck = decks.get(lock.target.deckId)
+    if (!deck) throw new TypeError(`Lock ${lock.id} has a dangling deck target`)
+    if (lock.target.kind === 'deck') continue
+    const targetIds: Record<LockEntityKindV3, readonly StableId[]> = {
+      envelope: [deck.facilityEnvelope.id],
+      structuralVoid: deck.structuralVoids.map(value => value.id),
+      zone: deck.zonePolygons.map(value => value.id),
+      facilitySection: deck.facilityAuthorship.kind === 'section-graph'
+        ? deck.facilityAuthorship.sections.map(value => value.id) : [],
+      facilityConnection: deck.facilityAuthorship.kind === 'section-graph'
+        ? deck.facilityAuthorship.connections.map(value => value.id) : [],
+      room: deck.rooms.map(value => value.id),
+      port: deck.rooms.flatMap(room => room.ports.map(value => value.id)),
+      door: deck.doors.map(value => value.id),
+      route: deck.routes.map(value => value.id),
+      junction: deck.junctions.map(value => value.id),
+      layer: deck.layers.map(value => value.id),
+    }
+    if (!targetIds[lock.target.entityKind].includes(lock.target.entityId)) {
+      throw new TypeError(`Lock ${lock.id} has a dangling entity target`)
+    }
+    if ((lock.target.entityKind === 'facilitySection'
+      || lock.target.entityKind === 'facilityConnection')
+      && !['geometry', 'connections', 'hull', 'style'].includes(lock.scope)) {
+      throw new TypeError(`Lock ${lock.id} has an invalid facility lock scope`)
+    }
+  }
+}
+
+function validateSectionGraph(deck: MapDeckV3): void {
+  if (deck.facilityAuthorship.kind !== 'section-graph') return
+  const graph = deck.facilityAuthorship
+  if (deck.zonePolygons.length > 0 || deck.rooms.some(room => room.zoneId !== undefined)) {
+    throw new TypeError(`Section-graph deck ${deck.id} must not contain zones or room zone references`)
+  }
+  const compiled = compileFacilityEnvelopeV1({
+    sections: graph.sections,
+    connections: graph.connections,
+  })
+  if (JSON.stringify(compiled) !== JSON.stringify(deck.facilityEnvelope.geometry)) {
+    throw new TypeError(`facility-envelope-stale: deck ${deck.id} materialized envelope differs from compiler v1`)
+  }
+  const sectionUnion = compileFacilityEnvelopeV1({ sections: graph.sections, connections: [] })
+  const sectionArea = graph.sections.reduce((sum, value) => sum + geometryAreaTwice(value.geometry), 0n)
+  if (geometryAreaTwice(sectionUnion) < sectionArea) {
+    throw new TypeError(`facility-section-overlap: deck ${deck.id} has overlapping section interiors`)
+  }
+  const sections = new Map(graph.sections.map(value => [value.id, value]))
+  const intervals: PortalInterval[] = []
+  for (const connection of graph.connections) {
+    if (connection.from.sectionId === connection.to.sectionId) {
+      throw new TypeError(`Facility connection ${connection.id} must reference two distinct sections`)
+    }
+    const fromSection = sections.get(connection.from.sectionId)
+    const toSection = sections.get(connection.to.sectionId)
+    if (!fromSection || !toSection) {
+      throw new TypeError(`Facility connection ${connection.id} has a dangling section reference`)
+    }
+    const from = portalInterval(connection.from, connection, fromSection)
+    const to = portalInterval(connection.to, connection, toSection)
+    if (!portalCoveredByConnection(from) || !portalCoveredByConnection(to)) {
+      throw new TypeError(`Facility connection ${connection.id} does not join both portal intervals`)
+    }
+    if (!endpointOverlapStaysInPortalThroat(connection, fromSection, from)
+      || !endpointOverlapStaysInPortalThroat(connection, toSection, to)) {
+      throw new TypeError(`Facility connection ${connection.id} escapes its endpoint portal throat`)
+    }
+    for (const section of graph.sections) {
+      if (section.id !== fromSection.id && section.id !== toSection.id
+        && geometriesOverlap(connection, section)) {
+        throw new TypeError(`Facility connection ${connection.id} crosses unrelated section ${section.id}`)
+      }
+    }
+    intervals.push(from, to)
+  }
+  for (let left = 0; left < graph.connections.length; left += 1) {
+    for (let right = left + 1; right < graph.connections.length; right += 1) {
+      if (geometriesOverlap(graph.connections[left], graph.connections[right])) {
+        throw new TypeError(`Facility connection overlap: ${graph.connections[left].id} and ${graph.connections[right].id}`)
+      }
+    }
+  }
+  for (let left = 0; left < intervals.length; left += 1) {
+    for (let right = left + 1; right < intervals.length; right += 1) {
+      if (!intervalsOverlap(intervals[left], intervals[right])) continue
+      const sameConnection = intervals[left].connection.id === intervals[right].connection.id
+      const coincidentPair = sameConnection
+        && intervals[left].minimum === intervals[right].minimum
+        && intervals[left].maximum === intervals[right].maximum
+      if (!coincidentPair) {
+        throw new TypeError(`Facility ambiguous portal overlap: ${intervals[left].portal.id} and ${intervals[right].portal.id}`)
+      }
+    }
+  }
+  for (const room of deck.rooms) {
+    const section = room.facilitySectionId === undefined
+      ? undefined
+      : sections.get(room.facilitySectionId)
+    if (!section) throw new TypeError(`Room ${room.id} has a dangling facility section reference`)
+    if (!geometryContained(roomGeometry(room), section.geometry)) {
+      throw new TypeError(`room-outside-facility-section: room ${room.id}, section ${section.id}`)
+    }
+  }
+  const rooms = new Map(deck.rooms.map(room => [room.id, room]))
+  for (const door of deck.doors) {
+    const room = rooms.get(door.roomId)
+    const port = room?.ports.find(value => value.id === door.portId)
+    if (!room || !port || room.geometry.kind !== 'rect') continue
+    const position = getRoomPortPosition(room.geometry, port)
+    if (intervals.some(interval => interval.orientation === 'horizontal'
+      ? position.y === interval.fixed
+        && position.x >= interval.minimum && position.x <= interval.maximum
+      : position.x === interval.fixed
+        && position.y >= interval.minimum && position.y <= interval.maximum)) {
+      throw new TypeError(`Door ${door.id} and a facility portal claim the same geometric threshold`)
+    }
+  }
+  validateRoutes(deck, graph.sections, intervals)
+}
+
+export function validateMapDocumentV3(document: MapDocumentV3): void {
+  assertUnique([document.id, ...document.decks.map(value => value.id)], 'document or deck id')
+  for (const deck of document.decks) {
+    assertUnique(mapDeckV3StableIds(deck), `stable id on deck ${deck.id}`)
+    validateSectionGraph(deck)
+    validatePressureV3(deck)
+    validateLayersV3(deck)
+  }
+  validateLocksV3(document)
+}
+
+export function compileFacilityPressureSkinV1(deck: MapDeckV3): MultiPolygon {
+  if (deck.facilityAuthorship.kind !== 'section-graph' || !deck.pressure) return { polygons: [] }
+  const pressureKinds = new Map(deck.pressure.compartments.map(value => [value.id, value.kind]))
+  const sections = deck.facilityAuthorship.sections.filter(value =>
+    value.pressureCompartmentId !== undefined
+    && ['pressurized', 'airlock'].includes(pressureKinds.get(value.pressureCompartmentId) ?? '')
+  )
+  const connections = deck.facilityAuthorship.connections.filter(value =>
+    value.pressureCompartmentId !== undefined
+    && ['pressurized', 'airlock'].includes(pressureKinds.get(value.pressureCompartmentId) ?? '')
+  )
+  if (sections.length === 0 && connections.length === 0) return { polygons: [] }
+  return compileFacilityEnvelopeV1({ sections, connections })
+}
+
+/** Rebuilds and validates an already-shaped V3 document without migration. */
+export function normalizeMapDocumentV3(document: MapDocumentV3): MapDocumentV3 {
+  if (document.format !== MAP_DOCUMENT_V2_FORMAT) {
+    throw new TypeError(`Unsupported map document format: ${document.format}`)
+  }
+  if (document.schemaVersion !== MAP_DOCUMENT_V3_SCHEMA_VERSION) {
+    throw new TypeError(`Unsupported map document schema version: ${document.schemaVersion}`)
+  }
+  const units = document.units as GeometryUnitSystem
+  if (units.kind !== MAP_DOCUMENT_V2_UNITS.kind
+    || units.unitsPerCell !== MAP_DOCUMENT_V2_UNITS.unitsPerCell) {
+    throw new TypeError('Unsupported map document geometry units')
+  }
+  return createMapDocumentV3(document as unknown as MapDocumentV3Content)
+}
