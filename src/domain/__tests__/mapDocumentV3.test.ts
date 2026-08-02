@@ -10,7 +10,11 @@ import {
   validateMapDocumentV3,
   type MapDocumentV3Content,
 } from '..'
-import { compileFacilityEnvelopeV1 } from '../facilityEnvelopeCompiler'
+import {
+  compileFacilityEnvelopeV1,
+  estimateFacilityCompilerWorkV1,
+  FACILITY_COMPILER_V1,
+} from '../facilityEnvelopeCompiler'
 
 const U = 256
 
@@ -228,7 +232,156 @@ function cloneFixture(): MapDocumentV3Content {
   return structuredClone(sectionGraphContent())
 }
 
+function overlapBudgetContent(): MapDocumentV3Content {
+  const sections = [
+    { id: 'section-left', role: 'left', geometry: normalizeMultiPolygon(rectangle(0, 0, 8 * U, 2_100 * U)) },
+    { id: 'section-right', role: 'right', geometry: normalizeMultiPolygon(rectangle(136 * U, 0, 8 * U, 2_100 * U)) },
+  ]
+  const connections = [100, 700, 1_300, 1_900].map((row, index) => ({
+    id: `connection-${index}`,
+    kind: 'covered-link' as const,
+    geometry: normalizeMultiPolygon(rectangle(8 * U, row * U, 128 * U, 2 * U)),
+    from: {
+      id: `portal-${index}-left`, sectionId: 'section-left',
+      position: { x: 8 * U, y: (row + 1) * U }, width: 2 * U, pressureBoundary: false,
+    },
+    to: {
+      id: `portal-${index}-right`, sectionId: 'section-right',
+      position: { x: 136 * U, y: (row + 1) * U }, width: 2 * U, pressureBoundary: false,
+    },
+  }))
+  return {
+    id: 'overlap-budget-document', archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] }, locks: [],
+    decks: [{
+      id: 'overlap-budget-deck', name: 'Budget', level: 0,
+      facilityEnvelope: {
+        id: 'overlap-budget-envelope', archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections, connections }),
+      },
+      facilityAuthorship: { kind: 'section-graph', compilerVersion: 1, sections, connections },
+      structuralVoids: [], zonePolygons: [], rooms: [], doors: [], routes: [], junctions: [],
+      layers: [{
+        id: 'overlap-budget-layer', role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: 'overlap-budget-envelope' },
+          ...sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+          ...connections.map(connection => ({ kind: 'facilityConnection' as const, id: connection.id })),
+        ],
+      }],
+    }],
+  }
+}
+
+function routeBudgetContent(routeCount: number): MapDocumentV3Content {
+  const sections = [
+    { id: 'route-section-left', role: 'left', geometry: normalizeMultiPolygon(rectangle(0, 0, 8 * U, 1_000 * U)) },
+    { id: 'route-section-right', role: 'right', geometry: normalizeMultiPolygon(rectangle(72 * U, 0, 8 * U, 1_000 * U)) },
+  ]
+  const connections = [{
+    id: 'route-connection', kind: 'covered-link' as const,
+    geometry: normalizeMultiPolygon(rectangle(8 * U, 499 * U, 64 * U, 2 * U)),
+    from: {
+      id: 'route-portal-left', sectionId: 'route-section-left',
+      position: { x: 8 * U, y: 500 * U }, width: 2 * U, pressureBoundary: false,
+    },
+    to: {
+      id: 'route-portal-right', sectionId: 'route-section-right',
+      position: { x: 72 * U, y: 500 * U }, width: 2 * U, pressureBoundary: false,
+    },
+  }]
+  const routes = Array.from({ length: routeCount }, (_, index) => ({
+    id: `budget-route-${index}`, kind: 'corridor', layerId: 'route-budget-layer',
+    width: U, clearance: 0,
+    startAnchor: { kind: 'free' as const, position: { x: 4 * U, y: 500 * U } },
+    endAnchor: { kind: 'free' as const, position: { x: 76 * U, y: 500 * U } },
+    path: {
+      kind: 'orthogonal' as const,
+      points: [
+        { id: `budget-route-${index}-start`, position: { x: 4 * U, y: 500 * U }, locked: false },
+        { id: `budget-route-${index}-end`, position: { x: 76 * U, y: 500 * U }, locked: false },
+      ],
+      segmentIds: [`budget-route-${index}-segment`],
+    },
+    linkedRouteIds: [],
+    profile: {
+      version: 1 as const, purpose: 'crew', traversalMode: 'walk', exposure: 'interior' as const,
+      hazardRoles: [], scenarioRoles: [],
+    },
+  }))
+  return {
+    id: 'route-budget-document', archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] }, locks: [],
+    decks: [{
+      id: 'route-budget-deck', name: 'Budget', level: 0,
+      facilityEnvelope: {
+        id: 'route-budget-envelope', archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections, connections }),
+      },
+      facilityAuthorship: { kind: 'section-graph', compilerVersion: 1, sections, connections },
+      structuralVoids: [], zonePolygons: [], rooms: [], doors: [], routes, junctions: [],
+      layers: [{
+        id: 'route-budget-layer', role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: 'route-budget-envelope' },
+          ...sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+          ...connections.map(connection => ({ kind: 'facilityConnection' as const, id: connection.id })),
+          ...routes.map(route => ({ kind: 'route' as const, id: route.id })),
+        ],
+      }],
+    }],
+  }
+}
+
 describe('MapDocumentV3', () => {
+  it('rejects 33 graph sources before reading connection geometry for pair checks', () => {
+    const document = createMapDocumentV3(sectionGraphContent())
+    const graph = document.decks[0].facilityAuthorship
+    if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+    let geometryReads = 0
+    const connections = [graph.connections[0], ...Array.from({ length: 30 }, (_, index) => ({
+      ...graph.connections[0],
+      id: `source-budget-connection-${index}`,
+      from: { ...graph.connections[0].from, id: `source-budget-from-${index}` },
+      to: { ...graph.connections[0].to, id: `source-budget-to-${index}` },
+      get geometry(): MultiPolygon {
+        geometryReads += 1
+        throw new Error('connection geometry must not be read')
+      },
+    }))]
+    const overSourceDeck = {
+      ...document.decks[0],
+      facilityAuthorship: { ...graph, connections },
+    }
+
+    expect(() => validateMapDocumentV3({ ...document, decks: [overSourceDeck] })).toThrow(
+      'facility-compiler-source-budget',
+    )
+    expect(geometryReads).toBe(0)
+  })
+
+  it('shares one document budget across individually legal overlap compiles', { timeout: 10_000 }, () => {
+    const source = overlapBudgetContent()
+    const graph = source.decks[0].facilityAuthorship
+    if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+    const pairEstimates = graph.connections.flatMap((left, leftIndex) =>
+      graph.connections.slice(leftIndex + 1).map(right => estimateFacilityCompilerWorkV1({
+        sections: [left, right], connections: [],
+      })))
+
+    expect(Math.max(...pairEstimates)).toBeLessThan(FACILITY_COMPILER_V1.maxWorkUnits)
+    expect(() => createMapDocumentV3(source)).toThrow('facility-compiler-work-budget')
+  })
+
+  it('shares one document budget across repeated route transition compiles', { timeout: 10_000 }, () => {
+    expect(() => createMapDocumentV3(routeBudgetContent(1))).not.toThrow()
+    expect(() => createMapDocumentV3(routeBudgetContent(33))).toThrow(
+      'facility-compiler-work-budget',
+    )
+  })
+
   it('normalizes and validates a section graph with a connection-only span', () => {
     const normalized = createMapDocumentV3(sectionGraphContent())
 

@@ -509,6 +509,42 @@ function facilityDocumentContent(): MapDocumentV3Content {
   }
 }
 
+function dependencyBudgetDocument() {
+  const source = facilityDocumentContent()
+  const deck = source.decks[0]
+  const graph = deck.facilityAuthorship
+  if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+  graph.sections[0].geometry = facilityRectangle(0, 0, 8 * U, 1_000 * U)
+  graph.sections[1].geometry = facilityRectangle(72 * U, 0, 8 * U, 1_000 * U)
+  delete graph.sections[0].pressureCompartmentId
+  delete graph.sections[1].pressureCompartmentId
+  const connection = graph.connections[1]
+  connection.geometry = facilityRectangle(8 * U, 499 * U, 64 * U, 2 * U)
+  connection.from.position = { x: 8 * U, y: 500 * U }
+  connection.to.position = { x: 72 * U, y: 500 * U }
+  delete connection.pressureCompartmentId
+  graph.connections = [connection]
+  const route = deck.routes!.find(value => value.id === 'route-crossing')!
+  route.startAnchor = { kind: 'free', position: { x: 4 * U, y: 500 * U } }
+  route.endAnchor = { kind: 'free', position: { x: 76 * U, y: 500 * U } }
+  route.path.points[0].position = { x: 4 * U, y: 500 * U }
+  route.path.points[1].position = { x: 76 * U, y: 500 * U }
+  deck.rooms = []
+  deck.routes = [route]
+  delete deck.pressure
+  deck.facilityEnvelope.geometry = compileFacilityEnvelopeV1({
+    sections: graph.sections,
+    connections: graph.connections,
+  })
+  deck.layers![0].elements = [
+    { kind: 'envelope', id: deck.facilityEnvelope.id },
+    ...graph.sections.map(section => ({ kind: 'facilitySection' as const, id: section.id })),
+    { kind: 'facilityConnection', id: connection.id },
+    { kind: 'route', id: route.id },
+  ]
+  return createMapDocumentV3(source)
+}
+
 describe('MapDependencyIndex', () => {
   it('keeps duplicate entity ids deck-scoped and derives direct anchor relationships', () => {
     const document = createMapDocumentV2(documentContent())
@@ -587,6 +623,32 @@ describe('MapDependencyIndex', () => {
 })
 
 describe('FacilityDependencyIndex', () => {
+  it('shares one compiler budget across route classifications', { timeout: 10_000 }, () => {
+    const document = dependencyBudgetDocument()
+    expect(() => createFacilityDependencyIndex(document)).not.toThrow()
+    const route = document.decks[0].routes[0]
+    const routes = Array.from({ length: 36 }, (_, index) => ({
+      ...route,
+      id: stableId(`dependency-budget-route-${index}`),
+      path: {
+        ...route.path,
+        points: route.path.points.map((point, pointIndex) => ({
+          ...point,
+          id: stableId(`dependency-budget-route-${index}-point-${pointIndex}`),
+        })),
+        segmentIds: [stableId(`dependency-budget-route-${index}-segment`)],
+      },
+    }))
+    const overBudget = {
+      ...document,
+      decks: [{ ...document.decks[0], routes }],
+    }
+
+    expect(() => createFacilityDependencyIndex(overBudget)).toThrow(
+      'facility-compiler-work-budget',
+    )
+  })
+
   it('returns sorted section contents and routes for exact connection crossings', () => {
     const document = createMapDocumentV3(facilityDocumentContent())
     const index = createFacilityDependencyIndex(document)

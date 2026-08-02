@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   compileFacilityEnvelopeV1,
+  createFacilityCompilerWorkBudgetV1,
+  estimateFacilityCompilerWorkV1,
   FACILITY_COMPILER_V1,
   FacilityCompilerError,
   validateFacilityCompilerInputV1,
@@ -117,7 +119,7 @@ describe('facility compiler v1 input contract', () => {
 
   it('validates a large simple orthogonal ring within a practical bound', { timeout: 10_000 }, () => {
     const outer: Ring = [{ x: 0, y: 0 }]
-    for (let tooth = 0; tooth < 2_047; tooth += 1) {
+    for (let tooth = 0; tooth < 511; tooth += 1) {
       const left = tooth * 2 * U
       outer.push(
         { x: left + U, y: 0 },
@@ -127,14 +129,16 @@ describe('facility compiler v1 input contract', () => {
       )
     }
     outer.push(
-      { x: 4_096 * U, y: 0 },
-      { x: 4_096 * U, y: 3 * U },
+      { x: 1_024 * U, y: 0 },
+      { x: 1_024 * U, y: 3 * U },
       { x: 0, y: 3 * U },
     )
 
-    expect(validateFacilityCompilerInputV1(inputFor({
-      polygons: [{ outer, holes: [] }],
-    }))).toEqual({ origin: { x: 0, y: 0 }, width: 4_096, height: 3 })
+    const input = inputFor({ polygons: [{ outer, holes: [] }] })
+    expect(estimateFacilityCompilerWorkV1(input)).toBe(6_306_816)
+    expect(validateFacilityCompilerInputV1(input)).toEqual({
+      origin: { x: 0, y: 0 }, width: 1_024, height: 3,
+    })
   })
 
   it('rejects axis bounds over budget before allocation', () => {
@@ -232,7 +236,74 @@ describe('facility compiler v1 input contract', () => {
       maxLiveBytes: 32 * 1024 * 1024,
       maxPolygonsPerSource: 1,
       maxHolesPerPolygon: 1,
+      maxSources: 32,
+      maxWorkUnits: 32 * 1024 * 1024,
     })
+  })
+
+  it('rejects source 33 before reading any source geometry', () => {
+    let geometryReads = 0
+    const sections = Array.from({ length: 33 }, (_, index) => ({
+      id: `section-${index}`,
+      get geometry(): MultiPolygon {
+        geometryReads += 1
+        throw new Error('source geometry must not be read')
+      },
+    }))
+
+    expect(() => compileFacilityEnvelopeV1({ sections, connections: [] })).toThrow(
+      'facility-compiler-source-budget',
+    )
+    expect(geometryReads).toBe(0)
+  })
+
+  it('rejects legal live storage when deterministic raster work is over budget', () => {
+    const input = inputFor(rectangle(0, 0, 4_096 * U, 1_024 * U))
+
+    expect(() => compileFacilityEnvelopeV1(input)).toThrow('facility-compiler-work-budget')
+  })
+
+  it('estimates and compiles nearby legal deterministic raster work', { timeout: 10_000 }, () => {
+    const input = inputFor(rectangle(0, 0, 4_096 * U, 900 * U))
+
+    expect(estimateFacilityCompilerWorkV1(input)).toBe(33_177_600)
+    expect(compileFacilityEnvelopeV1(input).polygons).toHaveLength(1)
+  })
+
+  it('rejects unsafe work-estimate arithmetic', () => {
+    const extent = Math.floor(Number.MAX_SAFE_INTEGER / U) * U
+    const input = inputFor({
+      polygons: [{
+        outer: [
+          { x: -extent, y: 0 },
+          { x: extent, y: 0 },
+          { x: extent, y: U },
+          { x: -extent, y: U },
+        ],
+        holes: [],
+      }],
+    })
+
+    expect(() => estimateFacilityCompilerWorkV1(input)).toThrow('facility-compiler-work-budget')
+  })
+
+  it('exposes a read-only budget that cannot be reset by callers', () => {
+    const budget = createFacilityCompilerWorkBudgetV1()
+
+    expect(budget.remaining).toBe(FACILITY_COMPILER_V1.maxWorkUnits)
+    expect(Object.isFrozen(budget)).toBe(true)
+    expect(() => {
+      (budget as { remaining: number }).remaining = FACILITY_COMPILER_V1.maxWorkUnits
+    }).toThrow()
+  })
+
+  it('atomically consumes the exact estimate from a shared budget', () => {
+    const input = inputFor(rectangle(0, 0, 4 * U, 2 * U))
+    const budget = createFacilityCompilerWorkBudgetV1()
+
+    expect(estimateFacilityCompilerWorkV1(input)).toBe(72)
+    expect(compileFacilityEnvelopeV1(input, budget).polygons).toHaveLength(1)
+    expect(budget.remaining).toBe(FACILITY_COMPILER_V1.maxWorkUnits - 72)
   })
 })
 

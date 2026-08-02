@@ -3,8 +3,11 @@ import { rasterizePolygonGeometry } from '../geometry/rasterize'
 import { routeSafetyPadding, CANONICAL_ROUTE_LATTICE_UNITS } from './canonicalRouteRouter'
 import {
   compileFacilityEnvelopeV1,
+  createFacilityCompilerWorkBudgetV1,
   FACILITY_COMPILER_V1,
+  FacilityCompilerError,
   validateFacilityCompilerInputV1,
+  type FacilityCompilerWorkBudgetV1,
 } from './facilityEnvelopeCompiler'
 import {
   CURRENT_GENERATOR_VERSION,
@@ -511,8 +514,9 @@ function geometryAreaTwice(geometry: MultiPolygon): bigint {
 function geometriesOverlap(
   left: { readonly id: string; readonly geometry: MultiPolygon },
   right: { readonly id: string; readonly geometry: MultiPolygon },
+  budget: FacilityCompilerWorkBudgetV1,
 ): boolean {
-  const union = compileFacilityEnvelopeV1({ sections: [left, right], connections: [] })
+  const union = compileFacilityEnvelopeV1({ sections: [left, right], connections: [] }, budget)
   return geometryAreaTwice(union)
     < geometryAreaTwice(left.geometry) + geometryAreaTwice(right.geometry)
 }
@@ -643,8 +647,12 @@ function endpointOverlapStaysInPortalThroat(
   connection: FacilityConnection,
   section: FacilitySection,
   interval: PortalInterval,
+  budget: FacilityCompilerWorkBudgetV1,
 ): boolean {
-  const bounds = validateFacilityCompilerInputV1({ sections: [section], connections: [connection] })
+  const bounds = validateFacilityCompilerInputV1(
+    { sections: [section], connections: [connection] },
+    budget,
+  )
   const grid = {
     width: bounds.width,
     height: bounds.height,
@@ -1123,6 +1131,7 @@ function classifyFacilityRouteWithIntervals(
   route: RouteV3,
   sections: readonly FacilitySection[],
   intervals: readonly PortalInterval[],
+  budget: FacilityCompilerWorkBudgetV1,
 ): FacilityRouteClassification {
   const padding = routeSafetyPadding(route)
   for (let index = 0; index < route.path.points.length - 1; index += 1) {
@@ -1154,7 +1163,7 @@ function classifyFacilityRouteWithIntervals(
       const geometry = compileFacilityEnvelopeV1({
         sections: [event.leaving[0], event.entering[0]],
         connections: [connection],
-      })
+      }, budget)
       assertTransitionCapsule(route, event, event, padding, geometry)
       continue
     }
@@ -1177,7 +1186,7 @@ function classifyFacilityRouteWithIntervals(
     const geometry = compileFacilityEnvelopeV1({
       sections: [open.event.leaving[0], event.entering[0]],
       connections: [open.interval.connection],
-    })
+    }, budget)
     assertTransitionCapsule(route, open.event, event, padding, geometry)
     open = undefined
   }
@@ -1240,6 +1249,7 @@ function classifyFacilityRouteWithIntervals(
 export function classifyFacilityRoute(
   deck: MapDeckV3,
   route: RouteV3,
+  budget = createFacilityCompilerWorkBudgetV1(),
 ): FacilityRouteClassification {
   if (deck.facilityAuthorship.kind !== 'section-graph') {
     return Object.freeze({
@@ -1258,6 +1268,7 @@ export function classifyFacilityRoute(
     route,
     deck.facilityAuthorship.sections,
     intervals,
+    budget,
   )
 }
 
@@ -1265,9 +1276,10 @@ function validateRoutes(
   deck: MapDeckV3,
   sections: readonly FacilitySection[],
   intervals: readonly PortalInterval[],
+  budget: FacilityCompilerWorkBudgetV1,
 ): void {
   for (const route of deck.routes) {
-    classifyFacilityRouteWithIntervals(deck, route, sections, intervals)
+    classifyFacilityRouteWithIntervals(deck, route, sections, intervals, budget)
   }
 }
 
@@ -1454,17 +1466,32 @@ function validateSectionGraph(deck: MapDeckV3): void {
     return
   }
   const graph = deck.facilityAuthorship
+  const sourceCount = graph.sections.length + graph.connections.length
+  const portalCount = graph.connections.length * 2
+  if (!Number.isSafeInteger(sourceCount)
+    || sourceCount > FACILITY_COMPILER_V1.maxSources
+    || !Number.isSafeInteger(portalCount)
+    || portalCount > 64) {
+    throw new FacilityCompilerError(
+      'facility-compiler-source-budget',
+      `deck ${deck.id} facility graph exceeds compiler v1 cardinality`,
+    )
+  }
+  const budget = createFacilityCompilerWorkBudgetV1()
   if (deck.zonePolygons.length > 0 || deck.rooms.some(room => room.zoneId !== undefined)) {
     throw new TypeError(`Section-graph deck ${deck.id} must not contain zones or room zone references`)
   }
   const compiled = compileFacilityEnvelopeV1({
     sections: graph.sections,
     connections: graph.connections,
-  })
+  }, budget)
   if (JSON.stringify(compiled) !== JSON.stringify(deck.facilityEnvelope.geometry)) {
     throw new TypeError(`facility-envelope-stale: deck ${deck.id} materialized envelope differs from compiler v1`)
   }
-  const sectionUnion = compileFacilityEnvelopeV1({ sections: graph.sections, connections: [] })
+  const sectionUnion = compileFacilityEnvelopeV1(
+    { sections: graph.sections, connections: [] },
+    budget,
+  )
   const sectionArea = graph.sections.reduce((sum, value) => sum + geometryAreaTwice(value.geometry), 0n)
   if (geometryAreaTwice(sectionUnion) < sectionArea) {
     throw new TypeError(`facility-section-overlap: deck ${deck.id} has overlapping section interiors`)
@@ -1485,13 +1512,13 @@ function validateSectionGraph(deck: MapDeckV3): void {
     if (!portalCoveredByConnection(from) || !portalCoveredByConnection(to)) {
       throw new TypeError(`Facility connection ${connection.id} does not join both portal intervals`)
     }
-    if (!endpointOverlapStaysInPortalThroat(connection, fromSection, from)
-      || !endpointOverlapStaysInPortalThroat(connection, toSection, to)) {
+    if (!endpointOverlapStaysInPortalThroat(connection, fromSection, from, budget)
+      || !endpointOverlapStaysInPortalThroat(connection, toSection, to, budget)) {
       throw new TypeError(`Facility connection ${connection.id} escapes its endpoint portal throat`)
     }
     for (const section of graph.sections) {
       if (section.id !== fromSection.id && section.id !== toSection.id
-        && geometriesOverlap(connection, section)) {
+        && geometriesOverlap(connection, section, budget)) {
         throw new TypeError(`Facility connection ${connection.id} crosses unrelated section ${section.id}`)
       }
     }
@@ -1499,7 +1526,7 @@ function validateSectionGraph(deck: MapDeckV3): void {
   }
   for (let left = 0; left < graph.connections.length; left += 1) {
     for (let right = left + 1; right < graph.connections.length; right += 1) {
-      if (geometriesOverlap(graph.connections[left], graph.connections[right])) {
+      if (geometriesOverlap(graph.connections[left], graph.connections[right], budget)) {
         throw new TypeError(`Facility connection overlap: ${graph.connections[left].id} and ${graph.connections[right].id}`)
       }
     }
@@ -1544,7 +1571,7 @@ function validateSectionGraph(deck: MapDeckV3): void {
       throw new TypeError(`Door ${door.id} and a facility portal claim the same geometric threshold`)
     }
   }
-  validateRoutes(deck, graph.sections, intervals)
+  validateRoutes(deck, graph.sections, intervals, budget)
 }
 
 export function validateMapDocumentV3(document: MapDocumentV3): void {

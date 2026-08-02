@@ -1,5 +1,9 @@
 import type { MapDocumentV2, StableId } from './mapDocumentV2'
 import {
+  createFacilityCompilerWorkBudgetV1,
+  type FacilityCompilerWorkBudgetV1,
+} from './facilityEnvelopeCompiler'
+import {
   classifyFacilityRoute,
   type MapDeckV3,
   type MapDocumentV3,
@@ -221,14 +225,17 @@ interface FacilityDeckDependencyIndex {
   readonly connectionRoutes: ReadonlyMap<StableId, readonly StableId[]>
 }
 
-function buildFacilityDeckIndex(deck: MapDeckV3): FacilityDeckDependencyIndex {
+function buildFacilityDeckIndex(
+  deck: MapDeckV3,
+  budget: FacilityCompilerWorkBudgetV1,
+): FacilityDeckDependencyIndex {
   if (deck.facilityAuthorship.kind !== 'section-graph') {
     return { sections: new Map(), connectionRoutes: new Map() }
   }
   const graph = deck.facilityAuthorship
   const routeClassifications = deck.routes.map(route => ({
     route,
-    classification: classifyFacilityRoute(deck, route),
+    classification: classifyFacilityRoute(deck, route, budget),
   }))
   return {
     sections: new Map(graph.sections.map(section => [section.id, Object.freeze({
@@ -263,7 +270,8 @@ function buildFacilityDeckIndex(deck: MapDeckV3): FacilityDeckDependencyIndex {
 export function createFacilityDependencyIndex(
   document: MapDocumentV3,
 ): FacilityDependencyIndex {
-  const decks = new Map(document.decks.map(deck => [deck.id, buildFacilityDeckIndex(deck)]))
+  const budget = createFacilityCompilerWorkBudgetV1()
+  const decks = new Map(document.decks.map(deck => [deck.id, buildFacilityDeckIndex(deck, budget)]))
   return Object.freeze({
     contentsOfSection: (deckId: StableId, sectionId: StableId) =>
       decks.get(deckId)?.sections.get(sectionId) ?? EMPTY_FACILITY_SECTION_CONTENTS,

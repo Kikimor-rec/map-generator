@@ -239,7 +239,7 @@
 | Задача | Статус | Примечания |
 |--------|--------|------------|
 | `MapDocumentV3` domain | ✅ | Strict schema v3; `envelope-authored` / `section-graph`; sections/connections; pressure v2; V3 layers/locks; `RouteProfileV1` fields `version`, `purpose`, `traversalMode`, optional `accessRole`, `hazardRoles`, `scenarioRoles`, and `exposure: interior/covered/exposed/buried` |
-| Facility envelope compiler v1 | ✅ | V3 persists `MultiPolygon`, including general envelope-authored geometry; public `FACILITY_COMPILER_V1`: `version: 1`, `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`, `maxLiveBytes: 32 * 1024 * 1024`, `maxPolygonsPerSource: 1`, `maxHolesPerPolygon: 1`; section-graph sources accept one polygon with zero or one hole, while general source compilation requires a future compiler version; deterministic grouped/sweep simple-ring and single-hole ownership validation; conservative `1024` bytes per input vertex rejected before topology allocation; `validateFacilityCompilerInputV1`; `compileFacilityEnvelopeV1` |
+| Facility envelope compiler v1 | ✅ | V3 persists `MultiPolygon`, including general envelope-authored geometry; public `FACILITY_COMPILER_V1`: `version: 1`, `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`, `maxLiveBytes: 32 * 1024 * 1024`, `maxPolygonsPerSource: 1`, `maxHolesPerPolygon: 1`, `maxSources: 32`, `maxWorkUnits: 32 * 1024 * 1024`; section-graph sources accept one polygon with zero or one hole, while general source compilation requires a future compiler version; deterministic grouped/sweep simple-ring and single-hole ownership validation; conservative `1024` bytes per input vertex rejected before topology allocation; pure checked estimate is `sum(source bounding-cell area * outer+hole edges) + global mask area * (3 * source count + 2)`; direct calls use a fresh budget while V3 validation and dependency route classifications thread shared budgets; graph validation caps sections+connections at 32 and portals at 64; `validateFacilityCompilerInputV1`; `estimateFacilityCompilerWorkV1`; `createFacilityCompilerWorkBudgetV1`; `compileFacilityEnvelopeV1` |
 | Pure V2 -> V3 migration | ✅ | `migrateMapDocumentV2ToV3`; no invented sections; route defaults are V2 `kind` purpose, `walk`, `interior`, no `accessRole`, and empty hazard/scenario roles |
 | Strict parser dispatch and serialization | ✅ | `parseMapDocumentV2`, `parseMapDocumentV2Json`, `parseMapDocumentV3`, `parseMapDocument`, `parseMapDocumentJson`, `serializeMapDocumentV2`, `serializeMapDocumentV3` |
 | Fingerprint and dependency APIs | ✅ | `normalizedDocumentJson`/`normalizedDocumentHash` accept V2/V3; `createFacilityDependencyIndex` exposes sorted `contentsOfSection` and `routesAffectedByConnection`, including routes wholly owned by one connection-only geometry; envelope-authored room section membership is rejected |
@@ -252,6 +252,10 @@
 This foundation is not evidence that production uses V3. It exposes detached
 domain, compiler, migration, parsing, fingerprint and dependency APIs for the
 follow-on transport/runtime plan.
+
+Compiler-v1 remains synchronous because its source cardinality and aggregate
+work are explicitly bounded. Async or worker compilation requires a separate
+design and does not imply production V3 transport or editor-runtime cutover.
 
 ### 3.2 UI генерации
 | Задача | Статус | Примечания |

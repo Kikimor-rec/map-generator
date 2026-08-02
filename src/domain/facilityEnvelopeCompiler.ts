@@ -14,6 +14,8 @@ export const FACILITY_COMPILER_V1 = Object.freeze({
   maxLiveBytes: 32 * 1024 * 1024,
   maxPolygonsPerSource: 1,
   maxHolesPerPolygon: 1,
+  maxSources: 32,
+  maxWorkUnits: 32 * 1024 * 1024,
 })
 
 export interface FacilityCompilerGeometrySource {
@@ -30,6 +32,10 @@ export interface FacilityCompilerBounds {
   readonly origin: IntPoint
   readonly width: number
   readonly height: number
+}
+
+export interface FacilityCompilerWorkBudgetV1 {
+  readonly remaining: number
 }
 
 export class FacilityCompilerError extends TypeError {
@@ -67,6 +73,8 @@ const CONTOUR_POINT_LIVE_BYTES = 96
 const CONTOUR_RING_LIVE_BYTES = 64
 const CONTOUR_POLYGON_LIVE_BYTES = 64
 
+const workBudgets = new WeakMap<FacilityCompilerWorkBudgetV1, { remaining: number }>()
+
 const TOP = 1
 const RIGHT = 2
 const BOTTOM = 4
@@ -76,6 +84,132 @@ type BoundaryDirection = typeof DIRECTIONS[number]
 
 function fail(code: string, message: string): never {
   throw new FacilityCompilerError(code, message)
+}
+
+function checkedWorkAdd(left: number, right: number): number {
+  const result = left + right
+  if (!Number.isSafeInteger(result)) {
+    fail('facility-compiler-work-budget', 'work estimate exceeds safe integer range')
+  }
+  return result
+}
+
+function checkedWorkMultiply(left: number, right: number): number {
+  const result = left * right
+  if (!Number.isSafeInteger(result)) {
+    fail('facility-compiler-work-budget', 'work estimate exceeds safe integer range')
+  }
+  return result
+}
+
+function checkedCellSpan(minimum: number, maximum: number): number {
+  const span = maximum - minimum
+  if (!Number.isSafeInteger(span)) {
+    fail('facility-compiler-work-budget', 'work estimate extent exceeds safe integer range')
+  }
+  const cells = span / FACILITY_COMPILER_V1.latticeUnits
+  if (!Number.isSafeInteger(cells)) {
+    fail('facility-compiler-work-budget', 'work estimate cell span exceeds safe integer range')
+  }
+  return cells
+}
+
+function assertSourceBudget(input: FacilityCompilerInput): number {
+  const sourceCount = input.sections.length + input.connections.length
+  if (!Number.isSafeInteger(sourceCount) || sourceCount > FACILITY_COMPILER_V1.maxSources) {
+    fail('facility-compiler-source-budget', 'geometry source count exceeds the compiler limit')
+  }
+  if (sourceCount === 0) {
+    fail('facility-compiler-empty-input', 'at least one geometry source is required')
+  }
+  return sourceCount
+}
+
+export function estimateFacilityCompilerWorkV1(input: FacilityCompilerInput): number {
+  const sourceCount = assertSourceBudget(input)
+  let total = 0
+  let globalMinX = Number.POSITIVE_INFINITY
+  let globalMinY = Number.POSITIVE_INFINITY
+  let globalMaxX = Number.NEGATIVE_INFINITY
+  let globalMaxY = Number.NEGATIVE_INFINITY
+
+  const sources = [...input.sections, ...input.connections]
+  for (const [sourceIndex, source] of sources.entries()) {
+    const label = `sources[${sourceIndex}]`
+    if (source.geometry.polygons.length === 0) {
+      fail('facility-compiler-empty-source', `${label} has no polygons`)
+    }
+    if (source.geometry.polygons.length > FACILITY_COMPILER_V1.maxPolygonsPerSource) {
+      fail('facility-compiler-v1-topology-limit', `${label} has too many polygons`)
+    }
+    const polygon = source.geometry.polygons[0]
+    const holes = polygon.holes ?? []
+    if (holes.length > FACILITY_COMPILER_V1.maxHolesPerPolygon) {
+      fail('facility-compiler-v1-topology-limit', `${label} has too many holes`)
+    }
+
+    let edgeCount = 0
+    let minX = Number.POSITIVE_INFINITY
+    let minY = Number.POSITIVE_INFINITY
+    let maxX = Number.NEGATIVE_INFINITY
+    let maxY = Number.NEGATIVE_INFINITY
+    for (const [ringIndex, ring] of [polygon.outer, ...holes].entries()) {
+      if (ring.length < 3) {
+        fail('facility-compiler-invalid-ring', `${label}.rings[${ringIndex}] must contain at least three points`)
+      }
+      edgeCount = checkedWorkAdd(edgeCount, ring.length)
+      for (const [pointIndex, point] of ring.entries()) {
+        if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
+          fail('facility-compiler-unsafe-integer', `${label}.rings[${ringIndex}][${pointIndex}] must use safe integers`)
+        }
+        if (point.x % FACILITY_COMPILER_V1.latticeUnits !== 0
+          || point.y % FACILITY_COMPILER_V1.latticeUnits !== 0) {
+          fail('facility-compiler-off-lattice', `${label}.rings[${ringIndex}][${pointIndex}] is not lattice aligned`)
+        }
+        minX = Math.min(minX, point.x)
+        minY = Math.min(minY, point.y)
+        maxX = Math.max(maxX, point.x)
+        maxY = Math.max(maxY, point.y)
+      }
+    }
+    const area = checkedWorkMultiply(
+      checkedCellSpan(minX, maxX),
+      checkedCellSpan(minY, maxY),
+    )
+    total = checkedWorkAdd(total, checkedWorkMultiply(area, edgeCount))
+    globalMinX = Math.min(globalMinX, minX)
+    globalMinY = Math.min(globalMinY, minY)
+    globalMaxX = Math.max(globalMaxX, maxX)
+    globalMaxY = Math.max(globalMaxY, maxY)
+  }
+
+  const globalArea = checkedWorkMultiply(
+    checkedCellSpan(globalMinX, globalMaxX),
+    checkedCellSpan(globalMinY, globalMaxY),
+  )
+  return checkedWorkAdd(total, checkedWorkMultiply(globalArea, 3 * sourceCount + 2))
+}
+
+export function createFacilityCompilerWorkBudgetV1(): FacilityCompilerWorkBudgetV1 {
+  const state = { remaining: FACILITY_COMPILER_V1.maxWorkUnits }
+  const budget = Object.freeze({
+    get remaining(): number {
+      return state.remaining
+    },
+  })
+  workBudgets.set(budget, state)
+  return budget
+}
+
+function consumeFacilityCompilerWorkV1(
+  budget: FacilityCompilerWorkBudgetV1,
+  work: number,
+): void {
+  const state = workBudgets.get(budget)
+  if (!state || work > state.remaining) {
+    fail('facility-compiler-work-budget', 'aggregate compiler work exceeds the compiler limit')
+  }
+  state.remaining -= work
 }
 
 function assertBookkeepingBudget(sourceCount: number, vertexCount: number): void {
@@ -369,10 +503,7 @@ function assertSource(source: FacilityCompilerGeometrySource, label: string): vo
 function preflightFacilityCompilerInputV1(
   input: FacilityCompilerInput,
 ): FacilityCompilerPreflight {
-  const sourceCount = input.sections.length + input.connections.length
-  if (sourceCount === 0) {
-    fail('facility-compiler-empty-input', 'at least one geometry source is required')
-  }
+  const sourceCount = assertSourceBudget(input)
   assertBookkeepingBudget(sourceCount, 0)
 
   let vertexCount = 0
@@ -509,6 +640,27 @@ function assertConnectedSourceMask(
   }
 }
 
+function sourceBounds(source: FacilityCompilerGeometrySource): FacilityCompilerBounds {
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  const polygon = source.geometry.polygons[0]
+  for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
+    for (const point of ring) {
+      minX = Math.min(minX, point.x)
+      minY = Math.min(minY, point.y)
+      maxX = Math.max(maxX, point.x)
+      maxY = Math.max(maxY, point.y)
+    }
+  }
+  return {
+    origin: { x: minX, y: minY },
+    width: (maxX - minX) / FACILITY_COMPILER_V1.latticeUnits,
+    height: (maxY - minY) / FACILITY_COMPILER_V1.latticeUnits,
+  }
+}
+
 function buildFacilityUnionMaskV1(
   input: FacilityCompilerInput,
   bounds: FacilityCompilerBounds,
@@ -520,16 +672,24 @@ function buildFacilityUnionMaskV1(
   ))
 
   for (const source of sources) {
+    const sourceGrid = sourceBounds(source)
     const sourceMask = rasterizePolygonGeometry(source.geometry, {
-      width: bounds.width,
-      height: bounds.height,
+      width: sourceGrid.width,
+      height: sourceGrid.height,
       cellSize: FACILITY_COMPILER_V1.latticeUnits,
-      origin: bounds.origin,
+      origin: sourceGrid.origin,
     })
-    for (let index = 0; index < area; index += 1) {
-      union[index] ||= sourceMask[index]
+    const columnOffset = (sourceGrid.origin.x - bounds.origin.x) / FACILITY_COMPILER_V1.latticeUnits
+    const rowOffset = (sourceGrid.origin.y - bounds.origin.y) / FACILITY_COMPILER_V1.latticeUnits
+    for (let row = 0; row < sourceGrid.height; row += 1) {
+      for (let column = 0; column < sourceGrid.width; column += 1) {
+        const sourceIndex = row * sourceGrid.width + column
+        if (sourceMask[sourceIndex] === 1) {
+          union[(row + rowOffset) * bounds.width + column + columnOffset] = 1
+        }
+      }
     }
-    assertConnectedSourceMask(sourceMask, bounds, source)
+    assertConnectedSourceMask(sourceMask, sourceGrid, source)
   }
 
   return union
@@ -799,11 +959,17 @@ function traceMask(
 
 export function validateFacilityCompilerInputV1(
   input: FacilityCompilerInput,
+  budget?: FacilityCompilerWorkBudgetV1,
 ): FacilityCompilerBounds {
+  if (budget) consumeFacilityCompilerWorkV1(budget, estimateFacilityCompilerWorkV1(input))
   return prepareFacilityCompilerV1(input).bounds
 }
 
-export function compileFacilityEnvelopeV1(input: FacilityCompilerInput): MultiPolygon {
+export function compileFacilityEnvelopeV1(
+  input: FacilityCompilerInput,
+  budget = createFacilityCompilerWorkBudgetV1(),
+): MultiPolygon {
+  consumeFacilityCompilerWorkV1(budget, estimateFacilityCompilerWorkV1(input))
   const prepared = prepareFacilityCompilerV1(input)
   return traceMask(prepared.mask, prepared.bounds, prepared.bookkeepingBytes)
 }

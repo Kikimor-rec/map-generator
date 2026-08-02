@@ -439,6 +439,29 @@ Compiler version 1 specifies:
 12. polygons ordered by outer-ring minimum point then absolute area; holes use
     the same key inside their owner polygon.
 
+Compiler v1 additionally caps one call at `32` section/connection sources and
+`32 * 1024 * 1024` deterministic work units. Source `33` rejects with
+`facility-compiler-source-budget` before source/ring iteration. The pure checked
+estimate is:
+
+```text
+sum(each source bounding-cell area * source outer+hole edge count)
++ global mask area * (3 * source count + 2)
+```
+
+Unsafe arithmetic or an exhausted aggregate budget rejects with
+`facility-compiler-work-budget` before topology or raster allocation. A direct
+compile creates a fresh budget. One section-graph validation budget is threaded
+through materialized-envelope compilation, section union, endpoint raster
+validation, connection/section overlap, connection/connection overlap, and
+route-transition capsule compilation; nested helpers cannot reset it. Facility
+dependency indexing similarly shares one budget across route classifications.
+Before connection and portal pair loops, a graph permits at most `32` total
+sections+connections and `64` portals.
+
+These limits bound synchronous compiler-v1 work. Async or worker compilation
+requires a separate design and is not implied by this V3 foundation.
+
 The existing dependency-free raster kernel supplies cell-centre polygon-to-mask
 union semantics. V3 adds deterministic mask-to-vector contour tracing, but no
 implicit dilation, simplification, chamfer, or bevel. Sections and connections

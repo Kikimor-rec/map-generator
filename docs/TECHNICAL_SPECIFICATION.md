@@ -401,7 +401,9 @@ src/
 - Public compiler API: `FACILITY_COMPILER_V1` с exact properties `version: 1`,
   `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`,
   `maxLiveBytes: 32 * 1024 * 1024`, `maxPolygonsPerSource: 1`,
-  `maxHolesPerPolygon: 1`; `validateFacilityCompilerInputV1` и
+  `maxHolesPerPolygon: 1`, `maxSources: 32`,
+  `maxWorkUnits: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1`, pure
+  `estimateFacilityCompilerWorkV1`, `createFacilityCompilerWorkBudgetV1` и
   `compileFacilityEnvelopeV1`. Persisted V3 geometry remains `MultiPolygon`, and
   envelope-authored documents preserve general multipolygon/multi-hole geometry;
   compiler v1 accepts exactly one polygon with zero or one hole per section or
@@ -413,6 +415,19 @@ src/
   входную вершину в пределах exact `32 MiB` live-storage budget и проверяет
   simple-ring geometry и strict single-hole ownership с кодом
   `facility-compiler-hole-ownership`.
+- До topology/raster allocation compiler-v1 отклоняет более `32` sources с
+  `facility-compiler-source-budget` и checked safe-integer work estimate выше
+  `32 Mi` units с `facility-compiler-work-budget`. Формула estimate:
+  `sum(source bounding-cell area * outer+hole edge count) + global mask area *
+  (3 * source count + 2)`. Direct compile получает fresh budget; section-graph
+  validation делит один budget между materialized envelope, section union,
+  endpoint raster validation, connection/section и connection/connection
+  overlap, и route-transition capsule compiles. Facility dependency indexing
+  также делит один budget между всеми route classifications. Graph validation
+  до connection/portal pair loops требует не более `32` sections+connections и
+  не более `64` portals.
+- Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
+  compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:
   `purpose = V2 Route.kind`, `traversalMode: 'walk'`, `exposure: 'interior'`,
   без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.
