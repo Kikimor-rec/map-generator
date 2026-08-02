@@ -1209,12 +1209,31 @@ function classifyFacilityRouteWithIntervals(
         )
       )).map(section => section.id)
     : []
+  let connectionIds = [
+    ...new Set(events.flatMap(event => event.matches.map(match => match.connection.id))),
+  ]
+  if (events.length === 0 && whollyInternalSectionIds.length === 0) {
+    const connections = [...new Map(intervals.map(interval => [
+      interval.connection.id,
+      interval.connection,
+    ])).values()]
+    connectionIds = connections.filter(connection =>
+      route.path.points.slice(0, -1).every((point, index) => capsuleInsideGeometry(
+        point.position,
+        route.path.points[index + 1].position,
+        padding,
+        connection.geometry,
+      ))).map(connection => connection.id)
+    if (connectionIds.length !== 1) {
+      throw new TypeError(
+        `Route ${route.id} has ${connectionIds.length === 0 ? 'no' : 'ambiguous'} connection-only owner`,
+      )
+    }
+  }
   return Object.freeze({
     whollyInternalSectionIds: Object.freeze(whollyInternalSectionIds.sort()),
     crossingSectionIds: Object.freeze([...crossingSectionIds].sort()),
-    connectionIds: Object.freeze([
-      ...new Set(events.flatMap(event => event.matches.map(match => match.connection.id))),
-    ].sort()),
+    connectionIds: Object.freeze(connectionIds.sort()),
   })
 }
 
@@ -1425,7 +1444,15 @@ function validateLocksV3(document: MapDocumentV3): void {
 }
 
 function validateSectionGraph(deck: MapDeckV3): void {
-  if (deck.facilityAuthorship.kind !== 'section-graph') return
+  if (deck.facilityAuthorship.kind !== 'section-graph') {
+    const assignedRoom = deck.rooms.find(room => room.facilitySectionId !== undefined)
+    if (assignedRoom) {
+      throw new TypeError(
+        `facility-section-membership-forbidden: room ${assignedRoom.id} on envelope-authored deck ${deck.id}`,
+      )
+    }
+    return
+  }
   const graph = deck.facilityAuthorship
   if (deck.zonePolygons.length > 0 || deck.rooms.some(room => room.zoneId !== undefined)) {
     throw new TypeError(`Section-graph deck ${deck.id} must not contain zones or room zone references`)

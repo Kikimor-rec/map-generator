@@ -402,6 +402,12 @@ src/
   `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`,
   `maxLiveBytes: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1` и
   `compileFacilityEnvelopeV1`.
+- Compiler-v1 проверяет orthogonal ring self-intersection через deterministic
+  grouped interval checks и integer sweep, без quadratic edge-pair scan. До
+  rasterization он также отклоняет invalid outer/hole ownership, touching или
+  overlapping holes и overlapping polygon interiors с кодами
+  `facility-compiler-hole-ownership`, `facility-compiler-hole-overlap` и
+  `facility-compiler-polygon-overlap`.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:
   `purpose = V2 Route.kind`, `traversalMode: 'walk'`, `exposure: 'interior'`,
   без `accessRole`, с `hazardRoles: []` и `scenarioRoles: []`.
@@ -412,6 +418,11 @@ src/
 - Реализованы V2/V3 `normalizedDocumentJson`/`normalizedDocumentHash` и
   read-only `createFacilityDependencyIndex` queries `contentsOfSection` и
   `routesAffectedByConnection`.
+- `envelope-authored` deck отклоняет любой `Room.facilitySectionId` с
+  `facility-section-membership-forbidden`. Shared route classifier относит
+  no-transition route без section owner к единственной connection geometry,
+  содержащей полный route capsule; zero/ambiguous ownership отклоняется, а
+  dependency index включает такой route в `routesAffectedByConnection`.
 - Не реализованы `MapJSON v2` worker/import transport, production generation из
   section graph, перевод editor/store runtime на V3, facility commands,
   projection, canvas rendering и UI interactions. Production продолжает

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { MultiPolygon } from '../../geometry/types'
 import {
   compileFacilityPressureSkinV1,
+  classifyFacilityRoute,
   createMapDocumentV3,
   mapDeckV3StableIds,
   normalizeMultiPolygon,
@@ -266,6 +267,23 @@ describe('MapDocumentV3', () => {
 
     const document = createMapDocumentV3(source)
     expect(compileFacilityPressureSkinV1(document.decks[0])).toEqual({ polygons: [] })
+  })
+
+  it('rejects facility section membership on an envelope-authored deck', () => {
+    const source = cloneFixture()
+    source.decks[0].facilityAuthorship = { kind: 'envelope-authored' }
+    source.decks[0].layers![0].elements = source.decks[0].layers![0].elements.filter(
+      element => element.kind !== 'facilitySection' && element.kind !== 'facilityConnection',
+    )
+    source.decks[0].pressure!.compartments.forEach(compartment => {
+      compartment.facilitySectionIds = []
+      compartment.facilityConnectionIds = []
+    })
+    source.locks = []
+
+    expect(() => createMapDocumentV3(source)).toThrow(
+      /facility-section-membership-forbidden.*room-command.*envelope-authored/,
+    )
   })
 
   it.each([
@@ -551,6 +569,42 @@ describe('MapDocumentV3', () => {
     expect(normalizedFirst.decks[0].facilityEnvelope.geometry).toEqual(mainEnvelope(7 * U))
     expect(normalizedSecond.decks[0].facilityEnvelope.geometry).toEqual(
       normalizedFirst.decks[0].facilityEnvelope.geometry
+    )
+  })
+
+  it('attributes a route wholly inside one connection-only span', () => {
+    const source = cloneFixture()
+    const route = source.decks[0].routes![0]
+    route.startAnchor = { kind: 'free', position: { x: 7 * U, y: 4 * U } }
+    route.endAnchor = { kind: 'free', position: { x: 9 * U, y: 4 * U } }
+    route.path.points[0].position = { x: 7 * U, y: 4 * U }
+    route.path.points[1].position = { x: 9 * U, y: 4 * U }
+
+    const document = createMapDocumentV3(source)
+    expect(classifyFacilityRoute(document.decks[0], document.decks[0].routes[0])).toEqual({
+      whollyInternalSectionIds: [],
+      crossingSectionIds: [],
+      connectionIds: ['connection-spine'],
+    })
+
+    const graph = document.decks[0].facilityAuthorship
+    if (graph.kind !== 'section-graph') throw new Error('fixture changed')
+    const unowned = {
+      ...document.decks[0],
+      facilityAuthorship: { ...graph, connections: [] },
+    }
+    expect(() => classifyFacilityRoute(unowned, unowned.routes[0])).toThrow(/no connection-only owner/)
+
+    const duplicate = structuredClone(graph.connections[0])
+    duplicate.id = 'connection-duplicate' as typeof duplicate.id
+    duplicate.from.id = 'portal-duplicate-from' as typeof duplicate.from.id
+    duplicate.to.id = 'portal-duplicate-to' as typeof duplicate.to.id
+    const ambiguous = {
+      ...document.decks[0],
+      facilityAuthorship: { ...graph, connections: [...graph.connections, duplicate] },
+    }
+    expect(() => classifyFacilityRoute(ambiguous, ambiguous.routes[0])).toThrow(
+      /ambiguous connection-only owner/,
     )
   })
 

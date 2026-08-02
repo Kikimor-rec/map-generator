@@ -736,6 +736,30 @@ describe('MapDocument version dispatch', () => {
     ])
   })
 
+  it('returns a semantic diagnostic for envelope-authored room section membership', () => {
+    const input = structuredClone(v3Fixture())
+    input.decks[0].facilityAuthorship = { kind: 'envelope-authored' }
+    input.decks[0].layers[0].elements = input.decks[0].layers[0].elements.filter(
+      element => element.kind !== 'facilitySection' && element.kind !== 'facilityConnection',
+    )
+    input.decks[0].pressure!.compartments.forEach(compartment => {
+      compartment.facilitySectionIds = []
+      compartment.facilityConnectionIds = []
+    })
+    input.locks = []
+
+    expect(parseMapDocumentV3(input)).toEqual({
+      ok: false,
+      diagnostics: [{
+        code: 'semantic_validation',
+        path: [],
+        message: expect.stringMatching(
+          /facility-section-membership-forbidden.*room-command.*envelope-authored/,
+        ),
+      }],
+    })
+  })
+
   it('serializes V3 with one trailing newline and round-trips it', () => {
     const serialized = serializeMapDocumentV3(v3Fixture())
     expect(serialized.endsWith('\n')).toBe(true)

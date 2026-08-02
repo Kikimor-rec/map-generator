@@ -99,51 +99,123 @@ function ringAreaTwice(ring: Ring): bigint {
   return area
 }
 
-function segmentIntersection(
-  leftStart: IntPoint,
-  leftEnd: IntPoint,
-  rightStart: IntPoint,
-  rightEnd: IntPoint,
-): 'none' | 'point' | 'overlap' {
-  const leftHorizontal = leftStart.y === leftEnd.y
-  const rightHorizontal = rightStart.y === rightEnd.y
-  if (leftHorizontal === rightHorizontal) {
-    const sameLine = leftHorizontal
-      ? leftStart.y === rightStart.y
-      : leftStart.x === rightStart.x
-    if (!sameLine) return 'none'
+interface OrthogonalEdge {
+  readonly index: number
+  readonly horizontal: boolean
+  readonly fixed: number
+  readonly minimum: number
+  readonly maximum: number
+}
 
-    const leftAxisStart = leftHorizontal ? leftStart.x : leftStart.y
-    const leftAxisEnd = leftHorizontal ? leftEnd.x : leftEnd.y
-    const rightAxisStart = rightHorizontal ? rightStart.x : rightStart.y
-    const rightAxisEnd = rightHorizontal ? rightEnd.x : rightEnd.y
-    const overlapStart = Math.max(
-      Math.min(leftAxisStart, leftAxisEnd),
-      Math.min(rightAxisStart, rightAxisEnd),
-    )
-    const overlapEnd = Math.min(
-      Math.max(leftAxisStart, leftAxisEnd),
-      Math.max(rightAxisStart, rightAxisEnd),
-    )
+function adjacentEdges(left: number, right: number, edgeCount: number): boolean {
+  return Math.abs(left - right) === 1 || Math.abs(left - right) === edgeCount - 1
+}
 
-    if (overlapStart > overlapEnd) return 'none'
-    return overlapStart === overlapEnd ? 'point' : 'overlap'
+function assertNoCollinearIntersections(
+  groups: ReadonlyMap<number, readonly OrthogonalEdge[]>,
+  edgeCount: number,
+  label: string,
+): void {
+  for (const edges of groups.values()) {
+    const sorted = [...edges].sort((left, right) =>
+      left.minimum - right.minimum || left.maximum - right.maximum || left.index - right.index)
+    for (let index = 1; index < sorted.length; index += 1) {
+      const previous = sorted[index - 1]
+      const current = sorted[index]
+      if (current.minimum > previous.maximum) continue
+      const adjacentEndpoint = current.minimum === previous.maximum
+        && adjacentEdges(previous.index, current.index, edgeCount)
+      if (!adjacentEndpoint) {
+        fail('facility-compiler-self-intersection', `${label} intersects itself`)
+      }
+    }
   }
+}
 
-  const horizontalStart = leftHorizontal ? leftStart : rightStart
-  const horizontalEnd = leftHorizontal ? leftEnd : rightEnd
-  const verticalStart = leftHorizontal ? rightStart : leftStart
-  const verticalEnd = leftHorizontal ? rightEnd : leftEnd
-  const intersects =
-    verticalStart.x >= Math.min(horizontalStart.x, horizontalEnd.x) &&
-    verticalStart.x <= Math.max(horizontalStart.x, horizontalEnd.x) &&
-    horizontalStart.y >= Math.min(verticalStart.y, verticalEnd.y) &&
-    horizontalStart.y <= Math.max(verticalStart.y, verticalEnd.y)
+function lowerBound(values: readonly number[], target: number): number {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2)
+    if (values[middle] < target) low = middle + 1
+    else high = middle
+  }
+  return low
+}
 
-  return intersects ? 'point' : 'none'
+function upperBound(values: readonly number[], target: number): number {
+  let low = 0
+  let high = values.length
+  while (low < high) {
+    const middle = low + Math.floor((high - low) / 2)
+    if (values[middle] <= target) low = middle + 1
+    else high = middle
+  }
+  return low
+}
+
+function assertNoCrossAxisIntersections(
+  edges: readonly OrthogonalEdge[],
+  label: string,
+): void {
+  const horizontal = edges.filter(edge => edge.horizontal)
+  const vertical = edges.filter(edge => !edge.horizontal)
+  const yValues = [...new Set(horizontal.map(edge => edge.fixed))].sort((left, right) => left - right)
+  const yIndexes = new Map(yValues.map((value, index) => [value, index + 1]))
+  const tree = new Int32Array(yValues.length + 1)
+  const update = (index: number, delta: number): void => {
+    for (let cursor = index; cursor < tree.length; cursor += cursor & -cursor) tree[cursor] += delta
+  }
+  const prefix = (index: number): number => {
+    let total = 0
+    for (let cursor = index; cursor > 0; cursor -= cursor & -cursor) total += tree[cursor]
+    return total
+  }
+  const additions = [...horizontal].sort((left, right) =>
+    left.minimum - right.minimum || left.index - right.index)
+  const removals = [...horizontal].sort((left, right) =>
+    left.maximum - right.maximum || left.index - right.index)
+  const queries = [...vertical].sort((left, right) =>
+    left.fixed - right.fixed || left.index - right.index)
+  let added = 0
+  let removed = 0
+
+  for (const query of queries) {
+    while (added < additions.length && additions[added].minimum <= query.fixed) {
+      update(yIndexes.get(additions[added].fixed)!, 1)
+      added += 1
+    }
+    while (removed < removals.length && removals[removed].maximum < query.fixed) {
+      update(yIndexes.get(removals[removed].fixed)!, -1)
+      removed += 1
+    }
+    const first = lowerBound(yValues, query.minimum)
+    const last = upperBound(yValues, query.maximum)
+    const intersections = prefix(last) - prefix(first)
+    if (intersections === 0) continue
+
+    const adjacentHorizontal = new Set<number>()
+    for (const candidateIndex of [
+      (query.index + edges.length - 1) % edges.length,
+      (query.index + 1) % edges.length,
+    ]) {
+      const candidate = edges[candidateIndex]
+      if (candidate.horizontal
+        && query.fixed >= candidate.minimum && query.fixed <= candidate.maximum
+        && candidate.fixed >= query.minimum && candidate.fixed <= query.maximum) {
+        adjacentHorizontal.add(candidate.index)
+      }
+    }
+    if (intersections > adjacentHorizontal.size) {
+      fail('facility-compiler-self-intersection', `${label} intersects itself`)
+    }
+  }
 }
 
 function assertSimpleRing(ring: Ring, label: string): void {
+  const edges: OrthogonalEdge[] = []
+  const horizontalGroups = new Map<number, OrthogonalEdge[]>()
+  const verticalGroups = new Map<number, OrthogonalEdge[]>()
   for (let index = 0; index < ring.length; index += 1) {
     const start = ring[index]
     const end = ring[(index + 1) % ring.length]
@@ -153,39 +225,189 @@ function assertSimpleRing(ring: Ring, label: string): void {
     if (start.x !== end.x && start.y !== end.y) {
       fail('facility-compiler-diagonal-edge', `${label} edge ${index} is not orthogonal`)
     }
+    const horizontal = start.y === end.y
+    const edge = {
+      index,
+      horizontal,
+      fixed: horizontal ? start.y : start.x,
+      minimum: Math.min(horizontal ? start.x : start.y, horizontal ? end.x : end.y),
+      maximum: Math.max(horizontal ? start.x : start.y, horizontal ? end.x : end.y),
+    }
+    edges.push(edge)
+    const groups = horizontal ? horizontalGroups : verticalGroups
+    const group = groups.get(edge.fixed)
+    if (group) group.push(edge)
+    else groups.set(edge.fixed, [edge])
   }
 
-  for (let left = 0; left < ring.length; left += 1) {
-    for (let right = left + 1; right < ring.length; right += 1) {
-      const adjacent = right === left + 1 || (left === 0 && right === ring.length - 1)
-      const intersection = segmentIntersection(
-        ring[left],
-        ring[(left + 1) % ring.length],
-        ring[right],
-        ring[(right + 1) % ring.length],
-      )
-      if ((!adjacent && intersection !== 'none') || intersection === 'overlap') {
-        fail('facility-compiler-self-intersection', `${label} intersects itself`)
-      }
-    }
-  }
+  assertNoCollinearIntersections(horizontalGroups, ring.length, label)
+  assertNoCollinearIntersections(verticalGroups, ring.length, label)
+  assertNoCrossAxisIntersections(edges, label)
 
   if (ringAreaTwice(ring) === 0n) {
     fail('facility-compiler-zero-area', `${label} has zero area`)
   }
 }
 
+function ringEdges(ring: Ring): OrthogonalEdge[] {
+  return ring.map((start, index) => {
+    const end = ring[(index + 1) % ring.length]
+    const horizontal = start.y === end.y
+    return {
+      index,
+      horizontal,
+      fixed: horizontal ? start.y : start.x,
+      minimum: Math.min(horizontal ? start.x : start.y, horizontal ? end.x : end.y),
+      maximum: Math.max(horizontal ? start.x : start.y, horizontal ? end.x : end.y),
+    }
+  })
+}
+
+function collinearSetsContact(
+  left: readonly OrthogonalEdge[],
+  right: readonly OrthogonalEdge[],
+): boolean {
+  const rightGroups = new Map<number, OrthogonalEdge[]>()
+  for (const edge of right) {
+    const group = rightGroups.get(edge.fixed)
+    if (group) group.push(edge)
+    else rightGroups.set(edge.fixed, [edge])
+  }
+  const leftGroups = new Map<number, OrthogonalEdge[]>()
+  for (const edge of left) {
+    const group = leftGroups.get(edge.fixed)
+    if (group) group.push(edge)
+    else leftGroups.set(edge.fixed, [edge])
+  }
+  for (const [fixed, leftGroup] of leftGroups) {
+    const rightGroup = rightGroups.get(fixed)
+    if (!rightGroup) continue
+    const leftSorted = [...leftGroup].sort((a, b) => a.minimum - b.minimum)
+    const rightSorted = [...rightGroup].sort((a, b) => a.minimum - b.minimum)
+    let leftIndex = 0
+    let rightIndex = 0
+    while (leftIndex < leftSorted.length && rightIndex < rightSorted.length) {
+      const a = leftSorted[leftIndex]
+      const b = rightSorted[rightIndex]
+      if (Math.max(a.minimum, b.minimum) <= Math.min(a.maximum, b.maximum)) return true
+      if (a.maximum < b.maximum) leftIndex += 1
+      else rightIndex += 1
+    }
+  }
+  return false
+}
+
+function crossAxisSetsContact(
+  horizontal: readonly OrthogonalEdge[],
+  vertical: readonly OrthogonalEdge[],
+): boolean {
+  if (horizontal.length === 0 || vertical.length === 0) return false
+  const yValues = [...new Set(horizontal.map(edge => edge.fixed))].sort((a, b) => a - b)
+  const yIndexes = new Map(yValues.map((value, index) => [value, index + 1]))
+  const tree = new Int32Array(yValues.length + 1)
+  const update = (index: number, delta: number): void => {
+    for (let cursor = index; cursor < tree.length; cursor += cursor & -cursor) tree[cursor] += delta
+  }
+  const prefix = (index: number): number => {
+    let total = 0
+    for (let cursor = index; cursor > 0; cursor -= cursor & -cursor) total += tree[cursor]
+    return total
+  }
+  const additions = [...horizontal].sort((a, b) => a.minimum - b.minimum)
+  const removals = [...horizontal].sort((a, b) => a.maximum - b.maximum)
+  const queries = [...vertical].sort((a, b) => a.fixed - b.fixed)
+  let added = 0
+  let removed = 0
+  for (const query of queries) {
+    while (added < additions.length && additions[added].minimum <= query.fixed) {
+      update(yIndexes.get(additions[added].fixed)!, 1)
+      added += 1
+    }
+    while (removed < removals.length && removals[removed].maximum < query.fixed) {
+      update(yIndexes.get(removals[removed].fixed)!, -1)
+      removed += 1
+    }
+    const first = lowerBound(yValues, query.minimum)
+    const last = upperBound(yValues, query.maximum)
+    if (prefix(last) - prefix(first) > 0) return true
+  }
+  return false
+}
+
+function ringBoundariesContact(left: Ring, right: Ring): boolean {
+  const leftEdges = ringEdges(left)
+  const rightEdges = ringEdges(right)
+  const leftHorizontal = leftEdges.filter(edge => edge.horizontal)
+  const leftVertical = leftEdges.filter(edge => !edge.horizontal)
+  const rightHorizontal = rightEdges.filter(edge => edge.horizontal)
+  const rightVertical = rightEdges.filter(edge => !edge.horizontal)
+  return collinearSetsContact(leftHorizontal, rightHorizontal)
+    || collinearSetsContact(leftVertical, rightVertical)
+    || crossAxisSetsContact(leftHorizontal, rightVertical)
+    || crossAxisSetsContact(rightHorizontal, leftVertical)
+}
+
+function pointInPolygonInterior(point: IntPoint, polygon: Polygon): boolean {
+  return classifyPointInRing(point, polygon.outer) === 'inside'
+    && !(polygon.holes ?? []).some(hole => classifyPointInRing(point, hole) !== 'outside')
+}
+
+function polygonInteriorsOverlap(left: Polygon, right: Polygon): boolean {
+  if (left.outer.some(point => pointInPolygonInterior(point, right))
+    || right.outer.some(point => pointInPolygonInterior(point, left))) return true
+
+  for (const polygon of [left, right]) {
+    for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
+      for (let index = 0; index < ring.length; index += 1) {
+        const start = ring[index]
+        const end = ring[(index + 1) % ring.length]
+        const midpoint = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
+        const samples = start.y === end.y
+          ? [{ x: midpoint.x, y: midpoint.y - 0.5 }, { x: midpoint.x, y: midpoint.y + 0.5 }]
+          : [{ x: midpoint.x - 0.5, y: midpoint.y }, { x: midpoint.x + 0.5, y: midpoint.y }]
+        if (samples.some(sample =>
+          pointInPolygonInterior(sample, left) && pointInPolygonInterior(sample, right))) return true
+      }
+    }
+  }
+  return false
+}
+
 function assertPolygon(polygon: Polygon, label: string): void {
   assertSimpleRing(polygon.outer, `${label}.outer`)
   polygon.holes?.forEach((hole, index) => {
     assertSimpleRing(hole, `${label}.holes[${index}]`)
+    if (classifyPointInRing(hole[0], polygon.outer) !== 'inside'
+      || ringBoundariesContact(hole, polygon.outer)) {
+      fail('facility-compiler-hole-ownership', `${label}.holes[${index}] is not strictly inside its outer ring`)
+    }
   })
+  const holes = polygon.holes ?? []
+  for (let left = 0; left < holes.length; left += 1) {
+    for (let right = left + 1; right < holes.length; right += 1) {
+      if (ringBoundariesContact(holes[left], holes[right])
+        || classifyPointInRing(holes[left][0], holes[right]) !== 'outside'
+        || classifyPointInRing(holes[right][0], holes[left]) !== 'outside') {
+        fail('facility-compiler-hole-overlap', `${label} has overlapping or touching holes`)
+      }
+    }
+  }
 }
 
 function assertSource(source: FacilityCompilerGeometrySource, label: string): void {
   source.geometry.polygons.forEach((polygon, index) => {
     assertPolygon(polygon, `${label}.geometry.polygons[${index}]`)
   })
+  for (let left = 0; left < source.geometry.polygons.length; left += 1) {
+    for (let right = left + 1; right < source.geometry.polygons.length; right += 1) {
+      if (polygonInteriorsOverlap(
+        source.geometry.polygons[left],
+        source.geometry.polygons[right],
+      )) {
+        fail('facility-compiler-polygon-overlap', `${label} has overlapping polygon interiors`)
+      }
+    }
+  }
 }
 
 function preflightFacilityCompilerInputV1(

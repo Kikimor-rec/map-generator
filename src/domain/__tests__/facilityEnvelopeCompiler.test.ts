@@ -7,6 +7,10 @@ import {
   type FacilityCompilerInput,
 } from '../facilityEnvelopeCompiler'
 import type { MultiPolygon, Ring } from '../../geometry/types'
+import {
+  outpostModuleCompilerGold,
+  stationRingSpokeCompilerGold,
+} from '../__fixtures__/facilityEnvelopeCompilerGoldFixtures'
 
 const U = 256
 
@@ -94,6 +98,45 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-self-intersection')
   })
 
+  it('rejects a non-adjacent collinear self-overlap', () => {
+    expectCompilerCode(inputFor({
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 },
+          { x: 4 * U, y: 0 },
+          { x: 4 * U, y: 3 * U },
+          { x: U, y: 3 * U },
+          { x: U, y: 2 * U },
+          { x: 3 * U, y: 2 * U },
+          { x: 3 * U, y: 3 * U },
+          { x: 0, y: 3 * U },
+        ],
+      }],
+    }), 'facility-compiler-self-intersection')
+  })
+
+  it('validates a large simple orthogonal ring within a practical bound', { timeout: 3_000 }, () => {
+    const outer: Ring = [{ x: 0, y: 0 }]
+    for (let tooth = 0; tooth < 2_047; tooth += 1) {
+      const left = tooth * 2 * U
+      outer.push(
+        { x: left + U, y: 0 },
+        { x: left + U, y: U },
+        { x: left + 2 * U, y: U },
+        { x: left + 2 * U, y: 0 },
+      )
+    }
+    outer.push(
+      { x: 4_096 * U, y: 0 },
+      { x: 4_096 * U, y: 3 * U },
+      { x: 0, y: 3 * U },
+    )
+
+    expect(validateFacilityCompilerInputV1(inputFor({
+      polygons: [{ outer, holes: [] }],
+    }))).toEqual({ origin: { x: 0, y: 0 }, width: 4_096, height: 3 })
+  })
+
   it('rejects axis bounds over budget before allocation', () => {
     expectCompilerCode(
       inputFor(rectangle(0, 0, 4097 * U, U)),
@@ -130,6 +173,46 @@ describe('facility compiler v1 input contract', () => {
     }), 'facility-compiler-disconnected-source')
   })
 
+  it('rejects a hole that is not strictly owned by its outer ring', () => {
+    expectCompilerCode(inputFor({
+      polygons: [{
+        outer: rectangle(0, 0, 4 * U, 4 * U).polygons[0].outer,
+        holes: [rectangle(3 * U, U, 2 * U, 2 * U).polygons[0].outer],
+      }],
+    }), 'facility-compiler-hole-ownership')
+  })
+
+  it('rejects holes whose closures overlap or touch', () => {
+    expectCompilerCode(inputFor({
+      polygons: [{
+        outer: rectangle(0, 0, 8 * U, 6 * U).polygons[0].outer,
+        holes: [
+          rectangle(U, U, 3 * U, 3 * U).polygons[0].outer,
+          rectangle(4 * U, 2 * U, 2 * U, 2 * U).polygons[0].outer,
+        ],
+      }],
+    }), 'facility-compiler-hole-overlap')
+  })
+
+  it('rejects polygon interiors that overlap within one source', () => {
+    expectCompilerCode(inputFor({
+      polygons: [
+        rectangle(0, 0, 4 * U, 4 * U).polygons[0],
+        rectangle(2 * U, 2 * U, 4 * U, 4 * U).polygons[0],
+      ],
+    }), 'facility-compiler-polygon-overlap')
+  })
+
+  it('preserves disjoint multipolygons without merging their components', () => {
+    expect(compileFacilityEnvelopeV1({
+      sections: [
+        { id: 'left', geometry: rectangle(0, 0, 2 * U, 2 * U) },
+        { id: 'right', geometry: rectangle(3 * U, 0, 2 * U, 2 * U) },
+      ],
+      connections: [],
+    }).polygons).toHaveLength(2)
+  })
+
   it('publishes the versioned allocation contract', () => {
     expect(FACILITY_COMPILER_V1).toEqual({
       version: 1,
@@ -142,6 +225,26 @@ describe('facility compiler v1 input contract', () => {
 })
 
 describe('facility compiler v1 mask-to-vector output', () => {
+  it.each([
+    ['station ring/hub/spokes', stationRingSpokeCompilerGold],
+    ['outpost modules', outpostModuleCompilerGold],
+  ] as const)('matches the deterministic %s compiler gold', (_name, gold) => {
+    const compiled = compileFacilityEnvelopeV1(gold.input)
+    const permuted = compileFacilityEnvelopeV1({
+      sections: [...gold.input.sections].reverse(),
+      connections: [...gold.input.connections].reverse(),
+    })
+
+    expect(compiled).toEqual(gold.expectedGeometry)
+    expect(JSON.stringify(permuted)).toBe(JSON.stringify(compiled))
+    expect(compiled.polygons).toHaveLength(gold.expectedComponents)
+    expect(compiled.polygons.reduce((count, polygon) => count + polygon.holes.length, 0))
+      .toBe(gold.expectedHoles)
+    expect(gold.input.connections.map(connection => connection.id).sort()).toEqual(
+      [...gold.expectedLinkSourceIds].sort(),
+    )
+  })
+
   it('merges edge-touching sections into one exact canonical ring', () => {
     expect(compileFacilityEnvelopeV1({
       sections: [

@@ -416,6 +416,11 @@ function facilityDocumentContent(): MapDocumentV3Content {
       start: { x: U, y: 3 * U },
       end: { x: 3 * U, y: 3 * U },
     },
+    {
+      id: 'route-connection-only',
+      start: { x: 7 * U, y: 2 * U },
+      end: { x: 9 * U, y: 2 * U },
+    },
   ].map(route => ({
     id: route.id,
     kind: 'corridor',
@@ -595,6 +600,7 @@ describe('FacilityDependencyIndex', () => {
       pressureCompartmentIds: ['pressure-a'],
     })
     expect(index.routesAffectedByConnection(deckId, stableId('connection-a'))).toEqual([
+      'route-connection-only',
       'route-crossing',
     ])
     expect(index.routesAffectedByConnection(deckId, stableId('connection-z'))).toEqual([])
