@@ -37,14 +37,38 @@ export class FacilityCompilerError extends TypeError {
   }
 }
 
-type AxisSegment = {
-  readonly start: IntPoint
-  readonly end: IntPoint
-  readonly horizontal: boolean
+interface FacilityCompilerPreflight {
+  readonly sourceCount: number
+  readonly vertexCount: number
+  readonly minX: number
+  readonly minY: number
+  readonly maxX: number
+  readonly maxY: number
 }
+
+// Source bytes cover one copied reference plus one sort-workspace reference.
+// Vertex bytes conservatively reserve the removed segment-record footprint so
+// validation cannot add retained per-vertex state without crossing this gate.
+const FIXED_LIVE_BYTES = 1024
+const VERTEX_BOOKKEEPING_BYTES = 64
+const SORTED_SOURCE_BYTES = 16
+const MASK_LIVE_BYTES_PER_CELL = 6
 
 function fail(code: string, message: string): never {
   throw new FacilityCompilerError(code, message)
+}
+
+function assertBookkeepingBudget(sourceCount: number, vertexCount: number): void {
+  const bookkeepingBytes =
+    FIXED_LIVE_BYTES +
+    vertexCount * VERTEX_BOOKKEEPING_BYTES +
+    sourceCount * SORTED_SOURCE_BYTES
+  if (
+    !Number.isSafeInteger(bookkeepingBytes) ||
+    bookkeepingBytes > FACILITY_COMPILER_V1.maxLiveBytes
+  ) {
+    fail('facility-compiler-live-storage-budget', 'input bookkeeping exceeds the compiler limit')
+  }
 }
 
 function ringAreaTwice(ring: Ring): bigint {
@@ -60,62 +84,50 @@ function ringAreaTwice(ring: Ring): bigint {
 }
 
 function segmentIntersection(
-  left: AxisSegment,
-  right: AxisSegment,
+  leftStart: IntPoint,
+  leftEnd: IntPoint,
+  rightStart: IntPoint,
+  rightEnd: IntPoint,
 ): 'none' | 'point' | 'overlap' {
-  if (left.horizontal === right.horizontal) {
-    const sameLine = left.horizontal
-      ? left.start.y === right.start.y
-      : left.start.x === right.start.x
+  const leftHorizontal = leftStart.y === leftEnd.y
+  const rightHorizontal = rightStart.y === rightEnd.y
+  if (leftHorizontal === rightHorizontal) {
+    const sameLine = leftHorizontal
+      ? leftStart.y === rightStart.y
+      : leftStart.x === rightStart.x
     if (!sameLine) return 'none'
 
-    const leftStart = left.horizontal ? left.start.x : left.start.y
-    const leftEnd = left.horizontal ? left.end.x : left.end.y
-    const rightStart = right.horizontal ? right.start.x : right.start.y
-    const rightEnd = right.horizontal ? right.end.x : right.end.y
+    const leftAxisStart = leftHorizontal ? leftStart.x : leftStart.y
+    const leftAxisEnd = leftHorizontal ? leftEnd.x : leftEnd.y
+    const rightAxisStart = rightHorizontal ? rightStart.x : rightStart.y
+    const rightAxisEnd = rightHorizontal ? rightEnd.x : rightEnd.y
     const overlapStart = Math.max(
-      Math.min(leftStart, leftEnd),
-      Math.min(rightStart, rightEnd),
+      Math.min(leftAxisStart, leftAxisEnd),
+      Math.min(rightAxisStart, rightAxisEnd),
     )
     const overlapEnd = Math.min(
-      Math.max(leftStart, leftEnd),
-      Math.max(rightStart, rightEnd),
+      Math.max(leftAxisStart, leftAxisEnd),
+      Math.max(rightAxisStart, rightAxisEnd),
     )
 
     if (overlapStart > overlapEnd) return 'none'
     return overlapStart === overlapEnd ? 'point' : 'overlap'
   }
 
-  const horizontal = left.horizontal ? left : right
-  const vertical = left.horizontal ? right : left
+  const horizontalStart = leftHorizontal ? leftStart : rightStart
+  const horizontalEnd = leftHorizontal ? leftEnd : rightEnd
+  const verticalStart = leftHorizontal ? rightStart : leftStart
+  const verticalEnd = leftHorizontal ? rightEnd : leftEnd
   const intersects =
-    vertical.start.x >= Math.min(horizontal.start.x, horizontal.end.x) &&
-    vertical.start.x <= Math.max(horizontal.start.x, horizontal.end.x) &&
-    horizontal.start.y >= Math.min(vertical.start.y, vertical.end.y) &&
-    horizontal.start.y <= Math.max(vertical.start.y, vertical.end.y)
+    verticalStart.x >= Math.min(horizontalStart.x, horizontalEnd.x) &&
+    verticalStart.x <= Math.max(horizontalStart.x, horizontalEnd.x) &&
+    horizontalStart.y >= Math.min(verticalStart.y, verticalEnd.y) &&
+    horizontalStart.y <= Math.max(verticalStart.y, verticalEnd.y)
 
   return intersects ? 'point' : 'none'
 }
 
 function assertSimpleRing(ring: Ring, label: string): void {
-  if (ring.length < 3) {
-    fail('facility-compiler-invalid-ring', `${label} must contain at least three points`)
-  }
-
-  for (let index = 0; index < ring.length; index += 1) {
-    const point = ring[index]
-    if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
-      fail('facility-compiler-unsafe-integer', `${label}[${index}] must use safe integers`)
-    }
-    if (
-      point.x % FACILITY_COMPILER_V1.latticeUnits !== 0 ||
-      point.y % FACILITY_COMPILER_V1.latticeUnits !== 0
-    ) {
-      fail('facility-compiler-off-lattice', `${label}[${index}] is not lattice aligned`)
-    }
-  }
-
-  const segments: AxisSegment[] = []
   for (let index = 0; index < ring.length; index += 1) {
     const start = ring[index]
     const end = ring[(index + 1) % ring.length]
@@ -125,13 +137,17 @@ function assertSimpleRing(ring: Ring, label: string): void {
     if (start.x !== end.x && start.y !== end.y) {
       fail('facility-compiler-diagonal-edge', `${label} edge ${index} is not orthogonal`)
     }
-    segments.push({ start, end, horizontal: start.y === end.y })
   }
 
-  for (let left = 0; left < segments.length; left += 1) {
-    for (let right = left + 1; right < segments.length; right += 1) {
-      const adjacent = right === left + 1 || (left === 0 && right === segments.length - 1)
-      const intersection = segmentIntersection(segments[left], segments[right])
+  for (let left = 0; left < ring.length; left += 1) {
+    for (let right = left + 1; right < ring.length; right += 1) {
+      const adjacent = right === left + 1 || (left === 0 && right === ring.length - 1)
+      const intersection = segmentIntersection(
+        ring[left],
+        ring[(left + 1) % ring.length],
+        ring[right],
+        ring[(right + 1) % ring.length],
+      )
       if ((!adjacent && intersection !== 'none') || intersection === 'overlap') {
         fail('facility-compiler-self-intersection', `${label} intersects itself`)
       }
@@ -151,12 +167,74 @@ function assertPolygon(polygon: Polygon, label: string): void {
 }
 
 function assertSource(source: FacilityCompilerGeometrySource, label: string): void {
-  if (source.geometry.polygons.length === 0) {
-    fail('facility-compiler-empty-source', `${label} has no polygons`)
-  }
   source.geometry.polygons.forEach((polygon, index) => {
     assertPolygon(polygon, `${label}.geometry.polygons[${index}]`)
   })
+}
+
+function preflightFacilityCompilerInputV1(
+  input: FacilityCompilerInput,
+): FacilityCompilerPreflight {
+  const sourceCount = input.sections.length + input.connections.length
+  if (sourceCount === 0) {
+    fail('facility-compiler-empty-input', 'at least one geometry source is required')
+  }
+  assertBookkeepingBudget(sourceCount, 0)
+
+  let vertexCount = 0
+  let minX = Number.POSITIVE_INFINITY
+  let minY = Number.POSITIVE_INFINITY
+  let maxX = Number.NEGATIVE_INFINITY
+  let maxY = Number.NEGATIVE_INFINITY
+  let sourceIndex = 0
+
+  const visitRing = (ring: Ring, label: string): void => {
+    if (ring.length < 3) {
+      fail('facility-compiler-invalid-ring', `${label} must contain at least three points`)
+    }
+    vertexCount += ring.length
+    if (!Number.isSafeInteger(vertexCount)) {
+      fail('facility-compiler-live-storage-budget', 'vertex bookkeeping exceeds the compiler limit')
+    }
+    assertBookkeepingBudget(sourceCount, vertexCount)
+
+    for (let index = 0; index < ring.length; index += 1) {
+      const point = ring[index]
+      if (!Number.isSafeInteger(point.x) || !Number.isSafeInteger(point.y)) {
+        fail('facility-compiler-unsafe-integer', `${label}[${index}] must use safe integers`)
+      }
+      if (
+        point.x % FACILITY_COMPILER_V1.latticeUnits !== 0 ||
+        point.y % FACILITY_COMPILER_V1.latticeUnits !== 0
+      ) {
+        fail('facility-compiler-off-lattice', `${label}[${index}] is not lattice aligned`)
+      }
+      minX = Math.min(minX, point.x)
+      minY = Math.min(minY, point.y)
+      maxX = Math.max(maxX, point.x)
+      maxY = Math.max(maxY, point.y)
+    }
+  }
+
+  const visitSource = (source: FacilityCompilerGeometrySource): void => {
+    const label = `sources[${sourceIndex}]`
+    sourceIndex += 1
+    if (source.geometry.polygons.length === 0) {
+      fail('facility-compiler-empty-source', `${label} has no polygons`)
+    }
+    source.geometry.polygons.forEach((polygon, polygonIndex) => {
+      const polygonLabel = `${label}.geometry.polygons[${polygonIndex}]`
+      visitRing(polygon.outer, `${polygonLabel}.outer`)
+      polygon.holes?.forEach((hole, holeIndex) => {
+        visitRing(hole, `${polygonLabel}.holes[${holeIndex}]`)
+      })
+    })
+  }
+
+  input.sections.forEach(visitSource)
+  input.connections.forEach(visitSource)
+
+  return { sourceCount, vertexCount, minX, minY, maxX, maxY }
 }
 
 function assertConnectedSourceMask(
@@ -252,32 +330,19 @@ function buildFacilityUnionMaskV1(
 export function validateFacilityCompilerInputV1(
   input: FacilityCompilerInput,
 ): FacilityCompilerBounds {
-  const sources = [...input.sections, ...input.connections]
-  if (sources.length === 0) {
-    fail('facility-compiler-empty-input', 'at least one geometry source is required')
+  const preflight = preflightFacilityCompilerInputV1(input)
+  let sourceIndex = 0
+  for (const source of input.sections) {
+    assertSource(source, `sources[${sourceIndex}]`)
+    sourceIndex += 1
+  }
+  for (const source of input.connections) {
+    assertSource(source, `sources[${sourceIndex}]`)
+    sourceIndex += 1
   }
 
-  sources.forEach((source, index) => assertSource(source, `sources[${index}]`))
-
-  let minX = Number.POSITIVE_INFINITY
-  let minY = Number.POSITIVE_INFINITY
-  let maxX = Number.NEGATIVE_INFINITY
-  let maxY = Number.NEGATIVE_INFINITY
-  for (const source of sources) {
-    for (const polygon of source.geometry.polygons) {
-      for (const ring of [polygon.outer, ...(polygon.holes ?? [])]) {
-        for (const point of ring) {
-          minX = Math.min(minX, point.x)
-          minY = Math.min(minY, point.y)
-          maxX = Math.max(maxX, point.x)
-          maxY = Math.max(maxY, point.y)
-        }
-      }
-    }
-  }
-
-  const width = (maxX - minX) / FACILITY_COMPILER_V1.latticeUnits
-  const height = (maxY - minY) / FACILITY_COMPILER_V1.latticeUnits
+  const width = (preflight.maxX - preflight.minX) / FACILITY_COMPILER_V1.latticeUnits
+  const height = (preflight.maxY - preflight.minY) / FACILITY_COMPILER_V1.latticeUnits
   if (
     !Number.isSafeInteger(width) ||
     !Number.isSafeInteger(height) ||
@@ -292,12 +357,20 @@ export function validateFacilityCompilerInputV1(
     fail('facility-compiler-area-budget', 'mask area exceeds the compiler limit')
   }
 
-  // Union + current source mask + connectivity queue remain live together.
-  if (area * 6 > FACILITY_COMPILER_V1.maxLiveBytes) {
-    fail('facility-compiler-live-storage-budget', 'live mask storage exceeds the compiler limit')
+  const liveBytes =
+    FIXED_LIVE_BYTES +
+    preflight.vertexCount * VERTEX_BOOKKEEPING_BYTES +
+    preflight.sourceCount * SORTED_SOURCE_BYTES +
+    area * MASK_LIVE_BYTES_PER_CELL
+  if (!Number.isSafeInteger(liveBytes) || liveBytes > FACILITY_COMPILER_V1.maxLiveBytes) {
+    fail('facility-compiler-live-storage-budget', 'aggregate live storage exceeds the compiler limit')
   }
 
-  const bounds = { origin: { x: minX, y: minY }, width, height }
+  const bounds = {
+    origin: { x: preflight.minX, y: preflight.minY },
+    width,
+    height,
+  }
   buildFacilityUnionMaskV1(input, bounds)
   return bounds
 }

@@ -107,6 +107,19 @@ describe('facility compiler v1 input contract', () => {
     )
   })
 
+  it('rejects excessive ring bookkeeping before allocating segments', () => {
+    const left = { x: 0, y: 0 }
+    const right = { x: U, y: 0 }
+    const excessiveRing: Ring = Array.from(
+      { length: 600_000 },
+      (_, index) => index % 2 === 0 ? left : right,
+    )
+
+    expectCompilerCode(inputFor({
+      polygons: [{ outer: excessiveRing }],
+    }), 'facility-compiler-live-storage-budget')
+  })
+
   it('rejects source parts connected only at a corner', () => {
     expectCompilerCode(inputFor({
       polygons: [
