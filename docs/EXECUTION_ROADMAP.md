@@ -332,6 +332,38 @@ Gate:
   segments, cyclic `corridorPoint` materialization/remapping, waypoint UI, and
   facility composition remain separate follow-ups.
 
+### Roadmap amendment — bounded Facility Composition proof
+
+On 2026-08-02, explicit product direction pulled a bounded functional-massing
+proof forward as a Phase 5 prerequisite. This does not pull the full Phase 10
+part-library experiment forward. The accepted design is
+`docs/superpowers/specs/2026-08-02-facility-composition-v3-design.md`.
+
+- **User hypothesis:** a facility planned from 3–7 coarse functional sections
+  before hull and room placement produces more recognizable ship/station/outpost
+  silhouettes and more interesting playable circulation than decorating a
+  generic finished envelope.
+- **First proof:** one five-section freighter with distinct crew, freight, and
+  service circulation. Station/outpost production remains deferred, while the
+  common schema/compiler receives representative geometry fixtures.
+- **Measurement:** equal-scale 160 px silhouette review; route walkthroughs from
+  ingress to critical functions; cargo/crew separation; one materially distinct
+  service bypass; exact migration/compiler/Undo evidence; desktop and mobile
+  browser journeys.
+- **Deletion condition:** remove the section-graph generation path and retain V3
+  envelope-authored compatibility if the proof does not improve silhouette
+  recognition or route-choice review, or if deterministic compilation cannot
+  satisfy canonical round-trip and transaction gates without hidden repair.
+- **Canonical interface:** versioned `MapDocumentV3` facility authorship with
+  materialized envelope, existing tactical `Route` truth, and a versioned
+  `MapJSON v2` generator/import bridge.
+
+Implementation remains sliced in dependency order: V3 migration and runtime
+boundary; facility compiler; generated-map transport; freighter plan and
+validation; canonical commands; projection and rendering; desktop/mobile
+interaction evidence. Each prerequisite must pass its focused and repository
+gate before the next slice depends on it.
+
 ## Phase 5 — Canonical Blueprint Editor milestone
 
 **Outcome:** A user can generate, refine, save, and publish a credible single-deck

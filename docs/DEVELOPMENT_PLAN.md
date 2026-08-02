@@ -234,6 +234,25 @@
 | Lazarus-подобный render profile | ❌ | Ограниченная палитра, line weights, grid, legend |
 | Visual-regression fixtures архетипов | ❌ | Различимость по силуэту без подписей |
 
+### 3.1.2 Facility Composition V3 foundation (2026-08-02)
+
+| Задача | Статус | Примечания |
+|--------|--------|------------|
+| `MapDocumentV3` domain | ✅ | Strict schema v3; `envelope-authored` / `section-graph`; sections, connections, route profile v1, pressure topology v2, V3 layers/locks |
+| Facility envelope compiler v1 | ✅ | 256-unit lattice; 4096 cells/axis; 4 194 304-cell mask; 32 MiB live-storage cap; deterministic canonical contours |
+| Pure V2 -> V3 migration | ✅ | `migrateMapDocumentV2ToV3`; preserves V2 geometry/IDs, creates no sections, adds empty facility pressure memberships and deterministic route profiles |
+| Strict parser dispatch and serialization | ✅ | Version-specific V2/V3 parsers; `parseMapDocument` migrates V2 and accepts V3; unsupported versions reject |
+| Fingerprint and dependency APIs | ✅ | `normalizedDocumentJson`/`normalizedDocumentHash` accept V2/V3; `createFacilityDependencyIndex` exposes sorted `contentsOfSection` and `routesAffectedByConnection` |
+| `MapJSON v2` production transport/import | ❌ | Approved design only; worker and generated-map importer remain v1/V2 |
+| V3 editor runtime cutover | ❌ | Store, persistence controllers and production editor continue using `MapDocumentV2` |
+| V3 facility generation | ❌ | Freighter plan, route profiles and operational gates are follow-on work |
+| Facility commands | ❌ | Section/connection create, edit, delete and body-drag reconciliation are not implemented |
+| Facility canvas/UI | ❌ | Projection, rendering and desktop/mobile interaction are not implemented |
+
+This foundation is not evidence that production uses V3. It exposes detached
+domain, compiler, migration, parsing, fingerprint and dependency APIs for the
+follow-on transport/runtime plan.
+
 ### 3.2 UI генерации
 | Задача | Статус | Примечания |
 |--------|--------|------------|

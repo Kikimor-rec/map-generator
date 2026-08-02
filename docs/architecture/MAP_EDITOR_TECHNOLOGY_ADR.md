@@ -201,6 +201,33 @@ stable ids, geometry, layers и render profile. На import/autosave/worker boun
 Autosave транзакционный: сначала новая revision, затем `currentRevision`.
 Повреждённая запись не перетирает последнюю валидную.
 
+### 9.1 Реализованная Facility V3 foundation (2026-08-02)
+
+Текущая feature foundation добавляет `MapDocumentV3` с `schemaVersion: 3`, не
+переводя production editor на новую схему. V3 поддерживает
+`envelope-authored` и `section-graph` authorship, facility sections/connections,
+route profile v1 и pressure topology v2 с reciprocal
+`facilitySectionIds`/`facilityConnectionIds` membership.
+
+Реализованы:
+
+- compiler v1 на lattice `256` units с пределами `4096` cells по каждой оси,
+  `4 194 304` mask cells и `32 MiB` aggregate live storage;
+- pure `migrateMapDocumentV2ToV3`, который создаёт только
+  `envelope-authored` decks, сохраняет V2 geometry/IDs и не изобретает секции;
+- строгие version-specific V2/V3 parsers, `parseMapDocument` dispatch с
+  V2-to-V3 migration, JSON dispatch и V3 serializer;
+- неизменённые `normalizedDocumentJson`/`normalizedDocumentHash` canonical
+  JSON/FNV rules для V2 и V3;
+- `createFacilityDependencyIndex` с sorted `contentsOfSection` и
+  `routesAffectedByConnection`.
+
+Не реализованы `MapJSON v2` worker/import transport, production facility
+generation, editor/store runtime cutover, facility commands, projection,
+canvas rendering и UI. Production transport остаётся `MapJSON v1`, а editor
+runtime остаётся `MapDocumentV2`; наличие detached V3 APIs не означает
+production cutover.
+
 ## 10. Экспорт
 
 Renderer-neutral scene имеет backends:

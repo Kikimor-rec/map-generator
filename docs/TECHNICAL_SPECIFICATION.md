@@ -389,6 +389,27 @@ src/
 - **Пресеты**: JSON с геометрией и объектами
 - **Экспорт**: PNG, PDF, JSON, UVTT
 
+#### 12.3.1 Текущее состояние Facility Composition V3 (2026-08-02)
+
+- Реализован строгий домен `MapDocumentV3` (`schemaVersion: 3`) с режимами
+  авторства палубы `envelope-authored` и `section-graph`, секциями, соединениями,
+  route profile v1, pressure topology v2 с reciprocal `facilitySectionIds` и
+  `facilityConnectionIds`, V3 layers/locks и стабильными ID.
+- Реализован детерминированный compiler v1 для materialized facility envelope:
+  lattice `256` geometry units, максимум `4096` cells по оси,
+  `4 194 304` cells площади mask и `32 MiB` aggregate live storage.
+- Реализованы pure `migrateMapDocumentV2ToV3`, строгие
+  `parseMapDocumentV2`/`parseMapDocumentV3`, dispatch `parseMapDocument` и
+  V3 serialization. Dispatch мигрирует корректный V2 в detached V3, но это ещё
+  не означает смену production editor runtime.
+- Реализованы V2/V3 `normalizedDocumentJson`/`normalizedDocumentHash` и
+  read-only `createFacilityDependencyIndex` queries `contentsOfSection` и
+  `routesAffectedByConnection`.
+- Не реализованы `MapJSON v2` worker/import transport, production generation из
+  section graph, перевод editor/store runtime на V3, facility commands,
+  projection, canvas rendering и UI interactions. Production продолжает
+  использовать `MapJSON v1` transport и `MapDocumentV2` editor runtime.
+
 ### 12.4 Производительность
 - WebGL рендеринг (PixiJS)
 - Culling (не рисовать за экраном)

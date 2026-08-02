@@ -1,9 +1,25 @@
 # 11 — Выходной MapJSON контракт
 
 Этот раздел описывает текущий legacy-compatible `MapJSON`, который остаётся
-production transport bridge. Phase 2 реализует `MapDocumentV2`, runtime parsing,
-legacy migration и `importGeneratedMap`; сам генератор по-прежнему выдаёт
-`MapJSON`, после чего persistence boundary создаёт canonical document.
+production transport bridge в формате `map-json-v1`. Phase 2 реализует
+`MapDocumentV2`, runtime parsing, legacy migration и `importGeneratedMap`; сам
+генератор по-прежнему выдаёт `MapJSON v1`, после чего persistence boundary
+создаёт canonical V2 document.
+
+Facility V3 foundation реализована отдельно и пока не включена в этот
+production transport. Она предоставляет строгий `MapDocumentV3`
+(`schemaVersion: 3`) с `envelope-authored` / `section-graph`, route profile v1 и
+pressure topology v2 memberships; compiler v1 (`256` units, `4096` cells/axis,
+`4 194 304` mask cells, `32 MiB` live storage); pure
+`migrateMapDocumentV2ToV3`; V2/V3 parser dispatch/serialization;
+`normalizedDocumentJson`/`normalizedDocumentHash`; и
+`createFacilityDependencyIndex` queries `contentsOfSection` и
+`routesAffectedByConnection`.
+
+`MapJSON v2`, generated facility plans, worker/import cutover, production
+generation, editor runtime V3 cutover, facility commands и canvas/UI не
+реализованы. Следовательно, этот контракт не должен интерпретироваться как
+свидетельство использования V3 в production.
 
 Существующие координаты rooms/connectors остаются в прежнем формате. Только
 optional `deck.geometry` использует canonical geometry units:
@@ -256,7 +272,7 @@ The production worker transports the same document only as:
 
 There is no alternate `bestCandidate` document shape.
 
-## 11.12 Canonical Phase 2 import boundary
+## 11.12 Canonical production import boundary
 
 `MapJSON` remains the generator transport bridge. Product persistence uses
 `MapDocumentV2` after the pure `importGeneratedMap` boundary in
