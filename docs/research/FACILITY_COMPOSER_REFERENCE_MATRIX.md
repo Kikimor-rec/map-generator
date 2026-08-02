@@ -1,6 +1,6 @@
 # Facility Composer Reference Matrix
 
-**Research date:** 2026-08-01  
+**Research date:** 2026-08-01
 **Scope:** Visual and interaction references for a future manual facility
 background/envelope composer. This is research, not an implementation spec.
 
