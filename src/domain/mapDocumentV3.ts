@@ -1159,7 +1159,11 @@ function validateRoutes(
         open = { event, interval: event.matches[0] }
         continue
       }
-      if (!open) continue
+      if (!open) {
+        throw new TypeError(
+          `Route ${route.id} must begin and end within a facility section; unmatched entering event`,
+        )
+      }
       if (event.matches.length !== 1
         || event.matches[0].connection.id !== open.interval.connection.id) {
         throw new TypeError(`Route ${route.id} switches its ordered facility connection`)
@@ -1170,6 +1174,20 @@ function validateRoutes(
       })
       assertTransitionCapsule(route, open.event, event, padding, geometry)
       open = undefined
+    }
+    if (open) {
+      throw new TypeError(
+        `Route ${route.id} must begin and end within a facility section; unmatched leaving event`,
+      )
+    }
+    if (events.length > 0) {
+      const start = route.path.points[0].position
+      const end = route.path.points[route.path.points.length - 1].position
+      const startOwners = sections.filter(section => pointInGeometryExact(start, section.geometry))
+      const endOwners = sections.filter(section => pointInGeometryExact(end, section.geometry))
+      if (startOwners.length !== 1 || endOwners.length !== 1) {
+        throw new TypeError(`Route ${route.id} must begin and end within a facility section`)
+      }
     }
   }
 }

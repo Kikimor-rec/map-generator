@@ -465,6 +465,65 @@ describe('MapDocumentV3', () => {
     expect(() => createMapDocumentV3(source)).toThrow(/ordered facility connection/)
   })
 
+  it('rejects a trailing leave that switches into a touching connection and terminates', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    const lower = structuredClone(graph.connections[0])
+    lower.id = 'connection-lower'
+    lower.geometry = rectangle(6 * U, 5 * U, 4 * U, 2 * U)
+    lower.from.id = 'portal-lower-command'
+    lower.from.position.y = 6 * U
+    lower.from.pressureBoundary = false
+    delete lower.from.pressureRole
+    delete lower.from.fromCompartmentId
+    delete lower.from.toCompartmentId
+    lower.to.id = 'portal-lower-engineering'
+    lower.to.position.y = 6 * U
+    graph.connections.push(lower)
+    source.decks[0].pressure!.compartments[0].facilityConnectionIds.push(lower.id)
+    source.decks[0].layers![0].elements.push({ kind: 'facilityConnection', id: lower.id })
+    const route = source.decks[0].routes![0]
+    route.endAnchor = { kind: 'free', position: { x: 8 * U, y: 6 * U } }
+    route.path.points = [
+      route.path.points[0],
+      { id: 'route-point-upper-end', position: { x: 8 * U, y: 4 * U }, locked: false },
+      { id: 'route-point-lower-end', position: { x: 8 * U, y: 6 * U }, locked: false },
+    ]
+    route.path.segmentIds = ['route-upper-partial', 'route-switch-partial']
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/must begin and end within a facility section/)
+  })
+
+  it('rejects a leading enter after switching from a touching connection', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    const lower = structuredClone(graph.connections[0])
+    lower.id = 'connection-lower'
+    lower.geometry = rectangle(6 * U, 5 * U, 4 * U, 2 * U)
+    lower.from.id = 'portal-lower-command'
+    lower.from.position.y = 6 * U
+    lower.from.pressureBoundary = false
+    delete lower.from.pressureRole
+    delete lower.from.fromCompartmentId
+    delete lower.from.toCompartmentId
+    lower.to.id = 'portal-lower-engineering'
+    lower.to.position.y = 6 * U
+    graph.connections.push(lower)
+    source.decks[0].pressure!.compartments[0].facilityConnectionIds.push(lower.id)
+    source.decks[0].layers![0].elements.push({ kind: 'facilityConnection', id: lower.id })
+    const route = source.decks[0].routes![0]
+    route.startAnchor = { kind: 'free', position: { x: 8 * U, y: 4 * U } }
+    route.endAnchor = { kind: 'free', position: { x: 12 * U, y: 6 * U } }
+    route.path.points = [
+      { id: 'route-point-upper-start', position: { x: 8 * U, y: 4 * U }, locked: false },
+      { id: 'route-point-lower-start', position: { x: 8 * U, y: 6 * U }, locked: false },
+      { id: 'route-point-enter-end', position: { x: 12 * U, y: 6 * U }, locked: false },
+    ]
+    route.path.segmentIds = ['route-switch-leading', 'route-lower-leading']
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/must begin and end within a facility section/)
+  })
+
   it('accepts connection-only route spans and touching connection footprints', () => {
     const first = cloneFixture()
     const graph = first.decks[0].facilityAuthorship
