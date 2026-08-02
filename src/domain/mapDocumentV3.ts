@@ -417,14 +417,14 @@ function deepFreeze<T>(value: T): T {
 
 type RawRecord = Record<PropertyKey, unknown>
 
-function rawRecord(value: unknown, label: string): RawRecord {
-  if (value === null || typeof value !== 'object') throw new TypeError(`${label} must be an object`)
-  return value as RawRecord
+function rawRecord(value: unknown): RawRecord | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? value as RawRecord
+    : undefined
 }
 
-function rawArray(value: unknown, label: string): readonly unknown[] {
-  if (!Array.isArray(value)) throw new TypeError(`${label} must be an array`)
-  return value
+function rawArray(value: unknown): readonly unknown[] | undefined {
+  return Array.isArray(value) ? value : undefined
 }
 
 function failFacilityValidatorCardinality(message: string): never {
@@ -440,28 +440,53 @@ function checkedValidatorCount(total: number, additional: number, label: string)
 }
 
 function rawMultiPolygonVertexCount(value: unknown, label: string): number {
-  const geometry = rawRecord(value, label)
-  const polygons = rawArray(geometry.polygons, `${label}.polygons`)
+  const geometry = rawRecord(value)
+  if (geometry === undefined) return 0
+  const polygons = rawArray(geometry.polygons)
+  if (polygons === undefined) return 0
   if (polygons.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
     failFacilityValidatorCardinality(`${label} polygon count exceeds the validator limit`)
   }
   let total = 0
   for (let polygonIndex = 0; polygonIndex < polygons.length; polygonIndex += 1) {
-    const polygon = rawRecord(polygons[polygonIndex], `${label}.polygons[${polygonIndex}]`)
-    const outer = rawArray(polygon.outer, `${label}.polygons[${polygonIndex}].outer`)
+    const polygon = rawRecord(polygons[polygonIndex])
+    if (polygon === undefined) continue
+    const outer = rawArray(polygon.outer)
+    if (outer === undefined) continue
     total = checkedValidatorCount(total, outer.length, label)
     const holes = polygon.holes === undefined
       ? []
-      : rawArray(polygon.holes, `${label}.polygons[${polygonIndex}].holes`)
+      : rawArray(polygon.holes)
+    if (holes === undefined) continue
     if (holes.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
       failFacilityValidatorCardinality(`${label} hole count exceeds the validator limit`)
     }
     for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
-      const hole = rawArray(holes[holeIndex], `${label}.holes[${holeIndex}]`)
+      const hole = rawArray(holes[holeIndex])
+      if (hole === undefined) continue
       total = checkedValidatorCount(total, hole.length, label)
     }
   }
   return total
+}
+
+function rawCompilerLengthSource(value: unknown): FacilitySection | undefined {
+  const source = rawRecord(value)
+  if (source === undefined) return undefined
+  const geometry = rawRecord(source.geometry)
+  if (geometry === undefined) return undefined
+  const polygons = rawArray(geometry.polygons)
+  if (polygons === undefined) return undefined
+  if (polygons.length !== 1) return value as FacilitySection
+  const polygon = rawRecord(polygons[0])
+  if (polygon === undefined || rawArray(polygon.outer) === undefined) return undefined
+  const holes = polygon.holes === undefined ? [] : rawArray(polygon.holes)
+  if (holes === undefined) return undefined
+  if (holes.length > FACILITY_COMPILER_V1.maxHolesPerPolygon) return value as FacilitySection
+  for (let holeIndex = 0; holeIndex < holes.length; holeIndex += 1) {
+    if (rawArray(holes[holeIndex]) === undefined) return undefined
+  }
+  return value as FacilitySection
 }
 
 /** Length-only preflight used before normalization or schema traversal. */
@@ -471,13 +496,17 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
   if (!Array.isArray(document.decks)) return
   const decks = document.decks
   const deckCount = decks.length
+  let nestedEntries = 0
+  let documentCollectionsCounted = false
+  const addNested = (length: number, label: string): void => {
+    nestedEntries = checkedValidatorCount(nestedEntries, length, label)
+  }
   for (let deckIndex = 0; deckIndex < deckCount; deckIndex += 1) {
     const deckValue = decks[deckIndex]
-    if (deckValue === null || typeof deckValue !== 'object') continue
-    const deck = deckValue as RawRecord
-    const authorshipValue = deck.facilityAuthorship
-    if (authorshipValue === null || typeof authorshipValue !== 'object') continue
-    const authorship = authorshipValue as RawRecord
+    const deck = rawRecord(deckValue)
+    if (deck === undefined) continue
+    const authorship = rawRecord(deck.facilityAuthorship)
+    if (authorship === undefined) continue
     if (authorship.kind !== 'section-graph') continue
     if (!Array.isArray(authorship.sections) || !Array.isArray(authorship.connections)) continue
 
@@ -491,8 +520,8 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       )
     }
 
-    const rooms = rawArray(deck.rooms ?? [], `deck ${deckIndex} rooms`)
-    const routes = rawArray(deck.routes ?? [], `deck ${deckIndex} routes`)
+    const rooms = rawArray(deck.rooms) ?? []
+    const routes = rawArray(deck.routes) ?? []
     if (rooms.length > FACILITY_VALIDATOR_V1.maxRooms) {
       failFacilityValidatorCardinality(`deck ${deckIndex} has too many rooms`)
     }
@@ -500,26 +529,44 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       failFacilityValidatorCardinality(`deck ${deckIndex} has too many routes`)
     }
 
-    validateFacilityCompilerInputLengthsV1({
-      sections: sections as FacilitySection[],
-      connections: connections as FacilityConnection[],
-    })
+    const compilerSections = sections
+      .map(rawCompilerLengthSource)
+      .filter((source): source is FacilitySection => source !== undefined)
+    const compilerConnections = connections
+      .map(rawCompilerLengthSource)
+      .filter((source): source is FacilitySection => source !== undefined)
+    if (compilerSections.length + compilerConnections.length > 0) {
+      validateFacilityCompilerInputLengthsV1({
+        sections: compilerSections,
+        connections: compilerConnections,
+      })
+    }
 
     let routePoints = 0
     let geometryVertices = 0
-    let nestedEntries = 0
-    const addNested = (length: number, label: string): void => {
-      nestedEntries = checkedValidatorCount(nestedEntries, length, label)
+    if (!documentCollectionsCounted) {
+      const locks = rawArray(document.locks)
+      if (locks !== undefined) addNested(locks.length, 'document nested entries')
+      const provenance = rawRecord(document.provenance)
+      const stages = provenance === undefined ? undefined : rawArray(provenance.stages)
+      if (stages !== undefined) addNested(stages.length, 'document nested entries')
+      documentCollectionsCounted = true
     }
-    addNested(rawArray(document.locks ?? [], 'MapDocumentV3.locks').length, 'document nested entries')
-    addNested(rawArray(deck.doors ?? [], `deck ${deckIndex} doors`).length, 'deck nested entries')
-    addNested(rawArray(deck.junctions ?? [], `deck ${deckIndex} junctions`).length, 'deck nested entries')
-    const layers = rawArray(deck.layers ?? [], `deck ${deckIndex} layers`)
+    const doors = rawArray(deck.doors) ?? []
+    const junctions = rawArray(deck.junctions) ?? []
+    const layers = rawArray(deck.layers) ?? []
+    const zones = rawArray(deck.zonePolygons) ?? []
+    addNested(doors.length, 'document nested entries')
+    addNested(junctions.length, 'document nested entries')
     addNested(layers.length, 'deck nested entries')
+    addNested(zones.length, 'document nested entries')
     for (let routeIndex = 0; routeIndex < routes.length; routeIndex += 1) {
-      const route = rawRecord(routes[routeIndex], `deck ${deckIndex} route ${routeIndex}`)
-      const path = rawRecord(route.path, `deck ${deckIndex} route ${routeIndex} path`)
-      const points = rawArray(path.points, `deck ${deckIndex} route ${routeIndex} points`)
+      const route = rawRecord(routes[routeIndex])
+      if (route === undefined) continue
+      const path = rawRecord(route.path)
+      if (path === undefined) continue
+      const points = rawArray(path.points)
+      if (points === undefined) continue
       routePoints += points.length
       if (!Number.isSafeInteger(routePoints) || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
         failFacilityValidatorCardinality(`deck ${deckIndex} route points exceed the validator limit`)
@@ -529,20 +576,36 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
         points.length,
         `deck ${deckIndex} geometry vertices`,
       )
-      addNested(rawArray(path.segmentIds ?? [], 'route segment ids').length, 'deck nested entries')
-      addNested(rawArray(route.linkedRouteIds ?? [], 'linked route ids').length, 'deck nested entries')
-      if (route.profile !== null && typeof route.profile === 'object') {
-        const profile = route.profile as RawRecord
-        addNested(rawArray(profile.hazardRoles ?? [], 'route hazard roles').length, 'deck nested entries')
-        addNested(rawArray(profile.scenarioRoles ?? [], 'route scenario roles').length, 'deck nested entries')
+      const segmentIds = rawArray(path.segmentIds)
+      const linkedRouteIds = rawArray(route.linkedRouteIds)
+      if (segmentIds !== undefined) addNested(segmentIds.length, 'document nested entries')
+      if (linkedRouteIds !== undefined) addNested(linkedRouteIds.length, 'document nested entries')
+      const profile = rawRecord(route.profile)
+      if (profile !== undefined) {
+        const hazardRoles = rawArray(profile.hazardRoles)
+        const scenarioRoles = rawArray(profile.scenarioRoles)
+        if (hazardRoles !== undefined) addNested(hazardRoles.length, 'document nested entries')
+        if (scenarioRoles !== undefined) addNested(scenarioRoles.length, 'document nested entries')
       }
     }
 
     for (let roomIndex = 0; roomIndex < rooms.length; roomIndex += 1) {
-      const room = rawRecord(rooms[roomIndex], `deck ${deckIndex} room ${roomIndex}`)
-      addNested(rawArray(room.ports ?? [], `deck ${deckIndex} room ${roomIndex} ports`).length, 'deck nested entries')
-      addNested(rawArray(room.tags ?? [], `deck ${deckIndex} room ${roomIndex} tags`).length, 'deck nested entries')
-      const geometry = rawRecord(room.geometry, `deck ${deckIndex} room ${roomIndex} geometry`)
+      const room = rawRecord(rooms[roomIndex])
+      if (room === undefined) continue
+      const ports = rawArray(room.ports)
+      const tags = rawArray(room.tags)
+      if (ports !== undefined) {
+        addNested(ports.length, 'document nested entries')
+        for (let portIndex = 0; portIndex < ports.length; portIndex += 1) {
+          const port = rawRecord(ports[portIndex])
+          if (port === undefined) continue
+          const routeIds = rawArray(port.routeIds)
+          if (routeIds !== undefined) addNested(routeIds.length, 'document nested entries')
+        }
+      }
+      if (tags !== undefined) addNested(tags.length, 'document nested entries')
+      const geometry = rawRecord(room.geometry)
+      if (geometry === undefined) continue
       const count = geometry.kind === 'rect'
         ? 4
         : rawMultiPolygonVertexCount(
@@ -556,12 +619,25 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       )
     }
 
-    const voids = rawArray(deck.structuralVoids ?? [], `deck ${deckIndex} structural voids`)
+    for (let doorIndex = 0; doorIndex < doors.length; doorIndex += 1) {
+      const door = rawRecord(doors[doorIndex])
+      if (door === undefined) continue
+      const routeIds = rawArray(door.routeIds)
+      if (routeIds !== undefined) addNested(routeIds.length, 'document nested entries')
+    }
+    for (let junctionIndex = 0; junctionIndex < junctions.length; junctionIndex += 1) {
+      const junction = rawRecord(junctions[junctionIndex])
+      if (junction === undefined) continue
+      const routeIds = rawArray(junction.routeIds)
+      if (routeIds !== undefined) addNested(routeIds.length, 'document nested entries')
+    }
+    const voids = rawArray(deck.structuralVoids) ?? []
     if (voids.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
       failFacilityValidatorCardinality(`deck ${deckIndex} has too many structural voids`)
     }
     for (let voidIndex = 0; voidIndex < voids.length; voidIndex += 1) {
-      const value = rawRecord(voids[voidIndex], `deck ${deckIndex} structural void ${voidIndex}`)
+      const value = rawRecord(voids[voidIndex])
+      if (value === undefined) continue
       geometryVertices = checkedValidatorCount(
         geometryVertices,
         rawMultiPolygonVertexCount(value.geometry, `deck ${deckIndex} structural void ${voidIndex}`),
@@ -570,29 +646,42 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     }
 
     for (let layerIndex = 0; layerIndex < layers.length; layerIndex += 1) {
-      const layer = rawRecord(layers[layerIndex], `deck ${deckIndex} layer ${layerIndex}`)
-      addNested(rawArray(layer.elements ?? [], `deck ${deckIndex} layer elements`).length, 'deck nested entries')
+      const layer = rawRecord(layers[layerIndex])
+      if (layer === undefined) continue
+      const elements = rawArray(layer.elements)
+      if (elements !== undefined) addNested(elements.length, 'document nested entries')
     }
-    if (deck.pressure !== undefined && deck.pressure !== null && typeof deck.pressure === 'object') {
-      const pressure = deck.pressure as RawRecord
-      const compartments = rawArray(pressure.compartments ?? [], 'pressure compartments')
-      const groups = rawArray(pressure.interlockGroups ?? [], 'pressure interlock groups')
-      addNested(compartments.length + groups.length, 'deck nested entries')
-      addNested(rawArray(pressure.exteriorHatchDoorIds ?? [], 'pressure exterior hatch ids').length, 'deck nested entries')
+    const pressure = rawRecord(deck.pressure)
+    if (pressure !== undefined) {
+      const compartments = rawArray(pressure.compartments) ?? []
+      const groups = rawArray(pressure.interlockGroups) ?? []
+      addNested(compartments.length + groups.length, 'document nested entries')
+      const exteriorHatchDoorIds = rawArray(pressure.exteriorHatchDoorIds)
+      if (exteriorHatchDoorIds !== undefined) {
+        addNested(exteriorHatchDoorIds.length, 'document nested entries')
+      }
       for (const compartmentValue of compartments) {
-        const compartment = rawRecord(compartmentValue, 'pressure compartment')
-        addNested(rawArray(compartment.roomIds ?? [], 'pressure room ids').length, 'deck nested entries')
-        addNested(rawArray(compartment.facilitySectionIds ?? [], 'pressure section ids').length, 'deck nested entries')
-        addNested(rawArray(compartment.facilityConnectionIds ?? [], 'pressure connection ids').length, 'deck nested entries')
+        const compartment = rawRecord(compartmentValue)
+        if (compartment === undefined) continue
+        const roomIds = rawArray(compartment.roomIds)
+        const sectionIds = rawArray(compartment.facilitySectionIds)
+        const connectionIds = rawArray(compartment.facilityConnectionIds)
+        if (roomIds !== undefined) addNested(roomIds.length, 'document nested entries')
+        if (sectionIds !== undefined) addNested(sectionIds.length, 'document nested entries')
+        if (connectionIds !== undefined) addNested(connectionIds.length, 'document nested entries')
       }
       for (const groupValue of groups) {
-        const group = rawRecord(groupValue, 'pressure interlock group')
-        addNested(rawArray(group.innerDoorIds ?? [], 'pressure inner door ids').length, 'deck nested entries')
+        const group = rawRecord(groupValue)
+        if (group === undefined) continue
+        const innerDoorIds = rawArray(group.innerDoorIds)
+        if (innerDoorIds !== undefined) addNested(innerDoorIds.length, 'document nested entries')
       }
     }
 
-    const envelope = rawRecord(deck.facilityEnvelope, `deck ${deckIndex} facility envelope`)
-    rawMultiPolygonVertexCount(envelope.geometry, `deck ${deckIndex} facility envelope`)
+    const envelope = rawRecord(deck.facilityEnvelope)
+    if (envelope !== undefined) {
+      rawMultiPolygonVertexCount(envelope.geometry, `deck ${deckIndex} facility envelope`)
+    }
   }
 }
 

@@ -653,6 +653,50 @@ describe('MapDocument version dispatch', () => {
     })
   })
 
+  it.each([
+    ['null section', (input: MapDocumentV3) => {
+      input.decks[0].facilityAuthorship.sections[0] = null as never
+    }, ['decks', 0, 'facilityAuthorship', 'sections', 0]],
+    ['missing section geometry', (input: MapDocumentV3) => {
+      delete (input.decks[0].facilityAuthorship.sections[0] as unknown as { geometry?: unknown }).geometry
+    }, ['decks', 0, 'facilityAuthorship', 'sections', 0, 'geometry']],
+    ['missing route path', (input: MapDocumentV3) => {
+      delete (input.decks[0].routes[0] as unknown as { path?: unknown }).path
+    }, ['decks', 0, 'routes', 0, 'path']],
+    ['malformed pressure entry', (input: MapDocumentV3) => {
+      input.decks[0].pressure!.compartments[0] = null as never
+    }, ['decks', 0, 'pressure', 'compartments', 0]],
+    ['malformed layer entry', (input: MapDocumentV3) => {
+      input.decks[0].layers[0] = null as never
+    }, ['decks', 0, 'layers', 0]],
+  ] as const)('defers %s to its strict Zod path', (_label, mutate, path) => {
+    const input = structuredClone(v3Fixture())
+    mutate(input)
+
+    const result = parseMapDocumentV3(input)
+    expect(result.ok).toBe(false)
+    if (result.ok) throw new Error('Expected malformed V3 failure')
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'invalid_type',
+      path: [...path],
+    }))
+    expect(result.diagnostics.every(diagnostic => diagnostic.code !== 'boundary_error')).toBe(true)
+  })
+
+  it('contains an actually throwing V3 nested getter as a boundary error', () => {
+    const input = structuredClone(v3Fixture())
+    Object.defineProperty(input.decks[0].routes[0], 'path', {
+      get() {
+        throw new Error('hostile V3 path getter')
+      },
+    })
+
+    expect(parseMapDocumentV3(input)).toEqual({
+      ok: false,
+      diagnostics: [{ code: 'boundary_error', path: [], message: 'hostile V3 path getter' }],
+    })
+  })
+
   it('rejects raw V3 source cardinality before Zod reads a source or portal', () => {
     const input = structuredClone(v3Fixture())
     let sourceReads = 0

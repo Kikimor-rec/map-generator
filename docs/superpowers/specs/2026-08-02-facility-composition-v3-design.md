@@ -477,10 +477,13 @@ validation stable-ID flattening. It reads the deck/authorship discriminator and
 array/ring lengths first: source 33 rejects before a source or portal is read,
 and compiler storage plus validator vertex totals reject before point-coordinate
 traversal. These caps do not apply to envelope-authored decks produced by V2
-migration.
-Other nested section-graph collection entries share the same `32,768` ceiling
-before normalization so bounded room/route counts cannot hide unbounded ports,
-IDs, layer elements, or pressure references.
+migration. Missing, null, or wrong-type nested shapes defer to strict Zod
+diagnostics at their exact paths; only property access that actually throws is
+reported as a root boundary error.
+Other nested section-graph collection entries share one document-wide `32,768`
+ceiling before normalization so bounded room/route counts cannot hide unbounded
+provenance stages, locks, forbidden zones, room-port/door/junction route IDs,
+route metadata, layer elements, or pressure references.
 
 Endpoint throat validation consumes its normal compiler estimate, then before
 allocating its two independent masks consumes an additional exact conservative

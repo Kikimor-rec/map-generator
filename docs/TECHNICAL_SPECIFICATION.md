@@ -433,6 +433,9 @@ src/
   `parseMapDocumentV3` до Zod и direct validation до stable-ID flattening:
   source count отклоняется до source/portal getters, затем ring lengths и
   compiler `1024` bytes/vertex storage проверяются до point coordinates.
+  Обычные missing/null/wrong-type nested shapes остаются строгими Zod
+  diagnostics по точному пути; реально throwing property getter остаётся root
+  `boundary_error`.
   Envelope-authored migrated V2 decks эти facility caps не ограничивают.
 - Endpoint throat helper до двух raster allocations дополнительно списывает
   `mask area * (section edges + connection edges + 1)` units: две
@@ -442,8 +445,10 @@ src/
   `P + S*(3E + 3V + 4Q + 3C + T) + (S*Q)*(4Q + T + 2P + S*Q)` units. Transition compiler
   calls списываются дополнительно; validation и dependency index используют
   тот же non-resettable aggregate budget также для internal/connection-only routes.
-  Remaining nested section-graph collection entries are cumulatively capped by
-  `maxGeometryVertices` before normalization traversal.
+  Remaining nested section-graph collection entries use one document-wide
+  cumulative `maxGeometryVertices` ceiling before normalization traversal. This
+  includes provenance stages, locks, forbidden zones, room-port/door/junction
+  route IDs, route metadata, layers, and pressure references.
 - Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
   compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:

@@ -576,6 +576,47 @@ describe('MapDocumentV3', () => {
     expect(portReads).toBe(0)
   })
 
+  it.each([
+    ['port route ids', (source: MapDocumentV3Content, values: string[]) => {
+      source.decks[0].rooms![0].ports = [{
+        id: 'oversized-port', side: 'north', offset: 0.5, mode: 'fixed', routeIds: values,
+      }]
+    }],
+    ['door route ids', (source: MapDocumentV3Content, values: string[]) => {
+      source.decks[0].doors = [{
+        id: 'oversized-door', roomId: 'room-command', portId: 'oversized-port',
+        semantic: 'door', routeIds: values, pressureBoundary: false, exterior: false,
+      }]
+    }],
+    ['junction route ids', (source: MapDocumentV3Content, values: string[]) => {
+      source.decks[0].junctions = [{
+        id: 'oversized-junction', kind: 'T', position: { x: U, y: U }, routeIds: values,
+      }]
+    }],
+    ['forbidden zones', (source: MapDocumentV3Content, values: unknown[]) => {
+      source.decks[0].zonePolygons = values as MapDocumentV3Content['decks'][number]['zonePolygons']
+    }],
+    ['provenance stages', (source: MapDocumentV3Content, values: unknown[]) => {
+      source.provenance.stages = values as MapDocumentV3Content['provenance']['stages']
+    }],
+  ] as const)('rejects oversized raw %s before reading an element', (_label, mutate) => {
+    const source = cloneFixture()
+    let elementReads = 0
+    const values = new Proxy(Array(32_769), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          elementReads += 1
+          throw new Error('oversized nested element must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    })
+    mutate(source, values as never)
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(elementReads).toBe(0)
+  })
+
   it('direct validation rejects 33 sources before stable-id source traversal', () => {
     const document = createMapDocumentV3(sectionGraphContent())
     const graph = document.decks[0].facilityAuthorship
