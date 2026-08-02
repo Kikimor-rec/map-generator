@@ -209,6 +209,14 @@ const layerKinds = new Set<LayerElementKindV3>([
   'junction',
 ])
 const lockEntityKinds = new Set<LockEntityKindV3>([...layerKinds, 'layer'])
+const lockScopes = new Set<LockScope>([
+  'geometry',
+  'content',
+  'connections',
+  'routes',
+  'hull',
+  'style',
+])
 
 function semantic(value: string, label: string): string {
   if (value.trim().length === 0) throw new TypeError(`${label} must not be empty`)
@@ -364,6 +372,9 @@ function normalizePressure(
 }
 
 function normalizeLock(lock: InputValue<MapLockV3>): MapLockV3 {
+  if (!lockScopes.has(lock.scope)) {
+    throw new TypeError(`Unsupported lock scope: ${lock.scope}`)
+  }
   if (lock.target.kind === 'entity' && !lockEntityKinds.has(lock.target.entityKind)) {
     throw new TypeError(`Unsupported lock entity kind: ${lock.target.entityKind}`)
   }
@@ -568,18 +579,42 @@ function intervalsOverlap(left: PortalInterval, right: PortalInterval): boolean 
 }
 
 function pointInGeometryExact(value: IntPoint, geometry: MultiPolygon): boolean {
+  return pointInGeometryRational({
+    xNumerator: BigInt(value.x),
+    yNumerator: BigInt(value.y),
+    denominator: 1n,
+  }, geometry)
+}
+
+interface RationalPoint {
+  readonly xNumerator: bigint
+  readonly yNumerator: bigint
+  readonly denominator: bigint
+}
+
+function pointInGeometryRational(value: RationalPoint, geometry: MultiPolygon): boolean {
   const classify = (ring: Ring): 'inside' | 'outside' | 'boundary' => {
     let inside = false
     for (let index = 0; index < ring.length; index += 1) {
       const start = ring[index]
       const end = ring[(index + 1) % ring.length]
-      if (pointOnSegment(start, value, end)) return 'boundary'
-      if ((start.y > value.y) === (end.y > value.y)) continue
+      const startX = BigInt(start.x) * value.denominator
+      const startY = BigInt(start.y) * value.denominator
+      const endX = BigInt(end.x) * value.denominator
+      const endY = BigInt(end.y) * value.denominator
+      const cross = (endX - startX) * (value.yNumerator - startY)
+        - (endY - startY) * (value.xNumerator - startX)
+      if (cross === 0n
+        && value.xNumerator >= (startX < endX ? startX : endX)
+        && value.xNumerator <= (startX > endX ? startX : endX)
+        && value.yNumerator >= (startY < endY ? startY : endY)
+        && value.yNumerator <= (startY > endY ? startY : endY)) return 'boundary'
+      if ((startY > value.yNumerator) === (endY > value.yNumerator)) continue
       const dy = BigInt(end.y) - BigInt(start.y)
-      const left = (BigInt(value.x) - BigInt(start.x)) * dy
-      const right = (BigInt(value.y) - BigInt(start.y))
-        * (BigInt(end.x) - BigInt(start.x))
-      if (dy > 0n ? left < right : left > right) inside = !inside
+      const rayCross = (BigInt(end.x) - BigInt(start.x))
+        * (value.yNumerator - startY)
+        - (value.xNumerator - startX) * dy
+      if (dy > 0n ? rayCross > 0n : rayCross < 0n) inside = !inside
     }
     return inside ? 'inside' : 'outside'
   }
@@ -590,10 +625,18 @@ function pointInGeometryExact(value: IntPoint, geometry: MultiPolygon): boolean 
 }
 
 function portalCoveredByConnection(interval: PortalInterval): boolean {
-  const positions = interval.orientation === 'horizontal'
-    ? [interval.minimum, interval.portal.position.x, interval.maximum].map(x => ({ x, y: interval.fixed }))
-    : [interval.minimum, interval.portal.position.y, interval.maximum].map(y => ({ x: interval.fixed, y }))
-  return positions.every(value => pointInGeometryExact(value, interval.connection.geometry))
+  for (
+    let axis = interval.minimum;
+    axis < interval.maximum;
+    axis += FACILITY_COMPILER_V1.latticeUnits
+  ) {
+    const midpoint = axis + FACILITY_COMPILER_V1.latticeUnits / 2
+    const value = interval.orientation === 'horizontal'
+      ? { x: midpoint, y: interval.fixed }
+      : { x: interval.fixed, y: midpoint }
+    if (!pointInGeometryExact(value, interval.connection.geometry)) return false
+  }
+  return true
 }
 
 function endpointOverlapStaysInPortalThroat(
@@ -667,19 +710,116 @@ function rings(geometry: MultiPolygon): readonly Ring[] {
   return geometry.polygons.flatMap(polygon => [polygon.outer, ...(polygon.holes ?? [])])
 }
 
+interface Fraction {
+  readonly numerator: bigint
+  readonly denominator: bigint
+}
+
+function greatestCommonDivisor(left: bigint, right: bigint): bigint {
+  let a = left < 0n ? -left : left
+  let b = right < 0n ? -right : right
+  while (b !== 0n) [a, b] = [b, a % b]
+  return a
+}
+
+function fraction(numerator: bigint, denominator: bigint): Fraction {
+  const sign = denominator < 0n ? -1n : 1n
+  const divisor = greatestCommonDivisor(numerator, denominator)
+  return {
+    numerator: numerator / divisor * sign,
+    denominator: denominator / divisor * sign,
+  }
+}
+
+function compareFractions(left: Fraction, right: Fraction): number {
+  const difference = left.numerator * right.denominator - right.numerator * left.denominator
+  return difference < 0n ? -1 : difference > 0n ? 1 : 0
+}
+
+function segmentParameterAtCoordinate(start: number, end: number, coordinate: number): Fraction | undefined {
+  if (start === end) return undefined
+  const result = fraction(BigInt(coordinate) - BigInt(start), BigInt(end) - BigInt(start))
+  return result.numerator >= 0n && result.numerator <= result.denominator ? result : undefined
+}
+
+function pointAtParameter(start: IntPoint, end: IntPoint, parameter: Fraction): RationalPoint {
+  return {
+    xNumerator: BigInt(start.x) * parameter.denominator
+      + (BigInt(end.x) - BigInt(start.x)) * parameter.numerator,
+    yNumerator: BigInt(start.y) * parameter.denominator
+      + (BigInt(end.y) - BigInt(start.y)) * parameter.numerator,
+    denominator: parameter.denominator,
+  }
+}
+
+function segmentBoundaryParameters(
+  start: IntPoint,
+  end: IntPoint,
+  geometry: MultiPolygon,
+): Fraction[] {
+  const parameters = new Map<string, Fraction>([
+    ['0/1', { numerator: 0n, denominator: 1n }],
+    ['1/1', { numerator: 1n, denominator: 1n }],
+  ])
+  const add = (value: Fraction | undefined): void => {
+    if (value) parameters.set(`${value.numerator}/${value.denominator}`, value)
+  }
+  for (const boundary of rings(geometry)) {
+    for (let index = 0; index < boundary.length; index += 1) {
+      const edgeStart = boundary[index]
+      const edgeEnd = boundary[(index + 1) % boundary.length]
+      if (edgeStart.x === edgeEnd.x) {
+        const crossing = segmentParameterAtCoordinate(start.x, end.x, edgeStart.x)
+        if (crossing) {
+          const value = pointAtParameter(start, end, crossing)
+          const minimum = BigInt(Math.min(edgeStart.y, edgeEnd.y)) * value.denominator
+          const maximum = BigInt(Math.max(edgeStart.y, edgeEnd.y)) * value.denominator
+          if (value.yNumerator >= minimum && value.yNumerator <= maximum) add(crossing)
+        } else if (start.x === edgeStart.x && end.x === edgeStart.x) {
+          add(segmentParameterAtCoordinate(start.y, end.y, edgeStart.y))
+          add(segmentParameterAtCoordinate(start.y, end.y, edgeEnd.y))
+        }
+      } else {
+        const crossing = segmentParameterAtCoordinate(start.y, end.y, edgeStart.y)
+        if (crossing) {
+          const value = pointAtParameter(start, end, crossing)
+          const minimum = BigInt(Math.min(edgeStart.x, edgeEnd.x)) * value.denominator
+          const maximum = BigInt(Math.max(edgeStart.x, edgeEnd.x)) * value.denominator
+          if (value.xNumerator >= minimum && value.xNumerator <= maximum) add(crossing)
+        } else if (start.y === edgeStart.y && end.y === edgeStart.y) {
+          add(segmentParameterAtCoordinate(start.x, end.x, edgeStart.x))
+          add(segmentParameterAtCoordinate(start.x, end.x, edgeEnd.x))
+        }
+      }
+    }
+  }
+  return [...parameters.values()].sort(compareFractions)
+}
+
+function segmentContainedInGeometry(
+  start: IntPoint,
+  end: IntPoint,
+  geometry: MultiPolygon,
+): boolean {
+  const parameters = segmentBoundaryParameters(start, end, geometry)
+  for (let index = 0; index < parameters.length - 1; index += 1) {
+    const left = parameters[index]
+    const right = parameters[index + 1]
+    if (compareFractions(left, right) === 0) continue
+    const midpoint = fraction(
+      left.numerator * right.denominator + right.numerator * left.denominator,
+      2n * left.denominator * right.denominator,
+    )
+    if (!pointInGeometryRational(pointAtParameter(start, end, midpoint), geometry)) return false
+  }
+  return true
+}
+
 function geometryContained(inner: MultiPolygon, outer: MultiPolygon): boolean {
   for (const ring of rings(inner)) {
     if (!ring.every(value => pointInGeometryExact(value, outer))) return false
     for (let index = 0; index < ring.length; index += 1) {
-      const start = ring[index]
-      const end = ring[(index + 1) % ring.length]
-      for (const boundary of rings(outer)) {
-        for (let edge = 0; edge < boundary.length; edge += 1) {
-          if (properSegmentsIntersect(start, end, boundary[edge], boundary[(edge + 1) % boundary.length])) {
-            return false
-          }
-        }
-      }
+      if (!segmentContainedInGeometry(ring[index], ring[(index + 1) % ring.length], outer)) return false
     }
   }
   for (const polygon of outer.polygons) {
@@ -782,59 +922,194 @@ function capsuleIntersectsGeometry(
     || boundaryWithinDistance(start, end, padding, geometry, true)
 }
 
-function segmentPortalCrossing(
-  start: IntPoint,
-  end: IntPoint,
-  interval: PortalInterval,
-  padding: number,
-): IntPoint | undefined {
-  const horizontalSegment = start.y === end.y
-  if ((interval.orientation === 'vertical') !== horizontalSegment) return undefined
-  const startNormal = horizontalSegment ? start.x : start.y
-  const endNormal = horizontalSegment ? end.x : end.y
-  if (!((startNormal < interval.fixed && endNormal > interval.fixed)
-    || (startNormal > interval.fixed && endNormal < interval.fixed))) return undefined
-  const tangent = horizontalSegment ? start.y : start.x
-  if (tangent - padding < interval.minimum || tangent + padding > interval.maximum) return undefined
-  return horizontalSegment ? { x: interval.fixed, y: tangent } : { x: tangent, y: interval.fixed }
+interface RouteDistancePoint {
+  readonly distance: bigint
+  readonly position: IntPoint
 }
 
-function sectionBoundaryCrossings(
-  start: IntPoint,
-  end: IntPoint,
+interface RouteBoundaryEvent extends RouteDistancePoint {
+  readonly before: IntPoint
+  readonly after: IntPoint
+  readonly leaving: readonly FacilitySection[]
+  readonly entering: readonly FacilitySection[]
+  readonly matches: readonly PortalInterval[]
+}
+
+function routeVertices(route: RouteV3): RouteDistancePoint[] {
+  const result: RouteDistancePoint[] = [{ distance: 0n, position: route.path.points[0].position }]
+  let distance = 0n
+  for (let index = 0; index < route.path.points.length - 1; index += 1) {
+    const start = route.path.points[index].position
+    const end = route.path.points[index + 1].position
+    distance += BigInt(start.x === end.x ? Math.abs(end.y - start.y) : Math.abs(end.x - start.x))
+    result.push({ distance, position: end })
+  }
+  return result
+}
+
+function routePointAtDistance(
+  vertices: readonly RouteDistancePoint[],
+  distance: bigint,
+): IntPoint {
+  for (let index = 0; index < vertices.length - 1; index += 1) {
+    const start = vertices[index]
+    const end = vertices[index + 1]
+    if (distance < start.distance || distance > end.distance) continue
+    const offset = distance - start.distance
+    if (start.position.x === end.position.x) {
+      const direction = end.position.y > start.position.y ? 1n : -1n
+      return { x: start.position.x, y: Number(BigInt(start.position.y) + direction * offset) }
+    }
+    const direction = end.position.x > start.position.x ? 1n : -1n
+    return { x: Number(BigInt(start.position.x) + direction * offset), y: start.position.y }
+  }
+  return vertices[vertices.length - 1].position
+}
+
+function routeBoundaryCandidates(
+  route: RouteV3,
   sections: readonly FacilitySection[],
-): IntPoint[] {
-  const result = new Map<string, IntPoint>()
-  const horizontalSegment = start.y === end.y
-  for (const section of sections) {
-    for (const ring of rings(section.geometry)) {
-      for (let index = 0; index < ring.length; index += 1) {
-        const edgeStart = ring[index]
-        const edgeEnd = ring[(index + 1) % ring.length]
-        const horizontalEdge = edgeStart.y === edgeEnd.y
-        if (horizontalSegment === horizontalEdge) continue
-        const fixed = horizontalEdge ? edgeStart.y : edgeStart.x
-        const normalStart = horizontalSegment ? start.x : start.y
-        const normalEnd = horizontalSegment ? end.x : end.y
-        if (!((normalStart < fixed && normalEnd > fixed) || (normalStart > fixed && normalEnd < fixed))) {
-          continue
+): RouteDistancePoint[] {
+  const result = new Map<string, RouteDistancePoint>()
+  let traversed = 0n
+  for (let segmentIndex = 0; segmentIndex < route.path.points.length - 1; segmentIndex += 1) {
+    const start = route.path.points[segmentIndex].position
+    const end = route.path.points[segmentIndex + 1].position
+    const horizontalRoute = start.y === end.y
+    for (const section of sections) {
+      for (const boundary of rings(section.geometry)) {
+        for (let edgeIndex = 0; edgeIndex < boundary.length; edgeIndex += 1) {
+          const edgeStart = boundary[edgeIndex]
+          const edgeEnd = boundary[(edgeIndex + 1) % boundary.length]
+          const horizontalEdge = edgeStart.y === edgeEnd.y
+          if (horizontalRoute === horizontalEdge) continue
+          const fixed = horizontalEdge ? edgeStart.y : edgeStart.x
+          const normalStart = horizontalRoute ? start.x : start.y
+          const normalEnd = horizontalRoute ? end.x : end.y
+          if (fixed < Math.min(normalStart, normalEnd) || fixed > Math.max(normalStart, normalEnd)) continue
+          const tangent = horizontalRoute ? start.y : start.x
+          const edgeMinimum = Math.min(
+            horizontalEdge ? edgeStart.x : edgeStart.y,
+            horizontalEdge ? edgeEnd.x : edgeEnd.y,
+          )
+          const edgeMaximum = Math.max(
+            horizontalEdge ? edgeStart.x : edgeStart.y,
+            horizontalEdge ? edgeEnd.x : edgeEnd.y,
+          )
+          if (tangent < edgeMinimum || tangent > edgeMaximum) continue
+          const position = horizontalRoute ? { x: fixed, y: tangent } : { x: tangent, y: fixed }
+          const distance = traversed + BigInt(Math.abs(fixed - normalStart))
+          result.set(distance.toString(), { distance, position })
         }
-        const tangent = horizontalSegment ? start.y : start.x
-        const minimum = Math.min(
-          horizontalEdge ? edgeStart.x : edgeStart.y,
-          horizontalEdge ? edgeEnd.x : edgeEnd.y,
-        )
-        const maximum = Math.max(
-          horizontalEdge ? edgeStart.x : edgeStart.y,
-          horizontalEdge ? edgeEnd.x : edgeEnd.y,
-        )
-        if (tangent < minimum || tangent > maximum) continue
-        const crossing = horizontalSegment ? { x: fixed, y: tangent } : { x: tangent, y: fixed }
-        result.set(`${crossing.x},${crossing.y}`, crossing)
       }
     }
+    traversed += BigInt(horizontalRoute ? Math.abs(end.x - start.x) : Math.abs(end.y - start.y))
   }
-  return [...result.values()]
+  return [...result.values()].sort((left, right) => left.distance < right.distance ? -1 : 1)
+}
+
+function portalMatchesEvent(
+  interval: PortalInterval,
+  event: RouteDistancePoint,
+  before: IntPoint,
+  after: IntPoint,
+  padding: number,
+): boolean {
+  if (interval.orientation === 'vertical') {
+    return event.position.x === interval.fixed
+      && before.y === event.position.y && after.y === event.position.y
+      && before.x !== event.position.x && after.x !== event.position.x
+      && event.position.y - padding >= interval.minimum
+      && event.position.y + padding <= interval.maximum
+  }
+  return event.position.y === interval.fixed
+    && before.x === event.position.x && after.x === event.position.x
+    && before.y !== event.position.y && after.y !== event.position.y
+    && event.position.x - padding >= interval.minimum
+    && event.position.x + padding <= interval.maximum
+}
+
+function routeBoundaryEvents(
+  route: RouteV3,
+  sections: readonly FacilitySection[],
+  intervals: readonly PortalInterval[],
+  padding: number,
+): RouteBoundaryEvent[] {
+  const vertices = routeVertices(route)
+  const total = vertices[vertices.length - 1].distance
+  const events: RouteBoundaryEvent[] = []
+  for (const candidate of routeBoundaryCandidates(route, sections)) {
+    if (candidate.distance === 0n || candidate.distance === total) continue
+    const before = routePointAtDistance(vertices, candidate.distance - 1n)
+    const after = routePointAtDistance(vertices, candidate.distance + 1n)
+    const leaving = sections.filter(section =>
+      pointInGeometryExact(before, section.geometry) && !pointInGeometryExact(after, section.geometry)
+    )
+    const entering = sections.filter(section =>
+      !pointInGeometryExact(before, section.geometry) && pointInGeometryExact(after, section.geometry)
+    )
+    if (leaving.length === 0 && entering.length === 0) continue
+    const changedIds = new Set([...leaving, ...entering].map(section => section.id))
+    const matches = intervals.filter(interval =>
+      changedIds.has(interval.portal.sectionId)
+      && portalMatchesEvent(interval, candidate, before, after, 0)
+    )
+    for (const section of [...leaving, ...entering]) {
+      const sectionMatches = matches.filter(interval => interval.portal.sectionId === section.id)
+      if (sectionMatches.length === 0) {
+        throw new TypeError(`Route ${route.id} crosses a facility section without a connection portal`)
+      }
+      if (sectionMatches.length !== 1) {
+        throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
+      }
+    }
+    if (matches.some(interval =>
+      interval.portal.width < padding * 2
+      || !portalMatchesEvent(interval, candidate, before, after, padding)
+    )) {
+      throw new TypeError(`Route ${route.id} route capsule exceeds portal width interval`)
+    }
+    events.push({ ...candidate, before, after, leaving, entering, matches })
+  }
+  return events
+}
+
+function assertRoutePortalLattice(route: RouteV3, event: RouteBoundaryEvent): void {
+  if (event.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+    || event.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+    || route.path.points.some(point =>
+      point.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+      || point.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+    )
+    || event.matches.some(match =>
+      match.portal.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+      || match.portal.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+      || match.portal.width % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+    )) {
+    throw new TypeError(`Route ${route.id} portal crossing is not route-lattice compatible`)
+  }
+}
+
+function assertTransitionCapsule(
+  route: RouteV3,
+  from: RouteBoundaryEvent,
+  to: RouteBoundaryEvent,
+  padding: number,
+  geometry: MultiPolygon,
+): void {
+  const vertices = routeVertices(route)
+  const points = [
+    from.position,
+    ...vertices.filter(vertex => vertex.distance > from.distance && vertex.distance < to.distance)
+      .map(vertex => vertex.position),
+    to.position,
+  ]
+  if (from.distance === to.distance) points.splice(0, points.length, from.before, from.after)
+  for (let index = 0; index < points.length - 1; index += 1) {
+    if (!capsuleInsideGeometry(points[index], points[index + 1], padding, geometry)) {
+      throw new TypeError(`Route ${route.id} leaves its ordered facility connection span`)
+    }
+  }
 }
 
 function validateRoutes(
@@ -856,43 +1131,45 @@ function validateRoutes(
       if (blockingVoid) {
         throw new TypeError(`Route ${route.id} route capsule intersects structural void ${blockingVoid.id}`)
       }
-      for (const crossing of sectionBoundaryCrossings(start, end, sections)) {
-        const matches = intervals.filter(interval => {
-          const event = segmentPortalCrossing(start, end, interval, 0)
-          return event?.x === crossing.x && event.y === crossing.y
-        })
-        if (matches.length === 0) {
-          throw new TypeError(`Route ${route.id} crosses a facility section without a connection portal`)
-        }
-        const connectionIds = new Set(matches.map(value => value.connection.id))
-        if (connectionIds.size !== 1 || matches.length > 2) {
-          throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
-        }
-        if (matches.length === 2 && matches[0].connection.id !== matches[1].connection.id) {
-          throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
-        }
-        for (const match of matches) {
-          if (
-            match.portal.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || match.portal.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || match.portal.width % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || crossing.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || crossing.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || start.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || start.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || end.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-            || end.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
-          ) {
-            throw new TypeError(`Route ${route.id} portal crossing is not route-lattice compatible`)
-          }
-          if (padding * 2 > match.portal.width) {
-            throw new TypeError(`Route ${route.id} route capsule exceeds portal width`)
-          }
-          if (segmentPortalCrossing(start, end, match, padding) === undefined) {
-            throw new TypeError(`Route ${route.id} route capsule exceeds portal width interval`)
-          }
-        }
+    }
+    const events = routeBoundaryEvents(route, sections, intervals, padding)
+    let open: { readonly event: RouteBoundaryEvent; readonly interval: PortalInterval } | undefined
+    for (const event of events) {
+      assertRoutePortalLattice(route, event)
+      const connectionIds = new Set(event.matches.map(match => match.connection.id))
+      if (connectionIds.size !== 1) {
+        throw new TypeError(`Route ${route.id} has an ambiguous facility portal crossing`)
       }
+      if (event.leaving.length > 0 && event.entering.length > 0) {
+        if (open || event.matches.length !== 2) {
+          throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
+        }
+        const connection = event.matches[0].connection
+        const geometry = compileFacilityEnvelopeV1({
+          sections: [event.leaving[0], event.entering[0]],
+          connections: [connection],
+        })
+        assertTransitionCapsule(route, event, event, padding, geometry)
+        continue
+      }
+      if (event.leaving.length > 0) {
+        if (open || event.matches.length !== 1) {
+          throw new TypeError(`Route ${route.id} has an invalid ordered facility connection event`)
+        }
+        open = { event, interval: event.matches[0] }
+        continue
+      }
+      if (!open) continue
+      if (event.matches.length !== 1
+        || event.matches[0].connection.id !== open.interval.connection.id) {
+        throw new TypeError(`Route ${route.id} switches its ordered facility connection`)
+      }
+      const geometry = compileFacilityEnvelopeV1({
+        sections: [open.event.leaving[0], event.entering[0]],
+        connections: [open.interval.connection],
+      })
+      assertTransitionCapsule(route, open.event, event, padding, geometry)
+      open = undefined
     }
   }
 }
@@ -1036,6 +1313,9 @@ function validateLocksV3(document: MapDocumentV3): void {
   assertUnique(document.locks.map(value => value.id), 'lock id')
   const decks = new Map(document.decks.map(value => [value.id, value]))
   for (const lock of document.locks) {
+    if (!lockScopes.has(lock.scope)) {
+      throw new TypeError(`Unsupported lock scope: ${lock.scope}`)
+    }
     if (lock.target.kind === 'document') continue
     const deck = decks.get(lock.target.deckId)
     if (!deck) throw new TypeError(`Lock ${lock.id} has a dangling deck target`)
@@ -1136,6 +1416,11 @@ function validateSectionGraph(deck: MapDeckV3): void {
       ? undefined
       : sections.get(room.facilitySectionId)
     if (!section) throw new TypeError(`Room ${room.id} has a dangling facility section reference`)
+    if (room.geometry.kind === 'polygon' && room.ports.length > 0) {
+      throw new TypeError(
+        `facility-compiler-unsupported-geometry: polygon room ${room.id} has an unsupported boundary threshold`,
+      )
+    }
     if (!geometryContained(roomGeometry(room), section.geometry)) {
       throw new TypeError(`room-outside-facility-section: room ${room.id}, section ${section.id}`)
     }

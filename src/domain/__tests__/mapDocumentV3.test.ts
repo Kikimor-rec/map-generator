@@ -4,9 +4,12 @@ import {
   compileFacilityPressureSkinV1,
   createMapDocumentV3,
   mapDeckV3StableIds,
+  normalizeMultiPolygon,
   normalizeMapDocumentV3,
+  validateMapDocumentV3,
   type MapDocumentV3Content,
 } from '..'
+import { compileFacilityEnvelopeV1 } from '../facilityEnvelopeCompiler'
 
 const U = 256
 
@@ -23,6 +26,43 @@ function rectangle(x: number, y: number, width: number, height: number): MultiPo
       holes: [],
     }],
   }
+}
+
+function mainEnvelope(connectionBottom = 5 * U): MultiPolygon {
+  return {
+    polygons: [{
+      outer: [
+        { x: 0, y: 0 },
+        { x: 6 * U, y: 0 },
+        { x: 6 * U, y: 3 * U },
+        { x: 10 * U, y: 3 * U },
+        { x: 10 * U, y: 0 },
+        { x: 16 * U, y: 0 },
+        { x: 16 * U, y: 8 * U },
+        { x: 10 * U, y: 8 * U },
+        { x: 10 * U, y: connectionBottom },
+        { x: 6 * U, y: connectionBottom },
+        { x: 6 * U, y: 8 * U },
+        { x: 0, y: 8 * U },
+      ],
+      holes: [],
+    }],
+  }
+}
+
+function refreshEnvelope(source: MapDocumentV3Content): void {
+  const graph = source.decks[0].facilityAuthorship
+  if (graph.kind !== 'section-graph') throw new Error('fixture authorship changed')
+  source.decks[0].facilityEnvelope.geometry = compileFacilityEnvelopeV1({
+    sections: graph.sections.map(section => ({
+      id: section.id,
+      geometry: normalizeMultiPolygon(section.geometry),
+    })),
+    connections: graph.connections.map(connection => ({
+      id: connection.id,
+      geometry: normalizeMultiPolygon(connection.geometry),
+    })),
+  })
 }
 
 function sectionGraphContent(): MapDocumentV3Content {
@@ -51,7 +91,7 @@ function sectionGraphContent(): MapDocumentV3Content {
       facilityEnvelope: {
         id: 'envelope',
         archetype: 'ship',
-        geometry: rectangle(0, 0, 16 * U, 8 * U),
+        geometry: mainEnvelope(),
       },
       facilityAuthorship: {
         kind: 'section-graph',
@@ -60,25 +100,25 @@ function sectionGraphContent(): MapDocumentV3Content {
           {
             id: 'section-command',
             role: ' command ',
-            geometry: rectangle(0, 0, 8 * U, 8 * U),
+            geometry: rectangle(0, 0, 6 * U, 8 * U),
             pressureCompartmentId: 'pressure-inside',
           },
           {
             id: 'section-engineering',
             role: 'engineering',
-            geometry: rectangle(8 * U, 0, 8 * U, 8 * U),
+            geometry: rectangle(10 * U, 0, 6 * U, 8 * U),
             pressureCompartmentId: 'pressure-outside',
           },
         ],
         connections: [{
           id: 'connection-spine',
           kind: 'covered-link',
-          geometry: rectangle(7 * U, 3 * U, 2 * U, 2 * U),
+          geometry: rectangle(6 * U, 3 * U, 4 * U, 2 * U),
           pressureCompartmentId: 'pressure-outside',
           from: {
             id: 'portal-command',
             sectionId: 'section-command',
-            position: { x: 8 * U, y: 4 * U },
+            position: { x: 6 * U, y: 4 * U },
             width: 2 * U,
             pressureBoundary: true,
             pressureRole: 'bulkhead',
@@ -88,7 +128,7 @@ function sectionGraphContent(): MapDocumentV3Content {
           to: {
             id: 'portal-engineering',
             sectionId: 'section-engineering',
-            position: { x: 8 * U, y: 4 * U },
+            position: { x: 10 * U, y: 4 * U },
             width: 2 * U,
             pressureBoundary: false,
           },
@@ -188,7 +228,7 @@ function cloneFixture(): MapDocumentV3Content {
 }
 
 describe('MapDocumentV3', () => {
-  it('normalizes and validates a section graph with coincident adjacent portals', () => {
+  it('normalizes and validates a section graph with a connection-only span', () => {
     const normalized = createMapDocumentV3(sectionGraphContent())
 
     expect(normalized.schemaVersion).toBe(3)
@@ -204,9 +244,19 @@ describe('MapDocumentV3', () => {
     })
     const pressureSkin = compileFacilityPressureSkinV1(normalized.decks[0])
     expect(pressureSkin.polygons).toHaveLength(1)
-    expect(Math.max(...pressureSkin.polygons[0].outer.map(point => point.x))).toBe(8 * U)
+    expect(Math.max(...pressureSkin.polygons[0].outer.map(point => point.x))).toBe(6 * U)
     expect(normalizeMapDocumentV3(structuredClone(normalized))).toEqual(normalized)
     expect(Object.isFrozen(normalized)).toBe(true)
+  })
+
+  it('accepts coincident paired portals as one adjacent-section crossing', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    graph.sections[1].geometry = rectangle(6 * U, 0, 10 * U, 8 * U)
+    graph.connections[0].geometry = rectangle(5 * U, 3 * U, 2 * U, 2 * U)
+    graph.connections[0].to.position.x = 6 * U
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).not.toThrow()
   })
 
   it('returns an empty pressure skin when no pressurized geometry is selected', () => {
@@ -268,8 +318,9 @@ describe('MapDocumentV3', () => {
   it('rejects connection overlap outside an endpoint portal throat', () => {
     const source = cloneFixture()
     source.decks[0].facilityAuthorship.connections[0].geometry = rectangle(
-      7 * U, 0, 2 * U, 8 * U
+      5 * U, 0, 6 * U, 8 * U
     )
+    refreshEnvelope(source)
     expect(() => createMapDocumentV3(source)).toThrow(/portal throat/)
   })
 
@@ -293,7 +344,7 @@ describe('MapDocumentV3', () => {
       id: 'room-threshold',
       type: 'vestibule',
       name: 'Vestibule',
-      geometry: { kind: 'rect', x: 6 * U, y: 3 * U, width: 2 * U, height: 2 * U },
+      geometry: { kind: 'rect', x: 4 * U, y: 3 * U, width: 2 * U, height: 2 * U },
       ports: [{
         id: 'room-threshold-port',
         side: 'east',
@@ -322,8 +373,12 @@ describe('MapDocumentV3', () => {
 
   it('rejects an off-center route capsule that exceeds its portal interval', () => {
     const source = cloneFixture()
+    source.decks[0].facilityAuthorship.sections[1].geometry = rectangle(
+      6 * U, 0, 10 * U, 8 * U
+    )
     const connection = source.decks[0].facilityAuthorship.connections[0]
-    connection.geometry = rectangle(7 * U, 2 * U, 2 * U, 4 * U)
+    connection.geometry = rectangle(5 * U, 2 * U, 2 * U, 4 * U)
+    connection.to.position.x = 6 * U
     connection.from.width = 4 * U
     connection.to.width = 4 * U
     const route = source.decks[0].routes![0]
@@ -331,6 +386,232 @@ describe('MapDocumentV3', () => {
     route.endAnchor = { kind: 'free', position: { x: 12 * U, y: 2 * U } }
     route.path.points[0].position.y = 2 * U
     route.path.points[1].position.y = 2 * U
+    refreshEnvelope(source)
     expect(() => createMapDocumentV3(source)).toThrow(/portal width/)
+  })
+
+  it('rejects a portal interval with an unsampled lattice gap in its connection', () => {
+    const source = cloneFixture()
+    const connection = source.decks[0].facilityAuthorship.connections[0]
+    connection.geometry = {
+      polygons: [{
+        outer: [
+          { x: 6 * U, y: 3 * U },
+          { x: 10 * U, y: 3 * U },
+          { x: 10 * U, y: 7 * U },
+          { x: 6 * U, y: 7 * U },
+          { x: 6 * U, y: 5 * U },
+          { x: 7 * U, y: 5 * U },
+          { x: 7 * U, y: 4 * U },
+          { x: 6 * U, y: 4 * U },
+        ],
+        holes: [],
+      }],
+    }
+    connection.from.position.y = 5 * U
+    connection.from.width = 4 * U
+    connection.to.position.y = 5 * U
+    connection.to.width = 4 * U
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/join.*portal interval/)
+  })
+
+  it('rejects a portal-free crossing split by a boundary waypoint', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    const connection = graph.connections[0]
+    graph.sections[1].geometry = rectangle(6 * U, 0, 10 * U, 8 * U)
+    connection.geometry = rectangle(5 * U, U, 2 * U, 2 * U)
+    connection.from.position = { x: 6 * U, y: 2 * U }
+    connection.to.position = { x: 6 * U, y: 2 * U }
+    const route = source.decks[0].routes![0]
+    route.path.points = [
+      route.path.points[0],
+      { id: 'route-point-boundary', position: { x: 6 * U, y: 4 * U }, locked: false },
+      route.path.points[1],
+    ]
+    route.path.segmentIds = ['route-segment-a', 'route-segment-b']
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/without a connection portal/)
+  })
+
+  it('rejects an ordered transition that switches between touching connections', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    const lower = structuredClone(graph.connections[0])
+    lower.id = 'connection-lower'
+    lower.geometry = rectangle(6 * U, 5 * U, 4 * U, 2 * U)
+    lower.from.id = 'portal-lower-command'
+    lower.from.position.y = 6 * U
+    lower.from.pressureBoundary = false
+    delete lower.from.pressureRole
+    delete lower.from.fromCompartmentId
+    delete lower.from.toCompartmentId
+    lower.to.id = 'portal-lower-engineering'
+    lower.to.position.y = 6 * U
+    graph.connections.push(lower)
+    source.decks[0].pressure!.compartments[0].facilityConnectionIds.push(lower.id)
+    source.decks[0].layers![0].elements.push({ kind: 'facilityConnection', id: lower.id })
+    const route = source.decks[0].routes![0]
+    route.endAnchor = { kind: 'free', position: { x: 12 * U, y: 6 * U } }
+    route.path.points = [
+      route.path.points[0],
+      { id: 'route-point-upper', position: { x: 8 * U, y: 4 * U }, locked: false },
+      { id: 'route-point-lower', position: { x: 8 * U, y: 6 * U }, locked: false },
+      { id: 'route-point-end', position: { x: 12 * U, y: 6 * U }, locked: false },
+    ]
+    route.path.segmentIds = ['route-upper', 'route-switch', 'route-lower']
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/ordered facility connection/)
+  })
+
+  it('accepts connection-only route spans and touching connection footprints', () => {
+    const first = cloneFixture()
+    const graph = first.decks[0].facilityAuthorship
+    const lower = structuredClone(graph.connections[0])
+    lower.id = 'connection-lower'
+    lower.geometry = rectangle(6 * U, 5 * U, 4 * U, 2 * U)
+    lower.from.id = 'portal-lower-command'
+    lower.from.position.y = 6 * U
+    lower.from.pressureBoundary = false
+    delete lower.from.pressureRole
+    delete lower.from.fromCompartmentId
+    delete lower.from.toCompartmentId
+    lower.to.id = 'portal-lower-engineering'
+    lower.to.position.y = 6 * U
+    graph.connections.push(lower)
+    first.decks[0].pressure!.compartments[0].facilityConnectionIds.push(lower.id)
+    first.decks[0].layers![0].elements.push({ kind: 'facilityConnection', id: lower.id })
+    refreshEnvelope(first)
+    const second = structuredClone(first)
+    second.decks[0].facilityAuthorship.sections.reverse()
+    second.decks[0].facilityAuthorship.connections.reverse()
+
+    const normalizedFirst = createMapDocumentV3(first)
+    const normalizedSecond = createMapDocumentV3(second)
+    expect(normalizedFirst.decks[0].facilityEnvelope.geometry).toEqual(mainEnvelope(7 * U))
+    expect(normalizedSecond.decks[0].facilityEnvelope.geometry).toEqual(
+      normalizedFirst.decks[0].facilityEnvelope.geometry
+    )
+  })
+
+  it('accepts multiple ordered connection transitions in one tactical route', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    graph.sections[0].geometry = rectangle(0, 0, 4 * U, 8 * U)
+    graph.sections[1].geometry = rectangle(12 * U, 0, 4 * U, 8 * U)
+    const middle = structuredClone(graph.sections[1])
+    middle.id = 'section-middle'
+    middle.role = 'habitation'
+    middle.geometry = rectangle(6 * U, 0, 4 * U, 8 * U)
+    graph.sections.splice(1, 0, middle)
+    const first = graph.connections[0]
+    first.geometry = rectangle(4 * U, 3 * U, 2 * U, 2 * U)
+    first.from.position.x = 4 * U
+    first.to.sectionId = middle.id
+    first.to.position.x = 6 * U
+    const second = structuredClone(first)
+    second.id = 'connection-second'
+    second.geometry = rectangle(10 * U, 3 * U, 2 * U, 2 * U)
+    second.from.id = 'portal-middle-second'
+    second.from.sectionId = middle.id
+    second.from.position.x = 10 * U
+    second.from.pressureBoundary = false
+    delete second.from.pressureRole
+    delete second.from.fromCompartmentId
+    delete second.from.toCompartmentId
+    second.to.id = 'portal-engineering-second'
+    second.to.sectionId = graph.sections[2].id
+    second.to.position.x = 12 * U
+    graph.connections.push(second)
+    source.decks[0].pressure!.compartments[0].facilitySectionIds.push(middle.id)
+    source.decks[0].pressure!.compartments[0].facilityConnectionIds.push(second.id)
+    source.decks[0].layers![0].elements.push(
+      { kind: 'facilitySection', id: middle.id },
+      { kind: 'facilityConnection', id: second.id },
+    )
+    const route = source.decks[0].routes![0]
+    route.startAnchor = { kind: 'free', position: { x: 2 * U, y: 4 * U } }
+    route.endAnchor = { kind: 'free', position: { x: 14 * U, y: 4 * U } }
+    route.path.points[0].position.x = 2 * U
+    route.path.points[1].position.x = 14 * U
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).not.toThrow()
+  })
+
+  it('rejects a room that spans a concave section opening through boundary vertices', () => {
+    const source = cloneFixture()
+    const graph = source.decks[0].facilityAuthorship
+    graph.sections[0].geometry = {
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 },
+          { x: 6 * U, y: 0 },
+          { x: 6 * U, y: 8 * U },
+          { x: 0, y: 8 * U },
+          { x: 0, y: 6 * U },
+          { x: 4 * U, y: 6 * U },
+          { x: 4 * U, y: 2 * U },
+          { x: 0, y: 2 * U },
+        ],
+        holes: [],
+      }],
+    }
+    source.decks[0].rooms![0].geometry = {
+      kind: 'polygon',
+      geometry: rectangle(0, 2 * U, 4 * U, 4 * U),
+    }
+    source.decks[0].routes = []
+    source.decks[0].layers![0].elements = source.decks[0].layers![0].elements.filter(
+      element => element.kind !== 'route'
+    )
+    refreshEnvelope(source)
+    expect(() => createMapDocumentV3(source)).toThrow(/room-outside-facility-section/)
+  })
+
+  it('rejects polygon rooms with boundary ports in section-graph mode', () => {
+    const source = cloneFixture()
+    const room = source.decks[0].rooms![0]
+    room.geometry = { kind: 'polygon', geometry: rectangle(U, U, 2 * U, 2 * U) }
+    room.ports.push({
+      id: 'polygon-port',
+      side: 'east',
+      offset: 0.5,
+      mode: 'fixed',
+      routeIds: [],
+    })
+    expect(() => createMapDocumentV3(source)).toThrow(/unsupported.*polygon.*threshold/i)
+  })
+
+  it('accepts exactly contained polygon rooms without thresholds at arbitrary safe integers', () => {
+    const source = cloneFixture()
+    source.decks[0].rooms![0].geometry = {
+      kind: 'polygon',
+      geometry: {
+        polygons: [{
+          outer: [
+            { x: U + 1, y: U + 3 },
+            { x: 3 * U - 5, y: U + 7 },
+            { x: 2 * U + 11, y: 3 * U - 9 },
+          ],
+          holes: [],
+        }],
+      },
+    }
+    expect(() => createMapDocumentV3(source)).not.toThrow()
+  })
+
+  it('rejects every unknown lock scope at runtime', () => {
+    const source = cloneFixture()
+    source.locks![0].scope = 'unknown-scope' as 'geometry'
+    source.locks![0].target = { kind: 'document' }
+    expect(() => createMapDocumentV3(source)).toThrow(/unsupported lock scope/i)
+  })
+
+  it('rejects unknown lock scopes through direct semantic validation', () => {
+    const document = structuredClone(createMapDocumentV3(sectionGraphContent()))
+    document.locks[0].scope = 'unknown-scope' as 'geometry'
+    document.locks[0].target = { kind: 'document' }
+    expect(() => validateMapDocumentV3(document)).toThrow(/unsupported lock scope/i)
   })
 })
