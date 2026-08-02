@@ -293,6 +293,46 @@ function overlapBudgetContent(): MapDocumentV3Content {
   }
 }
 
+function documentBudgetContent(
+  deckId: string,
+  width = 1_500,
+  height = 1_000,
+): MapDocumentV3Content {
+  const section = {
+    id: `${deckId}-section`,
+    role: 'module',
+    geometry: normalizeMultiPolygon(rectangle(0, 0, width * U, height * U)),
+  }
+  return {
+    id: `${deckId}-document`,
+    archetype: 'station',
+    provenance: { source: 'test', sourceVersion: 'v3', stages: [] },
+    locks: [],
+    decks: [{
+      id: deckId,
+      name: deckId,
+      level: 0,
+      facilityEnvelope: {
+        id: `${deckId}-envelope`,
+        archetype: 'station',
+        geometry: compileFacilityEnvelopeV1({ sections: [section], connections: [] }),
+      },
+      facilityAuthorship: {
+        kind: 'section-graph', compilerVersion: 1, sections: [section], connections: [],
+      },
+      structuralVoids: [], zonePolygons: [], rooms: [], doors: [], routes: [], junctions: [],
+      layers: [{
+        id: `${deckId}-layer`, role: 'structure', name: 'Structure', visible: true,
+        locked: false, opacity: 1, order: 0,
+        elements: [
+          { kind: 'envelope', id: `${deckId}-envelope` },
+          { kind: 'facilitySection', id: `${deckId}-section` },
+        ],
+      }],
+    }],
+  }
+}
+
 function routeBudgetContent(routeCount: number): MapDocumentV3Content {
   const sections = [
     { id: 'route-section-left', role: 'left', geometry: normalizeMultiPolygon(rectangle(0, 0, 8 * U, 1_000 * U)) },
@@ -488,12 +528,43 @@ function ownershipBudgetContent(
 describe('MapDocumentV3', () => {
   it('publishes frozen section-graph validator caps', () => {
     expect(FACILITY_VALIDATOR_V1).toEqual({
+      maxDecks: 16,
       maxRooms: 512,
       maxRoutes: 512,
       maxRoutePoints: 8_192,
       maxGeometryVertices: 32_768,
     })
     expect(Object.isFrozen(FACILITY_VALIDATOR_V1)).toBe(true)
+  })
+
+  it('rejects deck 17 before reading any deck element', () => {
+    const source = cloneFixture()
+    let deckReads = 0
+    source.decks = new Proxy(Array(17), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          deckReads += 1
+          throw new Error('deck element must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof source.decks
+
+    expect(() => createMapDocumentV3(source)).toThrow('facility-validator-cardinality-budget')
+    expect(deckReads).toBe(0)
+  })
+
+  it('charges route points across all section-graph decks to one traversal budget', () => {
+    const routes = [{ path: { points: Array(8_192) } }]
+    const decks = Array.from({ length: 4 }, () => ({
+      facilityAuthorship: { kind: 'section-graph', sections: [], connections: [] },
+      rooms: [],
+      routes,
+    }))
+
+    expect(() => preflightMapDocumentV3SectionGraphsV1({ decks })).toThrow(
+      'facility-validator-cardinality-budget',
+    )
   })
 
   it('rejects raw source 33 before reading any source or portal', () => {
@@ -763,6 +834,30 @@ describe('MapDocumentV3', () => {
 
     expect(Math.max(...pairEstimates)).toBeLessThan(FACILITY_COMPILER_V1.maxWorkUnits)
     expect(() => createMapDocumentV3(source)).toThrow('facility-compiler-work-budget')
+  })
+
+  it('shares one compiler budget across section-graph decks', { timeout: 20_000 }, () => {
+    const first = documentBudgetContent('budget-deck-a')
+    const second = documentBudgetContent('budget-deck-b')
+
+    expect(() => createMapDocumentV3(first)).not.toThrow()
+    expect(() => createMapDocumentV3(second)).not.toThrow()
+    expect(() => createMapDocumentV3({
+      ...first,
+      id: 'multi-deck-budget-document',
+      decks: [first.decks[0], second.decks[0]],
+    })).toThrow('facility-compiler-work-budget')
+  })
+
+  it('accepts a normal multi-deck section graph within document budgets', () => {
+    const first = documentBudgetContent('normal-deck-a', 8, 8)
+    const second = documentBudgetContent('normal-deck-b', 8, 8)
+
+    expect(() => createMapDocumentV3({
+      ...first,
+      id: 'normal-multi-deck-document',
+      decks: [first.decks[0], second.decks[0]],
+    })).not.toThrow()
   })
 
   it('meters endpoint raster work beyond individually legal compiler calls', { timeout: 10_000 }, () => {

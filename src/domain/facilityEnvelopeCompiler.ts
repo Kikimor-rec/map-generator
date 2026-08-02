@@ -60,6 +60,12 @@ interface PreparedFacilityCompiler {
   readonly bookkeepingBytes: number
 }
 
+interface FacilityCompilerAllocationPreflight {
+  readonly bounds: FacilityCompilerBounds
+  readonly area: number
+  readonly bookkeepingBytes: number
+}
+
 // Source bytes cover one copied reference plus one sort-workspace reference.
 // Each vertex conservatively reserves all simultaneous topology object graphs:
 // edges, grouped/filtered arrays and maps, sorted copies, coordinate sets/maps,
@@ -713,9 +719,9 @@ function buildFacilityUnionMaskV1(
   return union
 }
 
-function prepareFacilityCompilerV1(
+function preflightFacilityCompilerAllocationV1(
   input: FacilityCompilerInput,
-): PreparedFacilityCompiler {
+): FacilityCompilerAllocationPreflight {
   const preflight = preflightFacilityCompilerInputV1(input)
   const width = (preflight.maxX - preflight.minX) / FACILITY_COMPILER_V1.latticeUnits
   const height = (preflight.maxY - preflight.minY) / FACILITY_COMPILER_V1.latticeUnits
@@ -748,6 +754,13 @@ function prepareFacilityCompilerV1(
     height,
   }
 
+  return { bounds, area, bookkeepingBytes }
+}
+
+function prepareFacilityCompilerV1(
+  input: FacilityCompilerInput,
+  allocation = preflightFacilityCompilerAllocationV1(input),
+): PreparedFacilityCompiler {
   let sourceIndex = 0
   for (const source of input.sections) {
     assertSource(source, `sources[${sourceIndex}]`)
@@ -759,9 +772,9 @@ function prepareFacilityCompilerV1(
   }
 
   return {
-    bounds,
-    mask: buildFacilityUnionMaskV1(input, bounds, area),
-    bookkeepingBytes,
+    bounds: allocation.bounds,
+    mask: buildFacilityUnionMaskV1(input, allocation.bounds, allocation.area),
+    bookkeepingBytes: allocation.bookkeepingBytes,
   }
 }
 
@@ -977,17 +990,19 @@ function traceMask(
 
 export function validateFacilityCompilerInputV1(
   input: FacilityCompilerInput,
-  budget?: FacilityCompilerWorkBudgetV1,
+  budget = createFacilityCompilerWorkBudgetV1(),
 ): FacilityCompilerBounds {
-  if (budget) consumeFacilityCompilerWorkV1(budget, estimateFacilityCompilerWorkV1(input))
-  return prepareFacilityCompilerV1(input).bounds
+  const allocation = preflightFacilityCompilerAllocationV1(input)
+  consumeFacilityCompilerWorkV1(budget, estimateFacilityCompilerWorkV1(input))
+  return prepareFacilityCompilerV1(input, allocation).bounds
 }
 
 export function compileFacilityEnvelopeV1(
   input: FacilityCompilerInput,
   budget = createFacilityCompilerWorkBudgetV1(),
 ): MultiPolygon {
+  const allocation = preflightFacilityCompilerAllocationV1(input)
   consumeFacilityCompilerWorkV1(budget, estimateFacilityCompilerWorkV1(input))
-  const prepared = prepareFacilityCompilerV1(input)
+  const prepared = prepareFacilityCompilerV1(input, allocation)
   return traceMask(prepared.mask, prepared.bounds, prepared.bookkeepingBytes)
 }

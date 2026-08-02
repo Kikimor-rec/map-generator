@@ -402,7 +402,10 @@ src/
   `latticeUnits: 256`, `maxAxisCells: 4096`, `maxAreaCells: 4_194_304`,
   `maxLiveBytes: 32 * 1024 * 1024`, `maxPolygonsPerSource: 1`,
   `maxHolesPerPolygon: 1`, `maxSources: 32`,
-  `maxWorkUnits: 32 * 1024 * 1024`; `validateFacilityCompilerInputV1`, pure
+  `maxWorkUnits: 32 * 1024 * 1024`; public
+  `validateFacilityCompilerInputV1(input, budget?)` и
+  `compileFacilityEnvelopeV1(input, budget?)` создают fresh work budget при
+  omitted budget; `validateFacilityCompilerInputV1`, pure
   `estimateFacilityCompilerWorkV1`, `createFacilityCompilerWorkBudgetV1` и
   `compileFacilityEnvelopeV1`. Persisted V3 geometry remains `MultiPolygon`, and
   envelope-authored documents preserve general multipolygon/multi-hole geometry;
@@ -426,8 +429,9 @@ src/
   также делит один budget между всеми route classifications. Graph validation
   до connection/portal pair loops требует не более `32` sections+connections и
   не более `64` portals.
-- Frozen `FACILITY_VALIDATOR_V1` ограничивает только section-graph decks:
-  `maxRooms: 512`, `maxRoutes: 512`, `maxRoutePoints: 8_192` и
+- Frozen `FACILITY_VALIDATOR_V1` задаёт public V3 document cap `maxDecks: 16` и
+  ограничивает section-graph decks: `maxRooms: 512`, `maxRoutes: 512`,
+  `maxRoutePoints: 8_192` и
   `maxGeometryVertices: 32_768` для суммарных room/structural-void/route
   vertices. Length-only raw preflight выполняется в `createMapDocumentV3`,
   `parseMapDocumentV3` до Zod и direct validation до stable-ID flattening:
@@ -448,13 +452,17 @@ src/
   `P + S*(3E + 3V + 4Q + 3C + T) + (S*Q)*(4Q + T + 2P + S*Q)` units. Transition compiler
   calls списываются дополнительно; validation и dependency index используют
   тот же non-resettable aggregate budget также для internal/connection-only routes.
-  Remaining nested section-graph collection entries use one document-wide
-  cumulative `maxGeometryVertices` ceiling before normalization traversal. Every
+  Deck container entries and all nested section-graph collection entries use
+  one document-wide cumulative `maxGeometryVertices` ceiling before normalization traversal. Every
   facility source, envelope, structural-void, zone, and polygon-room
   `MultiPolygon` charges each polygon entry, hole entry, and outer/hole point to
   that same ceiling before descending. The ceiling also includes provenance
   stages, locks, zone adjacency constraints, room-port/door/junction route IDs,
   route metadata, layers, and pressure references.
+- `validateMapDocumentV3` создаёт один compiler work budget до deck loop и
+  передаёт его всем section-graph decks. Constructor/parser raw preflight
+  отклоняет deck 17 по длине до чтения deck element или Zod normalization;
+  migrated V2 documents проходят тот же public V3 cap после migration.
 - Эти bounds ограничивают synchronous compiler-v1 work. Async или worker
   compilation требует отдельного дизайна и не является частью V3 foundation.
 - Pure `migrateMapDocumentV2ToV3` задаёт route profile defaults:

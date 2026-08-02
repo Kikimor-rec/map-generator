@@ -278,6 +278,7 @@ describe('facility compiler v1 input contract', () => {
   it('rejects legal live storage when deterministic raster work is over budget', () => {
     const input = inputFor(rectangle(0, 0, 4_096 * U, 1_024 * U))
 
+    expect(() => validateFacilityCompilerInputV1(input)).toThrow('facility-compiler-work-budget')
     expect(() => compileFacilityEnvelopeV1(input)).toThrow('facility-compiler-work-budget')
   })
 
@@ -322,6 +323,16 @@ describe('facility compiler v1 input contract', () => {
     expect(estimateFacilityCompilerWorkV1(input)).toBe(72)
     expect(compileFacilityEnvelopeV1(input, budget).polygons).toHaveLength(1)
     expect(budget.remaining).toBe(FACILITY_COMPILER_V1.maxWorkUnits - 72)
+  })
+
+  it('rejects cumulative validation work with an explicit shared budget', () => {
+    const input = inputFor(rectangle(0, 0, 2_048 * U, 1_024 * U))
+    const budget = createFacilityCompilerWorkBudgetV1()
+
+    expect(() => validateFacilityCompilerInputV1(input, budget)).not.toThrow()
+    expect(() => validateFacilityCompilerInputV1(input, budget)).toThrow(
+      'facility-compiler-work-budget',
+    )
   })
 })
 

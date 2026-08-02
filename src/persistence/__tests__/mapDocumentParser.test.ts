@@ -858,6 +858,30 @@ describe('MapDocument version dispatch', () => {
     expect(sourceReads).toBe(0)
   })
 
+  it('rejects raw V3 deck 17 before Zod reads a deck element', () => {
+    const input = structuredClone(v3Fixture())
+    let deckReads = 0
+    input.decks = new Proxy(Array(17), {
+      get(target, property, receiver) {
+        if (typeof property === 'string' && /^\d+$/.test(property)) {
+          deckReads += 1
+          throw new Error('parser deck element must not be read')
+        }
+        return Reflect.get(target, property, receiver)
+      },
+    }) as typeof input.decks
+
+    const result = parseMapDocumentV3(input)
+    expect(result).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'boundary_error',
+        message: expect.stringContaining('facility-validator-cardinality-budget'),
+      })],
+    })
+    expect(deckReads).toBe(0)
+  })
+
   it('rejects raw V3 route-point cardinality before Zod reads a point', () => {
     const input = structuredClone(v3Fixture())
     let pointReads = 0

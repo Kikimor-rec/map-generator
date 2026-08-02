@@ -451,8 +451,10 @@ sum(each source bounding-cell area * source outer+hole edge count)
 
 Unsafe arithmetic or an exhausted aggregate budget rejects with
 `facility-compiler-work-budget` before topology or raster allocation. A direct
-compile creates a fresh budget. One section-graph validation budget is threaded
-through materialized-envelope compilation, section union, endpoint raster
+public validation or compile creates a fresh budget when its optional budget is
+omitted. One V3 document validation budget is created before the deck loop and
+threaded through every section-graph deck's materialized-envelope compilation,
+section union, endpoint raster
 validation, connection/section overlap, connection/connection overlap, and
 route-transition capsule compilation; nested helpers cannot reset it. Facility
 dependency indexing similarly shares one budget across route classifications.
@@ -463,6 +465,7 @@ The frozen section-graph validator contract is:
 
 ```ts
 FACILITY_VALIDATOR_V1 = {
+  maxDecks: 16,
   maxRooms: 512,
   maxRoutes: 512,
   maxRoutePoints: 8192,
@@ -470,21 +473,25 @@ FACILITY_VALIDATOR_V1 = {
 }
 ```
 
-The last cap aggregates room polygon/rectangle vertices, structural-void
-vertices, and route points per section-graph deck. Raw preflight runs at the
+`maxDecks` applies to every public V3 document, including a V2 document after
+migration. Deck 17 rejects by container length before any deck element getter,
+normalization, or Zod nested traversal. The last cap aggregates room
+polygon/rectangle vertices, structural-void vertices, and route points per
+section-graph deck. Raw preflight runs at the
 start of public construction, before V3 Zod parsing, and before direct
 validation stable-ID flattening. It reads the deck/authorship discriminator and
 array/ring lengths first: source 33 rejects before a source or portal is read,
 and compiler storage plus validator vertex totals reject before point-coordinate
-traversal. These caps do not apply to envelope-authored decks produced by V2
-migration. Missing, null, or wrong-type nested shapes defer to strict Zod
+traversal. The section-graph-specific caps do not apply to envelope-authored
+decks produced by V2 migration. Missing, null, or wrong-type nested shapes defer
+to strict Zod
 diagnostics at their exact paths; only property access that actually throws is
 reported as a root boundary error. Preflight treats sibling collections
 independently: a malformed source array, polygon outer ring, route path, route
 points, pressure field, or layer field cannot suppress a present array length
 that normalization or Zod will traverse.
-Other nested section-graph collection entries share one document-wide `32,768`
-ceiling before normalization so bounded room/route counts cannot hide unbounded
+The deck container and all nested section-graph collection entries share one
+document-wide `32,768` ceiling before normalization so bounded room/route counts cannot hide unbounded
 traversal. Every facility source, envelope, structural-void, forbidden-zone, and
 polygon-room `MultiPolygon` charges each polygon entry, hole entry, and outer/hole
 point before descending. Provenance stages, locks, zone adjacency constraints,

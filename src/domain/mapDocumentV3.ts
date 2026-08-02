@@ -161,6 +161,7 @@ export interface MapDocumentV3 extends Omit<MapDocumentV2, 'schemaVersion' | 'de
 export type MapDocument = MapDocumentV3
 
 export const FACILITY_VALIDATOR_V1 = Object.freeze({
+  maxDecks: 16,
   maxRooms: 512,
   maxRoutes: 512,
   maxRoutePoints: 8_192,
@@ -509,6 +510,10 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
   const addNested = (length: number, label: string): void => {
     nestedEntries = checkedValidatorCount(nestedEntries, length, label)
   }
+  if (deckCount > FACILITY_VALIDATOR_V1.maxDecks) {
+    failFacilityValidatorCardinality(`document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`)
+  }
+  addNested(deckCount, 'document deck entries')
   for (let deckIndex = 0; deckIndex < deckCount; deckIndex += 1) {
     const deckValue = decks[deckIndex]
     const deck = rawRecord(deckValue)
@@ -526,6 +531,7 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
         `deck ${deckIndex} facility graph exceeds compiler v1 cardinality`,
       )
     }
+    addNested(sourceCount, 'document nested entries')
 
     const rooms = rawArray(deck.rooms) ?? []
     const routes = rawArray(deck.routes) ?? []
@@ -535,6 +541,7 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     if (routes.length > FACILITY_VALIDATOR_V1.maxRoutes) {
       failFacilityValidatorCardinality(`deck ${deckIndex} has too many routes`)
     }
+    addNested(rooms.length + routes.length, 'document nested entries')
 
     const compilerSections = sections
       .map((source, sourceIndex) => rawCompilerLengthSource(
@@ -595,6 +602,7 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
       if (path !== undefined) {
         const points = rawArray(path.points)
         if (points !== undefined) {
+          addNested(points.length, 'document nested entries')
           routePoints += points.length
           if (!Number.isSafeInteger(routePoints) || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
             failFacilityValidatorCardinality(`deck ${deckIndex} route points exceed the validator limit`)
@@ -666,6 +674,7 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
     if (voids.length > Math.floor(FACILITY_VALIDATOR_V1.maxGeometryVertices / 3)) {
       failFacilityValidatorCardinality(`deck ${deckIndex} has too many structural voids`)
     }
+    addNested(voids.length, 'document nested entries')
     for (let voidIndex = 0; voidIndex < voids.length; voidIndex += 1) {
       const value = rawRecord(voids[voidIndex])
       if (value === undefined) continue
@@ -1842,7 +1851,10 @@ function validateLocksV3(document: MapDocumentV3): void {
   }
 }
 
-function validateSectionGraph(deck: MapDeckV3): void {
+function validateSectionGraph(
+  deck: MapDeckV3,
+  budget: FacilityCompilerWorkBudgetV1,
+): void {
   if (deck.facilityAuthorship.kind !== 'section-graph') {
     const assignedRoom = deck.rooms.find(room => room.facilitySectionId !== undefined)
     if (assignedRoom) {
@@ -1864,7 +1876,6 @@ function validateSectionGraph(deck: MapDeckV3): void {
       `deck ${deck.id} facility graph exceeds compiler v1 cardinality`,
     )
   }
-  const budget = createFacilityCompilerWorkBudgetV1()
   if (deck.zonePolygons.length > 0 || deck.rooms.some(room => room.zoneId !== undefined)) {
     throw new TypeError(`Section-graph deck ${deck.id} must not contain zones or room zone references`)
   }
@@ -1964,9 +1975,10 @@ function validateSectionGraph(deck: MapDeckV3): void {
 export function validateMapDocumentV3(document: MapDocumentV3): void {
   preflightMapDocumentV3SectionGraphsV1(document)
   assertUnique([document.id, ...document.decks.map(value => value.id)], 'document or deck id')
+  const budget = createFacilityCompilerWorkBudgetV1()
   for (const deck of document.decks) {
     assertUnique(mapDeckV3StableIds(deck), `stable id on deck ${deck.id}`)
-    validateSectionGraph(deck)
+    validateSectionGraph(deck, budget)
     validatePressureV3(deck)
     validateLayersV3(deck)
   }
