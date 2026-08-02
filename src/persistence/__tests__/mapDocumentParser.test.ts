@@ -319,6 +319,22 @@ function nestedRecord(value: unknown, path: readonly (string | number)[]): Recor
   return current as Record<string, unknown>
 }
 
+function largeEnvelopeV2Input(): Record<string, unknown> {
+  const input = fixtureRecord()
+  const tags = Array<string>(524_289).fill('x')
+  tags[0] = 'a'
+  tags[tags.length - 1] = 'z'
+  nestedRecord(input, ['decks', 0, 'rooms', 0]).tags = tags
+  return input
+}
+
+function expectLargeTags(document: MapDocumentV3): void {
+  const tags = document.decks[0].rooms[0].tags
+  expect(tags).toHaveLength(524_289)
+  expect(tags[0]).toBe('a')
+  expect(tags[tags.length - 1]).toBe('z')
+}
+
 function isUpgradedVersionPath(path: string): boolean {
   return path === '$.schemaVersion' || /^\$\.decks\[\d+\]\.pressure\.version$/.test(path)
 }
@@ -1098,6 +1114,94 @@ describe('MapDocument version dispatch', () => {
     assertPreservedTreeIsIdentityDisjoint(versionSpecific.document, dispatched.document)
   })
 
+  it('round-trips a large envelope-authored document below the JSON text cap', () => {
+    const input = largeEnvelopeV2Input()
+    const compactV2Json = JSON.stringify(input)
+    expect(compactV2Json.length).toBeLessThan(MAX_MAP_DOCUMENT_JSON_CHARACTERS)
+
+    const parsedV2 = parseMapDocumentV2(input)
+    expect(parsedV2.ok).toBe(true)
+    if (!parsedV2.ok) throw new Error(JSON.stringify(parsedV2.diagnostics))
+
+    const migrated = migrateMapDocumentV2ToV3(parsedV2.document)
+    expectLargeTags(migrated)
+
+    const serialized = serializeMapDocumentV3(migrated)
+    expect(serialized.length).toBeLessThan(MAX_MAP_DOCUMENT_JSON_CHARACTERS)
+
+    const versionSpecific = parseMapDocumentV3Json(serialized)
+    expect(versionSpecific.ok).toBe(true)
+    if (!versionSpecific.ok) throw new Error(JSON.stringify(versionSpecific.diagnostics))
+    expectLargeTags(versionSpecific.document)
+
+    const generic = parseMapDocumentJson(serialized)
+    expect(generic.ok).toBe(true)
+    if (!generic.ok) throw new Error(JSON.stringify(generic.diagnostics))
+    expectLargeTags(generic.document)
+  }, 30_000)
+
+  it.each([
+    ['V2', () => fixtureRecord()],
+    ['V3', () => structuredClone(v3Fixture()) as unknown as Record<string, unknown>],
+  ] as const)('dispatches %s from one detached top-level snapshot', (_label, createInput) => {
+    const input = createInput()
+    const first = {
+      format: input.format,
+      schemaVersion: input.schemaVersion,
+      decks: input.decks,
+    }
+    const reads = { format: 0, schemaVersion: 0, decks: 0 }
+    const second = {
+      format: 'changed-format',
+      schemaVersion: 99,
+      decks: Array(17),
+    }
+    for (const property of ['format', 'schemaVersion', 'decks'] as const) {
+      Object.defineProperty(input, property, {
+        enumerable: true,
+        get() {
+          reads[property] += 1
+          return reads[property] === 1 ? first[property] : second[property]
+        },
+      })
+    }
+
+    const result = parseMapDocument(input)
+    expect(result.ok).toBe(true)
+    expect(reads).toEqual({ format: 1, schemaVersion: 1, decks: 1 })
+    if (!result.ok) throw new Error(JSON.stringify(result.diagnostics))
+    expect(result.document.decks).toHaveLength((first.decks as unknown[]).length)
+  })
+
+  it('contains cyclic materialized input as a bounded diagnostic', () => {
+    const cyclic = structuredClone(v3Fixture()) as unknown as Record<string, unknown>
+    cyclic.cycle = cyclic
+    expect(parseMapDocument(cyclic)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        message: expect.stringContaining('cycle'),
+      })],
+    })
+  })
+
+  it('contains over-depth materialized input as a bounded diagnostic', () => {
+    const deep = structuredClone(v3Fixture()) as unknown as Record<string, unknown>
+    let current = deep
+    for (let depth = 0; depth < 258; depth += 1) {
+      const next: Record<string, unknown> = {}
+      current.extra = next
+      current = next
+    }
+    expect(parseMapDocument(deep)).toEqual({
+      ok: false,
+      diagnostics: [expect.objectContaining({
+        code: 'semantic_validation',
+        message: expect.stringContaining('nesting limit'),
+      })],
+    })
+  })
+
   it('migrates 16 detached V2 decks and rejects deck 17 at the V3 boundary', () => {
     const atLimit = v2DeckLimitFixture(16)
     const migrated = migrateMapDocumentV2ToV3(atLimit)
@@ -1255,8 +1359,9 @@ describe('MapDocument version dispatch', () => {
     expect(result.document.decks).toHaveLength(17)
   })
 
-  it('contains hostile generic dispatch access and reads only dispatch fields', () => {
+  it('contains hostile generic snapshot access without Proxy structural guarantees', () => {
     const hostileGetter = Object.defineProperty({}, 'format', {
+      enumerable: true,
       get() {
         throw new Error('hostile dispatch getter')
       },
@@ -1279,9 +1384,13 @@ describe('MapDocument version dispatch', () => {
     reads.length = 0
     expect(parseMapDocument(hostileProxy)).toEqual({
       ok: false,
-      diagnostics: [{ code: 'boundary_error', path: [], message: 'hostile dispatch proxy' }],
+      diagnostics: [{
+        code: 'unsupported_format',
+        path: ['format'],
+        message: 'Unsupported map document format: undefined',
+      }],
     })
-    expect(reads).toEqual(['format', 'schemaVersion'])
+    expect(reads).toEqual([])
   })
 
   it('returns the exact unsupported-version diagnostic', () => {

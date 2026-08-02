@@ -453,8 +453,9 @@ src/
   construction доступен только через internal domain path и не экспортируется
   public `src/domain` barrel.
   Envelope-authored migrated V2 decks не ограничиваются section-graph-specific
-  nested/entity/work caps, но после migration подчиняются общему V3
-  `maxDecks: 16`.
+  nested/entity/work caps или internal snapshot-entry ceiling, но после migration
+  подчиняются общему V3 `maxDecks: 16`; для untrusted envelope-authored
+  persistence resource boundary остаётся public JSON text limit.
 - Endpoint throat helper до двух raster allocations дополнительно списывает
   `mask area * (section edges + connection edges + 1)` units: две
   point-in-ring rasterizations и один full-mask overlap scan. Для route с `S`
@@ -463,13 +464,14 @@ src/
   `P + S*(3E + 3V + 4Q + 3C + T) + (S*Q)*(4Q + T + 2P + S*Q)` units. Transition compiler
   calls списываются дополнительно; validation и dependency index используют
   тот же non-resettable aggregate budget также для internal/connection-only routes.
-  Deck container entries and all nested section-graph collection entries use
-  one document-wide cumulative `maxGeometryVertices` ceiling before normalization traversal. Every
+  Only section-graph deck container and nested collection entries use one
+  document-wide cumulative `maxGeometryVertices` ceiling before normalization traversal. Every
   facility source, envelope, structural-void, zone, and polygon-room
   `MultiPolygon` charges each polygon entry, hole entry, and outer/hole point to
   that same ceiling before descending. The ceiling also includes provenance
   stages, locks, zone adjacency constraints, room-port/door/junction route IDs,
-  route metadata, layers, and pressure references.
+  route metadata, layers, and pressure references. Envelope-authored decks do not
+  consume this traversal ceiling.
 - `validateMapDocumentV3` создаёт один compiler work budget до deck loop и
   передаёт его всем section-graph decks. Constructor/parser raw preflight
   отклоняет deck 17 по длине до чтения deck element или Zod normalization;

@@ -572,10 +572,9 @@ function errorMessage(error: unknown): string {
   }
 }
 
-/** Parses already materialized plain JSON-compatible V2 data. */
-export function parseMapDocumentV2(input: unknown): ParseResult {
+function parseMapDocumentV2FromSnapshot(snapshot: unknown): ParseResult {
   try {
-    const parsed = mapDocumentV2Schema.safeParse(input)
+    const parsed = mapDocumentV2Schema.safeParse(snapshot)
     if (!parsed.success) {
       return { ok: false, diagnostics: zodDiagnostics(parsed.error) }
     }
@@ -596,7 +595,31 @@ export function parseMapDocumentV2(input: unknown): ParseResult {
   } catch (error) {
     return {
       ok: false,
-      diagnostics: [{ code: 'boundary_error', path: [], message: errorMessage(error) }],
+      diagnostics: [{
+        code: error instanceof MapDocumentV3BoundaryAccessError
+          ? 'boundary_error'
+          : 'semantic_validation',
+        path: [],
+        message: errorMessage(error),
+      }],
+    }
+  }
+}
+
+/** Parses already materialized plain JSON-compatible V2 data. */
+export function parseMapDocumentV2(input: unknown): ParseResult {
+  try {
+    return parseMapDocumentV2FromSnapshot(snapshotMapDocumentV3(input, false))
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{
+        code: error instanceof MapDocumentV3BoundaryAccessError
+          ? 'boundary_error'
+          : 'semantic_validation',
+        path: [],
+        message: errorMessage(error),
+      }],
     }
   }
 }
@@ -629,26 +652,7 @@ function oversizedJsonDiagnostic(
     : undefined
 }
 
-function parseMapDocumentV3ReadOnce(
-  input: unknown,
-  rootValues?: ReadonlyMap<string, unknown>,
-): MapDocumentParseResult {
-  let snapshot: unknown
-  try {
-    snapshot = snapshotMapDocumentV3(input, rootValues)
-  } catch (error) {
-    return {
-      ok: false,
-      diagnostics: [{
-        code: error instanceof MapDocumentV3BoundaryAccessError
-          ? 'boundary_error'
-          : 'semantic_validation',
-        path: [],
-        message: errorMessage(error),
-      }],
-    }
-  }
-
+function parseMapDocumentV3FromSnapshot(snapshot: unknown): MapDocumentParseResult {
   let parsed: ReturnType<typeof mapDocumentV3Schema.safeParse>
   try {
     parsed = mapDocumentV3Schema.safeParse(snapshot)
@@ -677,7 +681,20 @@ function parseMapDocumentV3ReadOnce(
 
 /** Parses already materialized plain JSON-compatible V3 data. */
 export function parseMapDocumentV3(input: unknown): MapDocumentParseResult {
-  return parseMapDocumentV3ReadOnce(input)
+  try {
+    return parseMapDocumentV3FromSnapshot(snapshotMapDocumentV3(input))
+  } catch (error) {
+    return {
+      ok: false,
+      diagnostics: [{
+        code: error instanceof MapDocumentV3BoundaryAccessError
+          ? 'boundary_error'
+          : 'semantic_validation',
+        path: [],
+        message: errorMessage(error),
+      }],
+    }
+  }
 }
 
 export function parseMapDocumentV3Json(text: string): MapDocumentParseResult {
@@ -696,7 +713,8 @@ export function parseMapDocumentV3Json(text: string): MapDocumentParseResult {
 /** Dispatches already materialized plain JSON-compatible document data. */
 export function parseMapDocument(input: unknown): MapDocumentParseResult {
   try {
-    const candidate = input as {
+    const snapshot = snapshotMapDocumentV3(input)
+    const candidate = snapshot as {
       readonly format?: unknown
       readonly schemaVersion?: unknown
       readonly decks?: unknown
@@ -714,10 +732,7 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
       }
     }
     if (schemaVersion === MAP_DOCUMENT_V3_SCHEMA_VERSION) {
-      return parseMapDocumentV3ReadOnce(input, new Map<string, unknown>([
-        ['format', format],
-        ['schemaVersion', schemaVersion],
-      ]))
+      return parseMapDocumentV3FromSnapshot(snapshot)
     }
     if (schemaVersion === MAP_DOCUMENT_V2_SCHEMA_VERSION) {
       const decks = candidate.decks
@@ -731,7 +746,7 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
           }],
         }
       }
-      const parsed = parseMapDocumentV2(input)
+      const parsed = parseMapDocumentV2FromSnapshot(snapshot)
       if (!parsed.ok) return parsed
       try {
         return { ok: true, document: migrateMapDocumentV2ToV3(parsed.document) }
@@ -753,7 +768,13 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
   } catch (error) {
     return {
       ok: false,
-      diagnostics: [{ code: 'boundary_error', path: [], message: errorMessage(error) }],
+      diagnostics: [{
+        code: error instanceof MapDocumentV3BoundaryAccessError
+          ? 'boundary_error'
+          : 'semantic_validation',
+        path: [],
+        message: errorMessage(error),
+      }],
     }
   }
 }

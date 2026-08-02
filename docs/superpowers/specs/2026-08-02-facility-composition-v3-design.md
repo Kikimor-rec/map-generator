@@ -508,13 +508,18 @@ an internal module path and is not part of the public domain barrel. Preflight t
 independently: a malformed source array, polygon outer ring, route path, route
 points, pressure field, or layer field cannot suppress a present array length
 that normalization or Zod will traverse.
-The deck container and all nested section-graph collection entries share one
+Only section-graph deck container and nested collection entries share one
 document-wide `32,768` ceiling before normalization so bounded room/route counts cannot hide unbounded
 traversal. Every facility source, envelope, structural-void, forbidden-zone, and
 polygon-room `MultiPolygon` charges each polygon entry, hole entry, and outer/hole
 point before descending. Provenance stages, locks, zone adjacency constraints,
 room-port/door/junction route IDs, route metadata, layer elements, and pressure
-references consume the same ceiling.
+references consume the same ceiling. Envelope-authored documents have no lower
+universal snapshot-entry cap: their untrusted persistence resource boundary is
+the public `16 * 1024 * 1024` character JSON text limit. Materialized generic
+dispatch creates one detached snapshot, reads `format`, `schemaVersion`, and
+`decks` from it, and passes that same snapshot to the selected trusted strict
+parser.
 
 Endpoint throat validation consumes its normal compiler estimate, then before
 allocating its two independent masks consumes an additional exact conservative

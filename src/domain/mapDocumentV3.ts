@@ -739,7 +739,6 @@ export function preflightMapDocumentV3SectionGraphsV1(input: unknown): void {
   }
 }
 
-const SNAPSHOT_MAX_ENTRIES = FACILITY_VALIDATOR_V1.maxGeometryVertices * 16
 const SNAPSHOT_MAX_DEPTH = 256
 
 /** Internal marker separating hostile access from deliberate validation failure. */
@@ -759,14 +758,14 @@ export class MapDocumentV3BoundaryAccessError extends TypeError {
 /** Internal read-once boundary. The memoized hostile-source view never escapes. */
 export function snapshotMapDocumentV3(
   input: unknown,
-  rootValues?: ReadonlyMap<string, unknown>,
+  preflightSectionGraphs = true,
 ): unknown {
   if (input === null || typeof input !== 'object') return input
 
   const cache = new WeakMap<object, Map<PropertyKey, unknown>>()
   const views = new WeakMap<object, object>()
   const clones = new WeakMap<object, object>()
-  let entries = 0
+  const activeClones = new WeakSet<object>()
 
   const boundary = <T>(readValue: () => T): T => {
     try {
@@ -784,11 +783,6 @@ export function snapshotMapDocumentV3(
       cache.set(source, values)
     }
     if (values.has(property)) return values.get(property)
-    if (source === input && typeof property === 'string' && rootValues?.has(property)) {
-      const value = rootValues.get(property)
-      values.set(property, value)
-      return value
-    }
     const value = boundary(() => {
       if (isArray(source) && property === 'length') return (source as unknown[]).length
       const descriptor = Object.getOwnPropertyDescriptor(source, property)
@@ -820,22 +814,19 @@ export function snapshotMapDocumentV3(
     views.set(source, proxy)
     return proxy
   }
-  const charge = (count: number): void => {
-    entries += count
-    if (!Number.isSafeInteger(entries) || entries > SNAPSHOT_MAX_ENTRIES) {
-      failFacilityValidatorCardinality('document snapshot exceeds the traversal limit')
-    }
-  }
   const clone = (source: unknown, depth: number): unknown => {
     if (source === null || typeof source !== 'object') return source
     if (depth > SNAPSHOT_MAX_DEPTH) {
       failFacilityValidatorCardinality('document snapshot exceeds the nesting limit')
     }
+    if (activeClones.has(source)) {
+      failFacilityValidatorCardinality('document snapshot contains a cycle')
+    }
     const existing = clones.get(source)
     if (existing !== undefined) return existing
+    activeClones.add(source)
     if (isArray(source)) {
       const length = readOnce(source, 'length') as number
-      charge(length)
       const result = new Array(length)
       clones.set(source, result)
       for (let index = 0; index < length; index += 1) {
@@ -843,17 +834,18 @@ export function snapshotMapDocumentV3(
         const enumerable = boundary(() => Object.prototype.propertyIsEnumerable.call(source, key))
         if (enumerable) result[index] = clone(readOnce(source, key), depth + 1)
       }
+      activeClones.delete(source)
       return result
     }
     const keys = boundary(() => Object.keys(source))
-    charge(keys.length)
     const result = Object.create(null) as Record<string, unknown>
     clones.set(source, result)
     for (const key of keys) result[key] = clone(readOnce(source, key), depth + 1)
+    activeClones.delete(source)
     return result
   }
 
-  preflightMapDocumentV3SectionGraphsV1(readView(input))
+  if (preflightSectionGraphs) preflightMapDocumentV3SectionGraphsV1(readView(input))
   return clone(input, 0)
 }
 
