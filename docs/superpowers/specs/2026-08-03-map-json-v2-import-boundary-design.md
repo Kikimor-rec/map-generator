@@ -116,13 +116,110 @@ evidence are validated transport-only review data and are intentionally not
 persisted by this document-only API. The no-loss guarantee applies to canonical
 facility and tactical semantics, not transport-only review metadata.
 
-`ttrpgMetrics` independently declares the exact required and optional metric
-field set currently defined by the V1 `TTRPGMetrics` contract. It does not alias
-that interface. `candidateSelection` independently declares schema version `2`,
-evaluator `grid-candidate-v2`, master/selected seeds, candidate counts, selected
-index, Pareto rank, balanced score, the three numeric objectives, and reason
-codes. Slice 1B must version the transport if its producer needs a metric outside
-this frozen V2 field set.
+The metadata contract is frozen below and does not change when V1 metadata types
+change. All numeric metadata values are finite. Fields named `Count`, counts,
+indexes, ranks, and candidate totals are non-negative safe integers. Percent,
+ratio, score, duration, and distance fields otherwise retain their current
+unbounded finite-number wire semantics; semantic validation remains outside the
+importer. Strings are non-empty semantic strings unless a closed union is shown.
+
+```ts
+interface MapJSONV2Meta {
+  name: string
+  archetype: 'ship' | 'station' | 'outpost'
+  subtype: string
+  sizeTier: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+  seed: string
+  generatedAt: string
+  tags: string[]
+  ttrpgMetrics: MapJSONV2TTRPGMetrics
+  candidateSelection?: MapJSONV2CandidateSelection
+}
+
+interface MapJSONV2TTRPGMetrics {
+  totalRooms: number
+  totalConnectors: number
+  estimatedCombatEncounters: number
+  estimatedExplorationMinutes: number
+  keyLocations: number
+  hiddenAreas: number
+  playabilityStatus?: 'pass' | 'warning' | 'error'
+  connectedRoomPercent?: number
+  isolatedRooms?: number
+  loopCount?: number
+  deadEndRatio?: number
+  corridorDeadEndCount?: number
+  junctionCount?: number
+  maxJunctionDegree?: number
+  averageCorridorTurns?: number
+  criticalReachability?: number
+  reachableRoomPairPercent?: number
+  alternateRoutePairPercent?: number
+  alternateRoutePairCandidateCount?: number
+  entryBasis?: 'provided' | 'inferred' | 'fallback-first-room' | 'none'
+  circulationCycleRank?: number
+  averageRoomRouteDistance?: number | null
+  longestRoomRouteDistance?: number | null
+  criticalRoomPairPathDistance?: number | null
+  averageEntryToCriticalDistance?: number | null
+  zoneTransitionCount?: number
+  playabilityViolationCodes?: string[]
+  throughRoomCount?: number
+  circulationHubRoomCount?: number
+  aestheticStatus?: 'pass' | 'warning' | 'error'
+  aestheticViolationCodes?: string[]
+  hullUtilizationPercent?: number
+  corridorTurnRatio?: number
+  clusteredJunctionPairs?: number
+  ambiguousDoorCount?: number
+  doorMetadataMismatchCount?: number
+  facilityStructureStatus?: 'pass' | 'warning' | 'error'
+  facilityStructureViolationCodes?: string[]
+  hullComponentCount?: number
+  structuralVoidCount?: number
+  structuralVoidCollisionCount?: number
+  hullAspectRatio?: number
+  hullSymmetryPercent?: number
+  silhouetteFitScore?: number
+  pressureStatus?: 'pass' | 'warning' | 'error'
+  pressureViolationCodes?: string[]
+  airlockRoomCount?: number
+  validAirlockRoomCount?: number
+  exteriorAirlockRoomCount?: number
+  internalAirlockRoomCount?: number
+  pressureBoundaryDoorCount?: number
+  invalidPressureDoorCount?: number
+  exteriorHatchCount?: number
+  unresolvedExteriorHatchCount?: number
+  pressureCompartmentCount?: number
+  interlockGroupCount?: number
+  invalidInterlockGroupCount?: number
+}
+
+interface MapJSONV2CandidateSelection {
+  schemaVersion: 2
+  evaluatorVersion: 'grid-candidate-v2'
+  masterSeed: string
+  requestedCandidates: number
+  evaluatedCandidates: number
+  passedCandidates: number
+  rejectedCandidates: number
+  selectedSeed: string
+  selectedIndex: number
+  paretoRank: number
+  balancedScore: number
+  objectives: {
+    routeClarity: number
+    hullUseFit: number
+    ttrpgChoice: number
+  }
+  reasonCodes: string[]
+}
+```
+
+All metadata objects are strict. Nullable distance fields accept only finite
+numbers or `null`; no other metric is nullable. Slice 1B must version the
+transport if its producer needs a field outside this frozen set.
 
 `generatorVersion` is explicit so importing software never substitutes its own
 current generator version for the producer version.
@@ -142,7 +239,7 @@ constraints remain semantic domain validation, not alternate unit systems.
 
 Every V2 deck explicitly supplies:
 
-- `id`, `name`, and integer `level`;
+- `id`, `name`, and safe-integer `level`;
 - a facility envelope record with `id`, archetype, and `MultiPolygon` geometry;
 - `facilityAuthorship`;
 - arrays for structural voids, zone polygons, rooms, doors, routes, junctions,
@@ -153,6 +250,11 @@ The nested DTOs use the normative field matrix below and remain independently
 declared transport types. Unless marked optional with `?`, every field is
 required. Every object in the matrix is strict.
 
+`geometry integer` means a safe integer. `positive geometry integer` means a
+safe integer greater than zero. `normalized offset` means a finite number in the
+closed interval `[0, 1]`; it is dimensionless and is not a geometry-unit value.
+`finite non-negative` means a finite number greater than or equal to zero.
+
 | Record | Exact fields |
 |--------|--------------|
 | `IntPoint` | `x: safe integer`, `y: safe integer` |
@@ -160,31 +262,31 @@ required. Every object in the matrix is strict.
 | `MultiPolygon` | `polygons: Polygon[>=1]` |
 | `FacilityEnvelope` | `id`, `archetype`, `geometry` |
 | `StructuralVoid` | `id`, `kind`, `geometry`, `traversable`, `visibleToPlayer` |
-| `ZoneAdjacency` | `kind: require/prefer/avoid`, `targetRole`, `weight?` |
+| `ZoneAdjacency` | `kind: require/prefer/avoid`, `targetRole`, `weight?: finite non-negative` |
 | `ZonePolygon` | `id`, `role`, `geometry`, `adjacencyConstraints` |
 | `Section` | `id`, `role`, `geometry`, `pressureCompartmentId?` |
-| `Portal` | `id`, `sectionId`, `position`, `width`, `pressureBoundary`, `pressureRole?`, `fromCompartmentId?`, `toCompartmentId?`, `accessRole?` |
+| `Portal` | `id`, `sectionId`, `position`, `width: positive geometry integer`, `pressureBoundary`, `pressureRole?`, `fromCompartmentId?`, `toCompartmentId?`, `accessRole?` |
 | `Connection` | `id`, `kind`, `geometry`, `pressureCompartmentId?`, `from`, `to` |
-| `RectRoomGeometry` | `kind: rect`, `x`, `y`, `width`, `height` |
+| `RectRoomGeometry` | `kind: rect`, `x/y: geometry integer`, `width/height: positive geometry integer` |
 | `PolygonRoomGeometry` | `kind: polygon`, `geometry` |
-| `RoomPort` | `id`, `side`, `offset`, `mode`, `routeIds`, `doorId?` |
+| `RoomPort` | `id`, `side`, `offset: normalized offset`, `mode`, `routeIds`, `doorId?` |
 | `Room` | `id`, `type`, `name`, `geometry`, `ports`, `zoneId?`, `exterior`, `tags`, `circulationRole?`, `pressureCompartmentId?`, `facilitySectionId?` |
 | `Door` | `id`, `roomId`, `portId`, `semantic`, `routeIds`, `pressureBoundary`, `pressureRole?`, `interlockGroupId?`, `fromCompartmentId?`, `toCompartmentId?`, `exterior` |
 | `RoomPortAnchor` | `kind: roomPort`, `roomId`, `portId` |
 | `DoorAnchor` | `kind: door`, `roomId`, `doorId` |
 | `JunctionAnchor` | `kind: junction`, `junctionId` |
-| `CorridorPointAnchor` | `kind: corridorPoint`, `corridorId`, `segmentId`, `offset`, `sourcePointId?` |
+| `CorridorPointAnchor` | `kind: corridorPoint`, `corridorId`, `segmentId`, `offset: normalized offset`, `sourcePointId?` |
 | `FreeAnchor` | `kind: free`, `position` |
 | `RoutePathPoint` | `id`, `position`, `locked` |
-| `RoutePath` | `kind: orthogonal`, `points`, `segmentIds` |
+| `RoutePath` | `kind: orthogonal`, `points[>=2]`, `segmentIds` |
 | `RouteProfile` | `version: 1`, `purpose`, `traversalMode`, `exposure`, `accessRole?`, `hazardRoles`, `scenarioRoles` |
-| `Route` | `id`, `kind`, `layerId`, `width`, `clearance`, `startAnchor`, `endAnchor`, `path`, `linkedRouteIds`, `profile` |
+| `Route` | `id`, `kind`, `layerId`, `width: positive geometry integer`, `clearance: non-negative geometry integer`, `startAnchor`, `endAnchor`, `path`, `linkedRouteIds`, `profile` |
 | `Junction` | `id`, `kind`, `position`, `routeIds` |
 | `PressureCompartment` | `id`, `label`, `kind`, `nominalState`, `roomIds`, `facilitySectionIds`, `facilityConnectionIds` |
 | `PressureInterlockGroup` | `id`, `chamberRoomId`, `innerDoorIds`, `outerDoorId?` |
 | `PressureTopology` | `version: 2`, `outsideCompartmentId`, `externalEnvironment`, `compartments`, `exteriorHatchDoorIds`, `interlockGroups` |
 | `LayerElement` | `kind`, `id` |
-| `Layer` | `id`, `role`, `name`, `visible`, `locked`, `opacity`, `order`, `elements` |
+| `Layer` | `id`, `role`, `name`, `visible`, `locked`, `opacity: finite [0,1]`, `order: geometry integer`, `elements` |
 
 Closed values match V3 wire semantics: archetype is ship/station/outpost; wall
 side is north/east/south/west; port mode is fixed/sliding; junction kind is
@@ -192,8 +294,15 @@ T/X/hub/airlock-chamber; connection kind is sealed-neck/covered-link/
 exposed-link/buried-link; exposure is interior/covered/exposed/buried; pressure
 roles, compartment kinds, nominal states, external environment, and layer
 element kinds use their existing closed V3 literals. Semantic strings such as
-room type, role, route kind, purpose, and traversal mode must be non-empty and
-trimmed where the domain requires stable semantic values.
+room type, role, route kind, purpose, and traversal mode accept and preserve
+surrounding whitespace when they contain at least one non-whitespace character.
+Stable IDs are non-empty and must equal their trimmed value, so leading or
+trailing whitespace is rejected.
+
+The deck array contains at least one entry. Route path
+`segmentIds.length === points.length - 1` is a semantic invariant enforced by
+the V3 constructor; schema validation still requires both arrays and at least
+two points. Collection ceilings remain the existing V3 limits described below.
 
 Every canonical identity is explicit, including document, deck, envelope,
 structural-void, zone, section, connection, portal, room, room-port, door,
@@ -277,28 +386,35 @@ Dispatch is exact:
 
 No second V1 schema or conversion implementation is permitted.
 
-On successful V2 import, provenance records source `map-json-v2`, source version
-`2.0.0`, source metadata, and `generated-map-import` version `2`. Generated V2
-transport does not carry editor locks, so the importer supplies an empty lock
-array. On V1 import, existing compatibility, repair, and provenance stages are
-retained unchanged. Pure migration adds V3 domain defaults but does not add a
-provenance stage.
+On successful V2 import, mapping is exact: `documentId` becomes document `id`;
+root `generatorVersion` and metadata `archetype` become their document fields;
+provenance receives `source: "map-json-v2"`, `sourceVersion: "2.0.0"`, `seed`,
+`subtype`, `sizeTier`, `generatedAt`, and one `generated-map-import` stage with
+version `2`. No other metadata is mapped. Generated V2 transport does not carry
+editor locks, so the importer supplies an empty lock array. On V1 import,
+existing compatibility, repair, and provenance stages are retained unchanged.
+Pure migration adds V3 domain defaults but does not add a provenance stage.
 
 ## Strictness, Bounds, And Diagnostics
 
-Every V2 object schema is recursively strict. Unknown properties are errors at
-their exact source paths. V1 schemas and their permissive metadata behavior are
-unchanged.
+The outer dispatch envelope is strict for all three formats and contains exactly
+`format` and `map`. Every V2 payload object schema is recursively strict. Unknown
+properties are errors at their exact source paths. V1 payload schemas and their
+permissive metadata behavior are unchanged.
 
 The API accepts materialized plain JSON-compatible data, normally received
 through structured clone. It does not accept JSON text, so the document JSON
 character limit does not apply. It makes no hostile Proxy `ownKeys` or descriptor
 CPU/allocation guarantee.
 
-Before recursive schema parsing, V2 performs the same cheap top-level and
-section-graph length checks required by the V3 constructor where those lengths
-can be observed from ordinary materialized data. After mapping, the V3
-constructor remains authoritative for `FACILITY_VALIDATOR_V1` and
+After strict outer dispatch selects `map-json-v2`, the importer creates exactly
+one detached snapshot of the payload. Snapshot access failures become root
+`boundary_error` diagnostics. Cheap top-level and section-graph length checks
+run against that snapshot before recursive V2 schema parsing, and strict parsing
+consumes the same snapshot. Stateful ordinary getters therefore cannot present
+different values to preflight and parsing. Oversized observable collections are
+rejected before their elements are traversed. After mapping, the V3 constructor
+remains authoritative for `FACILITY_VALIDATOR_V1` and
 `FACILITY_COMPILER_V1` deck, source, room, route, route-point, traversal,
 geometry-vertex, live-storage, and work ceilings. Conversion does not reset
 domain compiler budgets or weaken constructor validation. Budget exhaustion is
@@ -312,8 +428,9 @@ structured-data API.
 
 Diagnostic rules are:
 
-- discriminator and schema failures use exact transport paths rooted at
-  `$.map`;
+- discriminator failures use `$.format`, missing payload uses `$.map`, outer
+  unknown keys use their outer paths, and payload schema failures are rooted
+  below `$.map`;
 - unknown fields remain distinguishable as strict-schema failures;
 - constructor, compiler, migration, and cross-reference failures use root path
   `$` and preserve the stable domain error code or entity-bearing message;
@@ -366,6 +483,16 @@ Tests are written before implementation and cover:
     intentional dropping of transport-only review metadata are pinned.
 15. Every malformed input case is contained by the public result union and does
     not throw or return a partial document.
+16. Table-driven metadata tests cover every required field, every optional and
+    nullable metric, closed status unions, candidate-selection integer fields,
+    and unknown metadata keys.
+17. Scalar boundary tests cover normalized offsets, positive dimensions and
+    widths, non-negative clearance and adjacency weight, layer opacity/order,
+    safe integers, and route point/segment cardinality.
+18. Dispatch diagnostics pin `$.format`, `$.map`, strict outer unknown keys, and
+    nested payload paths separately.
+19. One-snapshot tests prove stateful ordinary getters are read once and
+    oversized collections reject before element traversal.
 
 Focused tests run with the existing generated-map importer, V2-to-V3 migration,
 V3 document, and V3 persistence suites. The repository gate remains
