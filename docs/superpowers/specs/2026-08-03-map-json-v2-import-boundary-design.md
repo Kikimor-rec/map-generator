@@ -407,14 +407,16 @@ through structured clone. It does not accept JSON text, so the document JSON
 character limit does not apply. It makes no hostile Proxy `ownKeys` or descriptor
 CPU/allocation guarantee.
 
-After strict outer dispatch selects `map-json-v2`, the importer creates exactly
-one detached snapshot of the payload. Snapshot access failures become root
-`boundary_error` diagnostics. Cheap top-level and section-graph length checks
-run against that snapshot before recursive V2 schema parsing, and strict parsing
-consumes the same snapshot. Stateful ordinary getters therefore cannot present
-different values to preflight and parsing. Oversized observable collections are
-rejected before their elements are traversed. After mapping, the V3 constructor
-remains authoritative for `FACILITY_VALIDATOR_V1` and
+After strict outer dispatch selects `map-json-v2`, one importer-private read-once
+snapshot operation materializes the payload. While materializing each known
+bounded array, it checks the cached array length before reading any element.
+Snapshot access failures become root diagnostics whose message starts with
+`boundary_error:`. Recursive V2
+schema parsing consumes the resulting detached snapshot without rereading the
+source. Stateful ordinary getters therefore cannot present different values to
+preflight and parsing, and oversized observable collections reject before their
+elements are traversed. After mapping, the V3 constructor remains authoritative
+for `FACILITY_VALIDATOR_V1` and
 `FACILITY_COMPILER_V1` deck, source, room, route, route-point, traversal,
 geometry-vertex, live-storage, and work ceilings. Conversion does not reset
 domain compiler budgets or weaken constructor validation. Budget exhaustion is
