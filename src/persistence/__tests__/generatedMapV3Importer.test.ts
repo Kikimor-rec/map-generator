@@ -7,6 +7,7 @@ import {
 } from '../../generators/mapJsonV2'
 import { importGeneratedMapToV3 } from '..'
 import envelopeFixture from '../__fixtures__/map-json-v2/envelope-authored.json'
+import sectionGraphFixture from '../__fixtures__/map-json-v2/section-graph.json'
 
 type MutableRecord = Record<string, unknown>
 
@@ -169,6 +170,10 @@ function minimalEnvelopeMap(): MapJSONV2 {
 
 function cloneMap(): MutableRecord {
   return structuredClone(minimalEnvelopeMap()) as unknown as MutableRecord
+}
+
+function cloneSectionGraphMap(): MutableRecord {
+  return structuredClone(sectionGraphFixture) as unknown as MutableRecord
 }
 
 function recordAt(record: MutableRecord, key: string): MutableRecord {
@@ -504,6 +509,193 @@ describe('MapJSON v2 entity boundary', () => {
     const map = completeEntityMap()
     mutate(deckOf(map))
     expectDiagnostic(map, path)
+  })
+})
+
+describe('MapJSON v2 section-graph boundary', () => {
+  function deckOf(map: MutableRecord): MutableRecord {
+    return (map.decks as MutableRecord[])[0]
+  }
+
+  function graphOf(map: MutableRecord): MutableRecord {
+    return recordAt(deckOf(map), 'facilityAuthorship')
+  }
+
+  function expectRootDiagnostic(map: unknown, message: string): void {
+    expect(diagnosticsFrom(importGeneratedMapToV3({ format: 'map-json-v2', map }))).toContainEqual({
+      path: '$',
+      message: expect.stringContaining(message),
+    })
+  }
+
+  function throwingArray(length: number, message: string): unknown[] {
+    return new Proxy(Array(length), {
+      get(target, property, receiver) {
+        if (property === '0') throw new Error(message)
+        return Reflect.get(target, property, receiver)
+      },
+      getOwnPropertyDescriptor(target, property) {
+        if (property === '0') {
+          return { configurable: true, enumerable: true, get: () => { throw new Error(message) } }
+        }
+        return Reflect.getOwnPropertyDescriptor(target, property)
+      },
+      ownKeys(target) {
+        return ['0', ...Reflect.ownKeys(target).filter(key => key !== '0')]
+      },
+    })
+  }
+
+  it('preserves complete section, portal, room, route, pressure, and layer semantics', () => {
+    const document = documentFrom(importGeneratedMapToV3({
+      format: 'map-json-v2',
+      map: sectionGraphFixture,
+    }))
+    const deck = document.decks[0]
+
+    expect(deck.facilityAuthorship).toEqual(sectionGraphFixture.decks[0].facilityAuthorship)
+    expect(deck.rooms[0].facilitySectionId).toBe('section-command')
+    expect(deck.routes[0].profile).toEqual(sectionGraphFixture.decks[0].routes[0].profile)
+    expect(deck.pressure?.compartments).toEqual(sectionGraphFixture.decks[0].pressure.compartments)
+    expect(deck.layers[0].elements).toEqual(sectionGraphFixture.decks[0].layers[0].elements)
+  })
+
+  it.each([
+    ['room section membership', (deck: MutableRecord) => { delete (deck.rooms as MutableRecord[])[0].facilitySectionId }, 'Room room-command has a dangling facility section reference'],
+    ['section-graph zones', (deck: MutableRecord) => { deck.zonePolygons = [{ id: 'zone', role: 'invalid', geometry: recordAt(deck, 'facilityEnvelope').geometry, adjacencyConstraints: [] }] }, 'Section-graph deck deck-main must not contain zones or room zone references'],
+    ['room zone membership', (deck: MutableRecord) => { (deck.rooms as MutableRecord[])[0].zoneId = 'zone' }, 'Room room-command has a dangling zone reference'],
+    ['stale envelope', (deck: MutableRecord) => { ((recordAt(recordAt(deck, 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0].outer as MutableRecord[])[0].x = -256 }, 'facility-envelope-stale'],
+    ['pressure reciprocity', (deck: MutableRecord) => { (recordAt(deck, 'pressure').compartments as MutableRecord[])[1].facilitySectionIds = [] }, 'Facility section section-command has a non-reciprocal pressure link'],
+    ['missing layer participation', (deck: MutableRecord) => { (deck.layers as MutableRecord[])[0].elements = ((deck.layers as MutableRecord[])[0].elements as MutableRecord[]).filter(element => element.id !== 'section-command') }, 'facilitySection section-command must appear exactly once in a layer'],
+    ['duplicate layer participation', (deck: MutableRecord) => { ((deck.layers as MutableRecord[])[0].elements as MutableRecord[]).push({ kind: 'facilitySection', id: 'section-command' }) }, 'Duplicate layer element id in layer-structure: section-command'],
+  ])('contains invalid %s at the constructor boundary', (_label, mutate, message) => {
+    const map = cloneSectionGraphMap()
+    mutate(deckOf(map))
+    expectRootDiagnostic(map, message)
+  })
+
+  it('requires pressure data in the V2 schema', () => {
+    const map = cloneSectionGraphMap()
+    delete deckOf(map).pressure
+    expectDiagnostic(map, '$.map.decks[0].pressure')
+  })
+
+  it('requires pressure topology version 2 in the V2 schema', () => {
+    const map = cloneSectionGraphMap()
+    recordAt(deckOf(map), 'pressure').version = 1
+    expectDiagnostic(map, '$.map.decks[0].pressure.version')
+  })
+
+  it('rejects deck 17 before reading deck element zero', () => {
+    const map = cloneSectionGraphMap()
+    map.decks = throwingArray(17, 'deck element was read')
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
+  it('rejects 33 connection sources and their 66 portals before reading source zero', () => {
+    const map = cloneSectionGraphMap()
+    graphOf(map).sections = []
+    graphOf(map).connections = throwingArray(33, 'connection source was read')
+    expectRootDiagnostic(map, 'facility-compiler-source-budget')
+  })
+
+  it.each([
+    ['rooms', 513, 'facility-validator-cardinality-budget'],
+    ['routes', 513, 'facility-validator-cardinality-budget'],
+  ] as const)('rejects %s cardinality before reading entity zero', (key, length, message) => {
+    const map = cloneSectionGraphMap()
+    deckOf(map)[key] = throwingArray(length, `${key} element was read`)
+    expectRootDiagnostic(map, message)
+  })
+
+  it('rejects cumulative route point 8,193 before reading point zero', () => {
+    const map = cloneSectionGraphMap()
+    const first = (deckOf(map).routes as MutableRecord[])[0]
+    const second = structuredClone(first)
+    first.id = 'route-a'
+    second.id = 'route-b'
+    recordAt(first, 'path').points = throwingArray(4_096, 'first route point was read')
+    recordAt(first, 'path').segmentIds = Array(4_095)
+    recordAt(second, 'path').points = throwingArray(4_097, 'second route point was read')
+    recordAt(second, 'path').segmentIds = Array(4_096)
+    deckOf(map).routes = [first, second]
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
+  it('rejects geometry/traversal entry 32,769 before reading point zero', () => {
+    const map = cloneSectionGraphMap()
+    const section = (graphOf(map).sections as MutableRecord[])[0]
+    ;(recordAt(section, 'geometry').polygons as MutableRecord[])[0].outer = throwingArray(
+      32_769,
+      'geometry point was read',
+    )
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
+  it('contains compiler live-storage overflow', () => {
+    const map = cloneSectionGraphMap()
+    const outer: MutableRecord[] = [{ x: 0, y: 256 }]
+    for (let x = 1; x <= 4_096; x += 1) outer.push({ x: x * 256, y: 256 })
+    for (let y = 2; y <= 1_024; y += 1) outer.push({ x: 4_096 * 256, y: y * 256 })
+    for (let x = 4_095; x >= 1; x -= 1) outer.push({ x: x * 256, y: 1_024 * 256 })
+    outer.push({ x: 256, y: 0 }, { x: 512, y: 0 }, { x: 512, y: 512 }, { x: 0, y: 512 })
+    ;(graphOf(map).sections as MutableRecord[])[0].geometry = { polygons: [{ outer, holes: [] }] }
+    expectRootDiagnostic(map, 'facility-compiler-live-storage-budget')
+  })
+
+  it('contains compiler work overflow', () => {
+    const map = cloneSectionGraphMap()
+    ;(graphOf(map).sections as MutableRecord[])[0].geometry = {
+      polygons: [{
+        outer: [
+          { x: 0, y: 0 }, { x: 1_048_576, y: 0 },
+          { x: 1_048_576, y: 262_144 }, { x: 0, y: 262_144 },
+        ],
+        holes: [],
+      }],
+    }
+    expectRootDiagnostic(map, 'facility-compiler-work-budget')
+  })
+
+  it('reads stateful decks and nested route points exactly once', () => {
+    const map = cloneSectionGraphMap()
+    const decks = map.decks
+    const path = recordAt(((decks as MutableRecord[])[0].routes as MutableRecord[])[0], 'path')
+    const points = path.points
+    let deckReads = 0
+    let pointReads = 0
+    Object.defineProperty(map, 'decks', {
+      enumerable: true,
+      get() {
+        deckReads += 1
+        return deckReads === 1 ? decks : throwingArray(17, 'second decks value was used')
+      },
+    })
+    Object.defineProperty(path, 'points', {
+      enumerable: true,
+      get() {
+        pointReads += 1
+        return pointReads === 1 ? points : throwingArray(8_193, 'second points value was used')
+      },
+    })
+
+    expect(documentFrom(importGeneratedMapToV3({ format: 'map-json-v2', map })).decks).toHaveLength(1)
+    expect({ deckReads, pointReads }).toEqual({ deckReads: 1, pointReads: 1 })
+  })
+
+  it('contains nested snapshot access failures as root boundary errors', () => {
+    const map = cloneSectionGraphMap()
+    Object.defineProperty(deckOf(map), 'rooms', {
+      enumerable: true,
+      get() {
+        throw new Error('rooms getter failed')
+      },
+    })
+
+    expect(importGeneratedMapToV3({ format: 'map-json-v2', map })).toEqual({
+      success: false,
+      diagnostics: [{ path: '$', message: 'boundary_error: rooms getter failed' }],
+    })
   })
 })
 

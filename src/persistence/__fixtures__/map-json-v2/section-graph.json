@@ -1,0 +1,243 @@
+{
+  "version": "2.0.0",
+  "documentId": "section-graph-map",
+  "generatorVersion": "map-json-v2-fixture",
+  "units": {
+    "kind": "fixed-point-grid",
+    "unitsPerCell": 1024
+  },
+  "meta": {
+    "name": "Section graph import fixture",
+    "archetype": "ship",
+    "subtype": "courier",
+    "sizeTier": "xs",
+    "seed": "section-graph-seed",
+    "generatedAt": "2026-08-03T00:00:00.000Z",
+    "tags": ["section-graph"],
+    "ttrpgMetrics": {
+      "totalRooms": 1,
+      "totalConnectors": 1,
+      "estimatedCombatEncounters": 0,
+      "estimatedExplorationMinutes": 5,
+      "keyLocations": 1,
+      "hiddenAreas": 0
+    }
+  },
+  "decks": [
+    {
+      "id": "deck-main",
+      "name": "Main",
+      "level": 0,
+      "facilityEnvelope": {
+        "id": "envelope-main",
+        "archetype": "ship",
+        "geometry": {
+          "polygons": [
+            {
+              "outer": [
+                { "x": 0, "y": 0 },
+                { "x": 1536, "y": 0 },
+                { "x": 1536, "y": 768 },
+                { "x": 2560, "y": 768 },
+                { "x": 2560, "y": 0 },
+                { "x": 4096, "y": 0 },
+                { "x": 4096, "y": 2048 },
+                { "x": 2560, "y": 2048 },
+                { "x": 2560, "y": 1280 },
+                { "x": 1536, "y": 1280 },
+                { "x": 1536, "y": 2048 },
+                { "x": 0, "y": 2048 }
+              ],
+              "holes": []
+            }
+          ]
+        }
+      },
+      "facilityAuthorship": {
+        "kind": "section-graph",
+        "compilerVersion": 1,
+        "sections": [
+          {
+            "id": "section-command",
+            "role": "command",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    { "x": 0, "y": 0 },
+                    { "x": 1536, "y": 0 },
+                    { "x": 1536, "y": 2048 },
+                    { "x": 0, "y": 2048 }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "pressureCompartmentId": "pressure-inside"
+          },
+          {
+            "id": "section-engineering",
+            "role": "engineering",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    { "x": 2560, "y": 0 },
+                    { "x": 4096, "y": 0 },
+                    { "x": 4096, "y": 2048 },
+                    { "x": 2560, "y": 2048 }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "pressureCompartmentId": "pressure-outside"
+          }
+        ],
+        "connections": [
+          {
+            "id": "connection-spine",
+            "kind": "covered-link",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    { "x": 1536, "y": 768 },
+                    { "x": 2560, "y": 768 },
+                    { "x": 2560, "y": 1280 },
+                    { "x": 1536, "y": 1280 }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "pressureCompartmentId": "pressure-outside",
+            "from": {
+              "id": "portal-command",
+              "sectionId": "section-command",
+              "position": { "x": 1536, "y": 1024 },
+              "width": 512,
+              "pressureBoundary": true,
+              "pressureRole": "bulkhead",
+              "fromCompartmentId": "pressure-inside",
+              "toCompartmentId": "pressure-outside",
+              "accessRole": "crew"
+            },
+            "to": {
+              "id": "portal-engineering",
+              "sectionId": "section-engineering",
+              "position": { "x": 2560, "y": 1024 },
+              "width": 512,
+              "pressureBoundary": false
+            }
+          }
+        ]
+      },
+      "structuralVoids": [],
+      "zonePolygons": [],
+      "rooms": [
+        {
+          "id": "room-command",
+          "type": "bridge",
+          "name": "Command",
+          "geometry": {
+            "kind": "rect",
+            "x": 256,
+            "y": 256,
+            "width": 512,
+            "height": 512
+          },
+          "ports": [],
+          "exterior": false,
+          "tags": ["critical"],
+          "circulationRole": "destination",
+          "pressureCompartmentId": "pressure-inside",
+          "facilitySectionId": "section-command"
+        }
+      ],
+      "doors": [],
+      "routes": [
+        {
+          "id": "route-spine",
+          "kind": "corridor",
+          "layerId": "layer-structure",
+          "width": 512,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "free",
+            "position": { "x": 1024, "y": 1024 }
+          },
+          "endAnchor": {
+            "kind": "free",
+            "position": { "x": 3072, "y": 1024 }
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              { "id": "route-point-a", "position": { "x": 1024, "y": 1024 }, "locked": false },
+              { "id": "route-point-b", "position": { "x": 3072, "y": 1024 }, "locked": true }
+            ],
+            "segmentIds": ["route-segment-spine"]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "crew-primary",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "accessRole": "crew",
+            "hazardRoles": ["decompression"],
+            "scenarioRoles": ["evacuation"]
+          }
+        }
+      ],
+      "junctions": [],
+      "pressure": {
+        "version": 2,
+        "outsideCompartmentId": "pressure-outside",
+        "externalEnvironment": "vacuum",
+        "compartments": [
+          {
+            "id": "pressure-outside",
+            "label": "Outside",
+            "kind": "exterior",
+            "nominalState": "vacuum",
+            "roomIds": [],
+            "facilitySectionIds": ["section-engineering"],
+            "facilityConnectionIds": ["connection-spine"]
+          },
+          {
+            "id": "pressure-inside",
+            "label": "Inside",
+            "kind": "pressurized",
+            "nominalState": "pressurized",
+            "roomIds": ["room-command"],
+            "facilitySectionIds": ["section-command"],
+            "facilityConnectionIds": []
+          }
+        ],
+        "exteriorHatchDoorIds": [],
+        "interlockGroups": []
+      },
+      "layers": [
+        {
+          "id": "layer-structure",
+          "role": "structure",
+          "name": "Structure",
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "order": 0,
+          "elements": [
+            { "kind": "envelope", "id": "envelope-main" },
+            { "kind": "facilitySection", "id": "section-command" },
+            { "kind": "facilitySection", "id": "section-engineering" },
+            { "kind": "facilityConnection", "id": "connection-spine" },
+            { "kind": "room", "id": "room-command" },
+            { "kind": "route", "id": "route-spine" }
+          ]
+        }
+      ]
+    }
+  ]
+}

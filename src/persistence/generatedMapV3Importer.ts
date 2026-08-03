@@ -6,8 +6,13 @@ import type {
   MapDocumentV3Content,
 } from '../domain/mapDocumentV3'
 import {
+  FACILITY_VALIDATOR_V1,
+  preflightMapDocumentV3SectionGraphsV1,
+} from '../domain/mapDocumentV3'
+import { FACILITY_COMPILER_V1 } from '../domain/facilityEnvelopeCompiler'
+import {
+  MapDocumentV3BoundaryAccessError,
   createMapDocumentV3FromSnapshot,
-  snapshotMapDocumentV3,
 } from '../domain/mapDocumentV3Internal'
 import {
   MAP_JSON_V2_UNITS,
@@ -436,6 +441,200 @@ const dispatchSchema = z.strictObject({
   map: z.unknown(),
 })
 
+const SNAPSHOT_MAX_DEPTH = 256
+const SNAPSHOT_ARRAY_KEYS = new Set([
+  'sections', 'connections', 'polygons', 'outer', 'holes', 'structuralVoids',
+  'zonePolygons', 'adjacencyConstraints', 'rooms', 'ports', 'routeIds', 'tags',
+  'doors', 'routes', 'points', 'segmentIds', 'linkedRouteIds', 'hazardRoles',
+  'scenarioRoles', 'junctions', 'compartments', 'roomIds', 'facilitySectionIds',
+  'facilityConnectionIds', 'exteriorHatchDoorIds', 'interlockGroups', 'innerDoorIds',
+  'layers', 'elements',
+])
+const SNAPSHOT_OBJECT_KEYS = new Set([
+  'facilityEnvelope', 'facilityAuthorship', 'geometry', 'from', 'to', 'position',
+  'startAnchor', 'endAnchor', 'path', 'profile', 'pressure',
+])
+
+function failCardinality(message: string): never {
+  throw new TypeError(`facility-validator-cardinality-budget: ${message}`)
+}
+
+/** Materializes the selected V2 payload once while enforcing observable collection caps. */
+function snapshotMapJsonV2(input: unknown): unknown {
+  if (input === null || typeof input !== 'object') return input
+
+  const cache = new WeakMap<object, Map<PropertyKey, unknown>>()
+  const clones = new WeakMap<object, object>()
+  const active = new WeakSet<object>()
+  const graphDecks = new Map<object, number>()
+  let traversalEntries = 0
+
+  const boundary = <T>(readValue: () => T): T => {
+    try {
+      return readValue()
+    } catch (error) {
+      if (error instanceof MapDocumentV3BoundaryAccessError) throw error
+      throw new MapDocumentV3BoundaryAccessError(error)
+    }
+  }
+  const isArray = (value: unknown): value is unknown[] =>
+    value !== null && typeof value === 'object' && boundary(() => Array.isArray(value))
+  const readOnce = (source: object, property: PropertyKey): unknown => {
+    let values = cache.get(source)
+    if (values === undefined) {
+      values = new Map()
+      cache.set(source, values)
+    }
+    if (values.has(property)) return values.get(property)
+    const value = boundary(() => {
+      if (Array.isArray(source) && property === 'length') return source.length
+      const descriptor = Object.getOwnPropertyDescriptor(source, property)
+      if (descriptor === undefined || !descriptor.enumerable) return undefined
+      return Reflect.get(source, property)
+    })
+    values.set(property, value)
+    return value
+  }
+  const arrayLength = (value: unknown): number | undefined =>
+    isArray(value) ? readOnce(value, 'length') as number : undefined
+  const arrayElement = (value: unknown[], index: number): unknown =>
+    readOnce(value, String(index))
+  const addTraversal = (length: number): void => {
+    const next = traversalEntries + length
+    if (!Number.isSafeInteger(next) || next > FACILITY_VALIDATOR_V1.maxGeometryVertices) {
+      failCardinality(`document nested entries exceeds ${FACILITY_VALIDATOR_V1.maxGeometryVertices}`)
+    }
+    traversalEntries = next
+  }
+
+  const walkLengths = (
+    value: unknown,
+    depth: number,
+    countArray: boolean,
+    stack: WeakSet<object>,
+  ): void => {
+    if (value === null || typeof value !== 'object') return
+    if (depth > SNAPSHOT_MAX_DEPTH) failCardinality('document snapshot exceeds the nesting limit')
+    if (stack.has(value)) failCardinality('document snapshot contains a cycle')
+    stack.add(value)
+    if (isArray(value)) {
+      const length = arrayLength(value)!
+      if (countArray) addTraversal(length)
+      for (let index = 0; index < length; index += 1) {
+        const child = arrayElement(value, index)
+        walkLengths(child, depth + 1, countArray && isArray(child), stack)
+      }
+      stack.delete(value)
+      return
+    }
+    for (const key of boundary(() => Object.keys(value))) {
+      const child = readOnce(value, key)
+      if (isArray(child) && SNAPSHOT_ARRAY_KEYS.has(key)) {
+        walkLengths(child, depth + 1, true, stack)
+      } else if (child !== null
+        && typeof child === 'object'
+        && !isArray(child)
+        && SNAPSHOT_OBJECT_KEYS.has(key)) {
+        walkLengths(child, depth + 1, false, stack)
+      }
+    }
+    stack.delete(value)
+  }
+
+  const root = input as Record<PropertyKey, unknown>
+  const decks = readOnce(root, 'decks')
+  const deckCount = arrayLength(decks)
+  if (deckCount !== undefined) {
+    if (deckCount > FACILITY_VALIDATOR_V1.maxDecks) {
+      failCardinality(`document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`)
+    }
+    for (let deckIndex = 0; deckIndex < deckCount; deckIndex += 1) {
+      const deck = arrayElement(decks as unknown[], deckIndex)
+      if (deck === null || typeof deck !== 'object' || isArray(deck)) continue
+      const authorship = readOnce(deck, 'facilityAuthorship')
+      if (authorship === null || typeof authorship !== 'object' || isArray(authorship)) continue
+      if (readOnce(authorship, 'kind') !== 'section-graph') continue
+      graphDecks.set(deck, deckIndex)
+
+      const sections = readOnce(authorship, 'sections')
+      const connections = readOnce(authorship, 'connections')
+      const sectionCount = arrayLength(sections) ?? 0
+      const connectionCount = arrayLength(connections) ?? 0
+      const sourceCount = sectionCount + connectionCount
+      const portalCount = connectionCount * 2
+      if (!Number.isSafeInteger(sourceCount)
+        || sourceCount > FACILITY_COMPILER_V1.maxSources
+        || !Number.isSafeInteger(portalCount)
+        || portalCount > 64) {
+        throw new TypeError(
+          `facility-compiler-source-budget: deck ${deckIndex} facility graph exceeds compiler v1 cardinality`,
+        )
+      }
+
+      const rooms = readOnce(deck, 'rooms')
+      const routes = readOnce(deck, 'routes')
+      const roomCount = arrayLength(rooms) ?? 0
+      const routeCount = arrayLength(routes) ?? 0
+      if (roomCount > FACILITY_VALIDATOR_V1.maxRooms) {
+        failCardinality(`deck ${deckIndex} has too many rooms`)
+      }
+      if (routeCount > FACILITY_VALIDATOR_V1.maxRoutes) {
+        failCardinality(`deck ${deckIndex} has too many routes`)
+      }
+
+      let routePoints = 0
+      if (isArray(routes)) {
+        for (let routeIndex = 0; routeIndex < routeCount; routeIndex += 1) {
+          const route = arrayElement(routes, routeIndex)
+          if (route === null || typeof route !== 'object' || isArray(route)) continue
+          const path = readOnce(route, 'path')
+          if (path === null || typeof path !== 'object' || isArray(path)) continue
+          const points = readOnce(path, 'points')
+          const pointCount = arrayLength(points)
+          if (pointCount === undefined) continue
+          routePoints += pointCount
+          if (!Number.isSafeInteger(routePoints)
+            || routePoints > FACILITY_VALIDATOR_V1.maxRoutePoints) {
+            failCardinality(`deck ${deckIndex} route points exceed the validator limit`)
+          }
+        }
+      }
+    }
+    if (graphDecks.size > 0) addTraversal(deckCount)
+    for (const deck of graphDecks.keys()) walkLengths(deck, 0, false, new WeakSet())
+  }
+
+  const clone = (source: unknown, depth: number): unknown => {
+    if (source === null || typeof source !== 'object') return source
+    if (depth > SNAPSHOT_MAX_DEPTH) failCardinality('document snapshot exceeds the nesting limit')
+    if (active.has(source)) failCardinality('document snapshot contains a cycle')
+    const existing = clones.get(source)
+    if (existing !== undefined) return existing
+    active.add(source)
+    if (isArray(source)) {
+      const length = arrayLength(source)!
+      const result = new Array(length)
+      clones.set(source, result)
+      for (let index = 0; index < length; index += 1) {
+        const key = String(index)
+        const enumerable = boundary(() => Object.prototype.propertyIsEnumerable.call(source, key))
+        if (enumerable) result[index] = clone(readOnce(source, key), depth + 1)
+      }
+      active.delete(source)
+      return result
+    }
+    const result = Object.create(null) as Record<string, unknown>
+    clones.set(source, result)
+    for (const key of boundary(() => Object.keys(source))) {
+      result[key] = clone(readOnce(source, key), depth + 1)
+    }
+    active.delete(source)
+    return result
+  }
+
+  return clone(input, 0)
+}
+
 /** Validates the generated-map dispatch boundary before V3 conversion. */
 export function importGeneratedMapToV3(input: unknown): GeneratedMapV3ImportResult {
   try {
@@ -443,12 +642,27 @@ export function importGeneratedMapToV3(input: unknown): GeneratedMapV3ImportResu
     if (!tagged.success) return zodFailure(tagged.error)
 
     if (tagged.data.format === 'map-json-v2') {
-      const snapshot = snapshotMapDocumentV3(tagged.data.map)
+      let snapshot: unknown
+      try {
+        snapshot = snapshotMapJsonV2(tagged.data.map)
+      } catch (error) {
+        return {
+          success: false,
+          diagnostics: [{
+            path: '$',
+            message: error instanceof MapDocumentV3BoundaryAccessError
+              ? `boundary_error: ${safeErrorMessage(error)}`
+              : safeErrorMessage(error),
+          }],
+        }
+      }
       const parsed = mapJsonV2RootSchema.safeParse(snapshot)
       if (!parsed.success) return zodFailure(parsed.error, ['map'])
 
       try {
-        return { success: true, document: createMapDocumentV3FromSnapshot(copyMapJsonV2(parsed.data)) }
+        const content = copyMapJsonV2(parsed.data)
+        preflightMapDocumentV3SectionGraphsV1(content)
+        return { success: true, document: createMapDocumentV3FromSnapshot(content) }
       } catch (error) {
         return {
           success: false,
