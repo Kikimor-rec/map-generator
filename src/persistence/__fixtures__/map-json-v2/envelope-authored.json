@@ -1,0 +1,112 @@
+{
+  "version": "2.0.0",
+  "documentId": "envelope-document",
+  "generatorVersion": "generator-envelope-2",
+  "units": {
+    "kind": "fixed-point-grid",
+    "unitsPerCell": 1024
+  },
+  "meta": {
+    "name": "Envelope Review Map",
+    "archetype": "ship",
+    "subtype": "courier",
+    "sizeTier": "xs",
+    "seed": "envelope-seed",
+    "generatedAt": "2026-08-03T12:00:00.000Z",
+    "tags": ["review-only"],
+    "ttrpgMetrics": {
+      "totalRooms": 0,
+      "totalConnectors": 0,
+      "estimatedCombatEncounters": 0,
+      "estimatedExplorationMinutes": 5.5,
+      "keyLocations": 0,
+      "hiddenAreas": 0,
+      "playabilityStatus": "pass",
+      "playabilityViolationCodes": []
+    },
+    "candidateSelection": {
+      "schemaVersion": 2,
+      "evaluatorVersion": "grid-candidate-v2",
+      "masterSeed": "master-envelope-seed",
+      "requestedCandidates": 4,
+      "evaluatedCandidates": 4,
+      "passedCandidates": 1,
+      "rejectedCandidates": 3,
+      "selectedSeed": "envelope-seed",
+      "selectedIndex": 2,
+      "paretoRank": 0,
+      "balancedScore": 1.25,
+      "objectives": {
+        "routeClarity": 1,
+        "hullUseFit": 2,
+        "ttrpgChoice": 3
+      },
+      "reasonCodes": ["review-only"]
+    }
+  },
+  "decks": [
+    {
+      "id": "envelope-deck",
+      "name": "Envelope Deck",
+      "level": 0,
+      "facilityEnvelope": {
+        "id": "envelope-hull",
+        "archetype": "ship",
+        "geometry": {
+          "polygons": [
+            {
+              "outer": [
+                { "x": 0, "y": 0 },
+                { "x": 4096, "y": 0 },
+                { "x": 4096, "y": 4096 },
+                { "x": 0, "y": 4096 }
+              ],
+              "holes": []
+            }
+          ]
+        }
+      },
+      "facilityAuthorship": {
+        "kind": "envelope-authored"
+      },
+      "structuralVoids": [],
+      "zonePolygons": [],
+      "rooms": [],
+      "doors": [],
+      "routes": [],
+      "junctions": [],
+      "pressure": {
+        "version": 2,
+        "outsideCompartmentId": "envelope-outside",
+        "externalEnvironment": "vacuum",
+        "compartments": [
+          {
+            "id": "envelope-outside",
+            "label": "Outside",
+            "kind": "exterior",
+            "nominalState": "vacuum",
+            "roomIds": [],
+            "facilitySectionIds": [],
+            "facilityConnectionIds": []
+          }
+        ],
+        "exteriorHatchDoorIds": [],
+        "interlockGroups": []
+      },
+      "layers": [
+        {
+          "id": "envelope-layer",
+          "role": "architecture",
+          "name": "Envelope",
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "order": 0,
+          "elements": [
+            { "kind": "envelope", "id": "envelope-hull" }
+          ]
+        }
+      ]
+    }
+  ]
+}

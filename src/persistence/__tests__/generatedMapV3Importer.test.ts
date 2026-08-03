@@ -6,6 +6,7 @@ import {
   type MapJSONV2,
 } from '../../generators/mapJsonV2'
 import { importGeneratedMapToV3 } from '..'
+import envelopeFixture from '../__fixtures__/map-json-v2/envelope-authored.json'
 
 type MutableRecord = Record<string, unknown>
 
@@ -212,11 +213,14 @@ function diagnosticsFrom(result: ReturnType<typeof importGeneratedMapToV3>) {
   return result.diagnostics
 }
 
-function expectTemporaryResult(map: MutableRecord): void {
-  expect(importGeneratedMapToV3({ format: 'map-json-v2', map })).toEqual({
-    success: false,
-    diagnostics: [{ path: '$', message: 'map-json-v2-conversion-not-implemented' }],
-  })
+function documentFrom(result: ReturnType<typeof importGeneratedMapToV3>) {
+  expect(result.success).toBe(true)
+  if (!result.success) throw new Error(JSON.stringify(result.diagnostics))
+  return result.document
+}
+
+function expectAccepted(map: MutableRecord): void {
+  expect(importGeneratedMapToV3({ format: 'map-json-v2', map }).success).toBe(true)
 }
 
 function expectDiagnostic(map: MutableRecord, path: string): void {
@@ -278,8 +282,8 @@ describe('generated Map V3 strict dispatch', () => {
     expectDiagnostic(map, path)
   })
 
-  it('returns the exact temporary diagnostic only for valid V2 metadata', () => {
-    expectTemporaryResult(withCandidateSelection())
+  it('accepts valid V2 metadata', () => {
+    expectAccepted(withCandidateSelection())
   })
 
   it('contains boundary access failures at the root', () => {
@@ -297,11 +301,217 @@ describe('generated Map V3 strict dispatch', () => {
   })
 })
 
+describe('MapJSON v2 entity boundary', () => {
+  function completeEntityMap(): MutableRecord {
+    const map = cloneMap()
+    const deck = (map.decks as MutableRecord[])[0]
+    deck.structuralVoids = [{
+      id: 'void-1', kind: 'machinery', geometry: recordAt(deck, 'facilityEnvelope').geometry,
+      traversable: false, visibleToPlayer: true,
+    }]
+    deck.zonePolygons = [{
+      id: 'zone-1', role: 'operations', geometry: recordAt(deck, 'facilityEnvelope').geometry,
+      adjacencyConstraints: [{ kind: 'prefer', targetRole: 'engineering', weight: 1 }],
+    }]
+    deck.rooms = [{
+      id: 'room-1', type: 'bridge', name: 'Bridge',
+      geometry: { kind: 'rect', x: 0, y: 0, width: 1024, height: 1024 },
+      ports: [{ id: 'port-1', side: 'east', offset: 0.5, mode: 'fixed', routeIds: ['route-1'], doorId: 'door-1' }],
+      zoneId: 'zone-1', exterior: false, tags: ['command'], circulationRole: 'destination',
+      pressureCompartmentId: 'inside-1',
+    }]
+    deck.doors = [{
+      id: 'door-1', roomId: 'room-1', portId: 'port-1', semantic: 'standard',
+      routeIds: ['route-1'], pressureBoundary: false, exterior: false,
+    }]
+    deck.routes = [{
+      id: 'route-1', kind: 'corridor', layerId: 'layer-1', width: 256, clearance: 0,
+      startAnchor: { kind: 'roomPort', roomId: 'room-1', portId: 'port-1' },
+      endAnchor: { kind: 'free', position: { x: 2048, y: 512 } },
+      path: {
+        kind: 'orthogonal',
+        points: [
+          { id: 'point-1', position: { x: 1024, y: 512 }, locked: false },
+          { id: 'point-2', position: { x: 2048, y: 512 }, locked: true },
+        ],
+        segmentIds: ['segment-1'],
+      },
+      linkedRouteIds: [],
+      profile: {
+        version: 1, purpose: 'corridor', traversalMode: 'walk', exposure: 'interior',
+        hazardRoles: [], scenarioRoles: [],
+      },
+    }]
+    deck.junctions = [{ id: 'junction-1', kind: 'T', position: { x: 2048, y: 512 }, routeIds: ['route-1'] }]
+    recordAt(deck, 'pressure').compartments = [
+      {
+        id: 'outside-1', label: 'Outside', kind: 'exterior', nominalState: 'vacuum',
+        roomIds: [], facilitySectionIds: [], facilityConnectionIds: [],
+      },
+      {
+        id: 'inside-1', label: 'Inside', kind: 'pressurized', nominalState: 'pressurized',
+        roomIds: ['room-1'], facilitySectionIds: [], facilityConnectionIds: [],
+      },
+    ]
+    recordAt(deck, 'pressure').interlockGroups = [{
+      id: 'interlock-1', chamberRoomId: 'room-1', innerDoorIds: ['door-1'],
+    }]
+    deck.layers = [{
+      id: 'layer-1', role: 'architecture', name: 'Architecture', visible: true,
+      locked: false, opacity: 1, order: 0,
+      elements: [
+        { kind: 'envelope', id: 'envelope-1' },
+        { kind: 'room', id: 'room-1' },
+        { kind: 'port', id: 'port-1' },
+        { kind: 'door', id: 'door-1' },
+        { kind: 'route', id: 'route-1' },
+        { kind: 'junction', id: 'junction-1' },
+      ],
+    }]
+    return map
+  }
+
+  function deckOf(map: MutableRecord): MutableRecord {
+    return (map.decks as MutableRecord[])[0]
+  }
+
+  it('imports complete envelope-authored data without inferred document fields', () => {
+    const result = importGeneratedMapToV3({ format: 'map-json-v2', map: envelopeFixture })
+    const document = documentFrom(result)
+
+    expect(document).toMatchObject({
+      id: envelopeFixture.documentId,
+      schemaVersion: 3,
+      generatorVersion: envelopeFixture.generatorVersion,
+      archetype: envelopeFixture.meta.archetype,
+      locks: [],
+      provenance: {
+        source: 'map-json-v2', sourceVersion: '2.0.0', seed: envelopeFixture.meta.seed,
+        subtype: envelopeFixture.meta.subtype, sizeTier: envelopeFixture.meta.sizeTier,
+        generatedAt: envelopeFixture.meta.generatedAt,
+        stages: [{ name: 'generated-map-import', version: '2' }],
+      },
+    })
+    expect(document.decks[0].facilityAuthorship).toEqual({ kind: 'envelope-authored' })
+    expect(document.decks[0].facilityEnvelope.id).toBe(envelopeFixture.decks[0].facilityEnvelope.id)
+    expect(document.decks[0]).toEqual(envelopeFixture.decks[0])
+    expect(document).not.toHaveProperty('meta')
+  })
+
+  it.each([
+    ['deck', (deck: MutableRecord) => { deck.extra = true }, '$.map.decks[0].extra'],
+    ['point', (deck: MutableRecord) => { ((recordAt(recordAt(deck, 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0].outer as MutableRecord[])[0].extra = true }, '$.map.decks[0].facilityEnvelope.geometry.polygons[0].outer[0].extra'],
+    ['polygon', (deck: MutableRecord) => { (recordAt(recordAt(deck, 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0].extra = true }, '$.map.decks[0].facilityEnvelope.geometry.polygons[0].extra'],
+    ['room', (deck: MutableRecord) => { (deck.rooms as MutableRecord[])[0].extra = true }, '$.map.decks[0].rooms[0].extra'],
+    ['port', (deck: MutableRecord) => { (((deck.rooms as MutableRecord[])[0].ports as MutableRecord[])[0]).extra = true }, '$.map.decks[0].rooms[0].ports[0].extra'],
+    ['door', (deck: MutableRecord) => { (deck.doors as MutableRecord[])[0].extra = true }, '$.map.decks[0].doors[0].extra'],
+    ['path point', (deck: MutableRecord) => { ((recordAt((deck.routes as MutableRecord[])[0], 'path').points as MutableRecord[])[0]).extra = true }, '$.map.decks[0].routes[0].path.points[0].extra'],
+    ['profile', (deck: MutableRecord) => { recordAt((deck.routes as MutableRecord[])[0], 'profile').extra = true }, '$.map.decks[0].routes[0].profile.extra'],
+    ['pressure compartment', (deck: MutableRecord) => { (recordAt(deck, 'pressure').compartments as MutableRecord[])[0].extra = true }, '$.map.decks[0].pressure.compartments[0].extra'],
+    ['pressure interlock', (deck: MutableRecord) => { (recordAt(deck, 'pressure').interlockGroups as MutableRecord[])[0].extra = true }, '$.map.decks[0].pressure.interlockGroups[0].extra'],
+    ['layer element', (deck: MutableRecord) => { (((deck.layers as MutableRecord[])[0].elements as MutableRecord[])[0]).extra = true }, '$.map.decks[0].layers[0].elements[0].extra'],
+  ])('rejects an unknown key at the exact nested %s path', (_label, mutate, path) => {
+    const map = completeEntityMap()
+    mutate(deckOf(map))
+    expectDiagnostic(map, path)
+  })
+
+  it.each([
+    ['roomPort', { kind: 'roomPort', roomId: 'room-1', portId: 'port-1', extra: true }],
+    ['door', { kind: 'door', roomId: 'room-1', doorId: 'door-1', extra: true }],
+    ['junction', { kind: 'junction', junctionId: 'junction-1', extra: true }],
+    ['corridorPoint', { kind: 'corridorPoint', corridorId: 'route-1', segmentId: 'segment-1', offset: 0.5, sourcePointId: 'point-1', extra: true }],
+    ['free', { kind: 'free', position: { x: 2048, y: 512 }, extra: true }],
+  ])('rejects an unknown key on the %s anchor variant', (_kind, anchor) => {
+    const map = completeEntityMap()
+    ;(deckOf(map).routes as MutableRecord[])[0].startAnchor = anchor
+    expectDiagnostic(map, '$.map.decks[0].routes[0].startAnchor.extra')
+  })
+
+  it.each([
+    ['deck id', (map: MutableRecord) => { deckOf(map).id = ' deck-1' }, '$.map.decks[0].id'],
+    ['room type', (map: MutableRecord) => { (deckOf(map).rooms as MutableRecord[])[0].type = '  ' }, '$.map.decks[0].rooms[0].type'],
+    ['deck level', (map: MutableRecord) => { deckOf(map).level = 0.5 }, '$.map.decks[0].level'],
+    ['rectangle coordinate', (map: MutableRecord) => { recordAt((deckOf(map).rooms as MutableRecord[])[0], 'geometry').x = 0.5 }, '$.map.decks[0].rooms[0].geometry.x'],
+    ['point coordinate', (map: MutableRecord) => { ((recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').points as MutableRecord[])[0].position as MutableRecord).x = Number.MAX_SAFE_INTEGER + 1 }, '$.map.decks[0].routes[0].path.points[0].position.x'],
+    ['rectangle width', (map: MutableRecord) => { recordAt((deckOf(map).rooms as MutableRecord[])[0], 'geometry').width = 0 }, '$.map.decks[0].rooms[0].geometry.width'],
+    ['rectangle height', (map: MutableRecord) => { recordAt((deckOf(map).rooms as MutableRecord[])[0], 'geometry').height = 0 }, '$.map.decks[0].rooms[0].geometry.height'],
+    ['route width', (map: MutableRecord) => { (deckOf(map).routes as MutableRecord[])[0].width = 0 }, '$.map.decks[0].routes[0].width'],
+    ['room port offset', (map: MutableRecord) => { (((deckOf(map).rooms as MutableRecord[])[0].ports as MutableRecord[])[0]).offset = 1.1 }, '$.map.decks[0].rooms[0].ports[0].offset'],
+    ['corridor point offset', (map: MutableRecord) => { (deckOf(map).routes as MutableRecord[])[0].startAnchor = { kind: 'corridorPoint', corridorId: 'route-1', segmentId: 'segment-1', offset: -0.1 } }, '$.map.decks[0].routes[0].startAnchor.offset'],
+    ['route clearance', (map: MutableRecord) => { (deckOf(map).routes as MutableRecord[])[0].clearance = -1 }, '$.map.decks[0].routes[0].clearance'],
+    ['zone weight', (map: MutableRecord) => { (((deckOf(map).zonePolygons as MutableRecord[])[0].adjacencyConstraints as MutableRecord[])[0]).weight = -0.1 }, '$.map.decks[0].zonePolygons[0].adjacencyConstraints[0].weight'],
+    ['layer opacity', (map: MutableRecord) => { (deckOf(map).layers as MutableRecord[])[0].opacity = 1.1 }, '$.map.decks[0].layers[0].opacity'],
+    ['layer order', (map: MutableRecord) => { (deckOf(map).layers as MutableRecord[])[0].order = 0.5 }, '$.map.decks[0].layers[0].order'],
+    ['polygon ring', (map: MutableRecord) => { (recordAt(recordAt(deckOf(map), 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0].outer = [{ x: 0, y: 0 }, { x: 1, y: 0 }] }, '$.map.decks[0].facilityEnvelope.geometry.polygons[0].outer'],
+    ['multipolygon', (map: MutableRecord) => { recordAt(recordAt(deckOf(map), 'facilityEnvelope'), 'geometry').polygons = [] }, '$.map.decks[0].facilityEnvelope.geometry.polygons'],
+    ['route points', (map: MutableRecord) => { recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').points = [] }, '$.map.decks[0].routes[0].path.points'],
+  ])('rejects invalid %s', (_label, mutate, path) => {
+    const map = completeEntityMap()
+    mutate(map)
+    expectDiagnostic(map, path)
+  })
+
+  it('requires at least one deck', () => {
+    const map = completeEntityMap()
+    map.decks = []
+    expectDiagnostic(map, '$.map.decks')
+  })
+
+  it('requires a positive facility portal width', () => {
+    const map = completeEntityMap()
+    const deck = deckOf(map)
+    const geometry = recordAt(deck, 'facilityEnvelope').geometry
+    deck.facilityAuthorship = {
+      kind: 'section-graph',
+      compilerVersion: 1,
+      sections: [
+        { id: 'section-a', role: 'a', geometry },
+        { id: 'section-b', role: 'b', geometry },
+      ],
+      connections: [{
+        id: 'connection-1', kind: 'sealed-neck', geometry,
+        from: {
+          id: 'portal-a', sectionId: 'section-a', position: { x: 0, y: 0 },
+          width: 0, pressureBoundary: false,
+        },
+        to: {
+          id: 'portal-b', sectionId: 'section-b', position: { x: 1024, y: 0 },
+          width: 256, pressureBoundary: false,
+        },
+      }],
+    }
+    expectDiagnostic(
+      map,
+      '$.map.decks[0].facilityAuthorship.connections[0].from.width',
+    )
+  })
+
+  it('contains the route segment-count invariant at the constructor boundary', () => {
+    const map = completeEntityMap()
+    recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').segmentIds = []
+    const diagnostics = diagnosticsFrom(importGeneratedMapToV3({ format: 'map-json-v2', map }))
+    expect(diagnostics).toContainEqual({ path: '$', message: expect.stringContaining('segment') })
+  })
+
+  it.each([
+    ['pressure', (deck: MutableRecord) => { recordAt(deck, 'pressure').version = 1 }, '$.map.decks[0].pressure.version'],
+    ['route profile', (deck: MutableRecord) => { recordAt((deck.routes as MutableRecord[])[0], 'profile').version = 2 }, '$.map.decks[0].routes[0].profile.version'],
+    ['facility compiler', (deck: MutableRecord) => {
+      deck.facilityAuthorship = { kind: 'section-graph', compilerVersion: 2, sections: [], connections: [] }
+    }, '$.map.decks[0].facilityAuthorship.compilerVersion'],
+  ])('requires the exact %s version', (_label, mutate, path) => {
+    const map = completeEntityMap()
+    mutate(deckOf(map))
+    expectDiagnostic(map, path)
+  })
+})
+
 describe('MapJSON v2 metadata boundary', () => {
   it.each(requiredIntegerMetrics)('accepts a non-negative safe integer for required %s', field => {
     const map = cloneMap()
     metricsOf(map)[field] = Number.MAX_SAFE_INTEGER
-    expectTemporaryResult(map)
+    expectAccepted(map)
   })
 
   it.each(requiredMetrics)('requires metric %s', field => {
@@ -330,13 +540,13 @@ describe('MapJSON v2 metadata boundary', () => {
   it.each(optionalIntegerMetrics)('accepts optional non-negative integer %s', field => {
     const map = cloneMap()
     metricsOf(map)[field] = 1
-    expectTemporaryResult(map)
+    expectAccepted(map)
   })
 
   it.each(finiteMetrics)('accepts finite metric %s', field => {
     const map = cloneMap()
     metricsOf(map)[field] = -0.5
-    expectTemporaryResult(map)
+    expectAccepted(map)
   })
 
   it.each(finiteMetrics)('rejects non-finite metric %s', field => {
@@ -349,7 +559,7 @@ describe('MapJSON v2 metadata boundary', () => {
     for (const value of [-1.5, null]) {
       const map = cloneMap()
       metricsOf(map)[field] = value
-      expectTemporaryResult(map)
+      expectAccepted(map)
     }
   })
 
@@ -363,7 +573,7 @@ describe('MapJSON v2 metadata boundary', () => {
     for (const value of ['pass', 'warning', 'error']) {
       const map = cloneMap()
       metricsOf(map)[field] = value
-      expectTemporaryResult(map)
+      expectAccepted(map)
     }
   })
 
@@ -378,7 +588,7 @@ describe('MapJSON v2 metadata boundary', () => {
     entryBasis => {
       const map = cloneMap()
       metricsOf(map).entryBasis = entryBasis
-      expectTemporaryResult(map)
+      expectAccepted(map)
     },
   )
 
@@ -397,7 +607,7 @@ describe('MapJSON v2 metadata boundary', () => {
   it.each(['xs', 'sm', 'md', 'lg', 'xl'])('accepts size tier %s', sizeTier => {
     const map = cloneMap()
     recordAt(map, 'meta').sizeTier = sizeTier
-    expectTemporaryResult(map)
+    expectAccepted(map)
   })
 
   it('rejects an open-ended size tier', () => {
@@ -423,7 +633,7 @@ describe('MapJSON v2 metadata boundary', () => {
   it.each(candidateIntegerFields)('accepts a non-negative candidate integer for %s', field => {
     const map = withCandidateSelection()
     candidateSelectionOf(map)[field] = Number.MAX_SAFE_INTEGER
-    expectTemporaryResult(map)
+    expectAccepted(map)
   })
 
   it.each(candidateIntegerFields)('rejects an invalid candidate integer for %s', field => {
@@ -443,7 +653,7 @@ describe('MapJSON v2 metadata boundary', () => {
     const field = path.split('.').at(-1)!
     const accepted = withCandidateSelection()
     owner(candidateSelectionOf(accepted))[field] = -2.5
-    expectTemporaryResult(accepted)
+    expectAccepted(accepted)
 
     const rejected = withCandidateSelection()
     owner(candidateSelectionOf(rejected))[field] = Number.NEGATIVE_INFINITY
