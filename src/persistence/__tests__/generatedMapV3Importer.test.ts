@@ -504,6 +504,55 @@ describe('MapJSON v2 entity boundary', () => {
     expectDiagnostic(map, path)
   })
 
+  it('reports an oversized unknown collection at its strict-schema path', () => {
+    const map = cloneSectionGraphMap()
+    const section = (recordAt(
+      (map.decks as MutableRecord[])[0],
+      'facilityAuthorship',
+    ).sections as MutableRecord[])[0]
+    section.routeIds = Array(32_769)
+
+    expectDiagnostic(map, '$.map.decks[0].facilityAuthorship.sections[0].routeIds')
+  })
+
+  it('reports a deeply nested unknown value without traversing it', () => {
+    const map = cloneSectionGraphMap()
+    const section = (recordAt(
+      (map.decks as MutableRecord[])[0],
+      'facilityAuthorship',
+    ).sections as MutableRecord[])[0]
+    let unknown: MutableRecord = {}
+    section.unknown = unknown
+    for (let depth = 0; depth < 257; depth += 1) {
+      unknown.child = {}
+      unknown = unknown.child as MutableRecord
+    }
+
+    expectDiagnostic(map, '$.map.decks[0].facilityAuthorship.sections[0].unknown')
+  })
+
+  it.each([
+    ['envelope', completeEntityMap, (map: MutableRecord) => { recordAt(deckOf(map), 'facilityEnvelope').extra = true }, '$.map.decks[0].facilityEnvelope.extra'],
+    ['structural void', completeEntityMap, (map: MutableRecord) => { (deckOf(map).structuralVoids as MutableRecord[])[0].extra = true }, '$.map.decks[0].structuralVoids[0].extra'],
+    ['zone', completeEntityMap, (map: MutableRecord) => { (deckOf(map).zonePolygons as MutableRecord[])[0].extra = true }, '$.map.decks[0].zonePolygons[0].extra'],
+    ['zone adjacency', completeEntityMap, (map: MutableRecord) => { (((deckOf(map).zonePolygons as MutableRecord[])[0].adjacencyConstraints as MutableRecord[])[0]).extra = true }, '$.map.decks[0].zonePolygons[0].adjacencyConstraints[0].extra'],
+    ['route', completeEntityMap, (map: MutableRecord) => { (deckOf(map).routes as MutableRecord[])[0].extra = true }, '$.map.decks[0].routes[0].extra'],
+    ['route path', completeEntityMap, (map: MutableRecord) => { recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').extra = true }, '$.map.decks[0].routes[0].path.extra'],
+    ['junction', completeEntityMap, (map: MutableRecord) => { (deckOf(map).junctions as MutableRecord[])[0].extra = true }, '$.map.decks[0].junctions[0].extra'],
+    ['pressure root', completeEntityMap, (map: MutableRecord) => { recordAt(deckOf(map), 'pressure').extra = true }, '$.map.decks[0].pressure.extra'],
+    ['layer', completeEntityMap, (map: MutableRecord) => { (deckOf(map).layers as MutableRecord[])[0].extra = true }, '$.map.decks[0].layers[0].extra'],
+    ['envelope authorship', completeEntityMap, (map: MutableRecord) => { recordAt(deckOf(map), 'facilityAuthorship').extra = true }, '$.map.decks[0].facilityAuthorship.extra'],
+    ['section', cloneSectionGraphMap, (map: MutableRecord) => { (recordAt(deckOf(map), 'facilityAuthorship').sections as MutableRecord[])[0].extra = true }, '$.map.decks[0].facilityAuthorship.sections[0].extra'],
+    ['connection', cloneSectionGraphMap, (map: MutableRecord) => { (recordAt(deckOf(map), 'facilityAuthorship').connections as MutableRecord[])[0].extra = true }, '$.map.decks[0].facilityAuthorship.connections[0].extra'],
+    ['from portal', cloneSectionGraphMap, (map: MutableRecord) => { recordAt((recordAt(deckOf(map), 'facilityAuthorship').connections as MutableRecord[])[0], 'from').extra = true }, '$.map.decks[0].facilityAuthorship.connections[0].from.extra'],
+    ['to portal', cloneSectionGraphMap, (map: MutableRecord) => { recordAt((recordAt(deckOf(map), 'facilityAuthorship').connections as MutableRecord[])[0], 'to').extra = true }, '$.map.decks[0].facilityAuthorship.connections[0].to.extra'],
+    ['section-graph authorship', cloneSectionGraphMap, (map: MutableRecord) => { recordAt(deckOf(map), 'facilityAuthorship').extra = true }, '$.map.decks[0].facilityAuthorship.extra'],
+  ] as const)('rejects an unknown key on the strict %s record', (_label, mapFrom, mutate, path) => {
+    const map = mapFrom()
+    mutate(map)
+    expectDiagnostic(map, path)
+  })
+
   it.each([
     ['roomPort', { kind: 'roomPort', roomId: 'room-1', portId: 'port-1', extra: true }],
     ['door', { kind: 'door', roomId: 'room-1', doorId: 'door-1', extra: true }],
@@ -536,6 +585,48 @@ describe('MapJSON v2 entity boundary', () => {
     ['route points', (map: MutableRecord) => { recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').points = [] }, '$.map.decks[0].routes[0].path.points'],
   ])('rejects invalid %s', (_label, mutate, path) => {
     const map = completeEntityMap()
+    mutate(map)
+    expectDiagnostic(map, path)
+  })
+
+  it.each([
+    ['closed', (outer: MutableRecord[]) => outer.push(structuredClone(outer[0])), 4],
+    ['adjacent duplicate', (outer: MutableRecord[]) => outer.splice(2, 0, structuredClone(outer[1])), 2],
+  ] as const)('rejects a %s transport ring before V3 normalization', (_label, mutate, pointIndex) => {
+    const map = cloneMap()
+    const outer = (recordAt(
+      recordAt((map.decks as MutableRecord[])[0], 'facilityEnvelope'),
+      'geometry',
+    ).polygons as MutableRecord[])[0].outer as MutableRecord[]
+    mutate(outer)
+
+    expectDiagnostic(
+      map,
+      `$.map.decks[0].facilityEnvelope.geometry.polygons[0].outer[${pointIndex}]`,
+    )
+  })
+
+  it.each([
+    ['document', completeEntityMap, (map: MutableRecord) => { delete map.documentId }, '$.map.documentId'],
+    ['deck', completeEntityMap, (map: MutableRecord) => { delete deckOf(map).id }, '$.map.decks[0].id'],
+    ['envelope', completeEntityMap, (map: MutableRecord) => { delete recordAt(deckOf(map), 'facilityEnvelope').id }, '$.map.decks[0].facilityEnvelope.id'],
+    ['structural void', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).structuralVoids as MutableRecord[])[0].id }, '$.map.decks[0].structuralVoids[0].id'],
+    ['zone', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).zonePolygons as MutableRecord[])[0].id }, '$.map.decks[0].zonePolygons[0].id'],
+    ['room', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).rooms as MutableRecord[])[0].id }, '$.map.decks[0].rooms[0].id'],
+    ['room port', completeEntityMap, (map: MutableRecord) => { delete (((deckOf(map).rooms as MutableRecord[])[0].ports as MutableRecord[])[0]).id }, '$.map.decks[0].rooms[0].ports[0].id'],
+    ['door', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).doors as MutableRecord[])[0].id }, '$.map.decks[0].doors[0].id'],
+    ['route', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).routes as MutableRecord[])[0].id }, '$.map.decks[0].routes[0].id'],
+    ['route point', completeEntityMap, (map: MutableRecord) => { delete ((recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').points as MutableRecord[])[0]).id }, '$.map.decks[0].routes[0].path.points[0].id'],
+    ['route segment', completeEntityMap, (map: MutableRecord) => { delete (recordAt((deckOf(map).routes as MutableRecord[])[0], 'path').segmentIds as unknown[])[0] }, '$.map.decks[0].routes[0].path.segmentIds[0]'],
+    ['junction', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).junctions as MutableRecord[])[0].id }, '$.map.decks[0].junctions[0].id'],
+    ['pressure compartment', completeEntityMap, (map: MutableRecord) => { delete (recordAt(deckOf(map), 'pressure').compartments as MutableRecord[])[0].id }, '$.map.decks[0].pressure.compartments[0].id'],
+    ['pressure interlock', completeEntityMap, (map: MutableRecord) => { delete (recordAt(deckOf(map), 'pressure').interlockGroups as MutableRecord[])[0].id }, '$.map.decks[0].pressure.interlockGroups[0].id'],
+    ['layer', completeEntityMap, (map: MutableRecord) => { delete (deckOf(map).layers as MutableRecord[])[0].id }, '$.map.decks[0].layers[0].id'],
+    ['section', cloneSectionGraphMap, (map: MutableRecord) => { delete (recordAt(deckOf(map), 'facilityAuthorship').sections as MutableRecord[])[0].id }, '$.map.decks[0].facilityAuthorship.sections[0].id'],
+    ['connection', cloneSectionGraphMap, (map: MutableRecord) => { delete (recordAt(deckOf(map), 'facilityAuthorship').connections as MutableRecord[])[0].id }, '$.map.decks[0].facilityAuthorship.connections[0].id'],
+    ['portal', cloneSectionGraphMap, (map: MutableRecord) => { delete recordAt((recordAt(deckOf(map), 'facilityAuthorship').connections as MutableRecord[])[0], 'from').id }, '$.map.decks[0].facilityAuthorship.connections[0].from.id'],
+  ] as const)('rejects a missing explicit %s ID', (_label, mapFrom, mutate, path) => {
+    const map = mapFrom()
     mutate(map)
     expectDiagnostic(map, path)
   })
@@ -722,6 +813,31 @@ describe('MapJSON v2 section-graph boundary', () => {
       outer: throwingArray(16_384, 'outer geometry point was read'),
       holes: [throwingArray(16_385, 'hole geometry point was read')],
     }
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
+  it('accounts for each aliased deck occurrence before reading geometry points', () => {
+    const map = cloneMap()
+    const deck = (map.decks as MutableRecord[])[0]
+    deck.facilityAuthorship = {
+      kind: 'section-graph', compilerVersion: 1, sections: [], connections: [],
+    }
+    ;(recordAt(recordAt(deck, 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0]
+      .outer = throwingArray(16_381, 'aliased geometry point was read')
+    map.decks = [deck, deck]
+
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
+  it('reserves the generated provenance stage in the exact traversal boundary', () => {
+    const map = cloneMap()
+    const deck = deckOf(map)
+    deck.facilityAuthorship = {
+      kind: 'section-graph', compilerVersion: 1, sections: [], connections: [],
+    }
+    ;(recordAt(recordAt(deck, 'facilityEnvelope'), 'geometry').polygons as MutableRecord[])[0]
+      .outer = throwingArray(32_765, 'boundary geometry point was read')
+
     expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
   })
 

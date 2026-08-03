@@ -321,6 +321,11 @@ unit conversion. The same API accepts `map-json-v1` and `legacy-map-json-v1` by
 calling the unchanged `importGeneratedMap` boundary and then
 `migrateMapDocumentV2ToV3`, preserving existing V1 compatibility behavior.
 
+V2 `meta.name`, `meta.tags`, `meta.ttrpgMetrics` and optional
+`meta.candidateSelection` are validated transport-only review data. They are
+intentionally not persisted into `MapDocumentV3`; only metadata fields represented
+by the V3 document and import provenance contracts are mapped by this API.
+
 This is slice 1A only. No production generator, worker, preview, or gallery emits
 `map-json-v2` yet; that cutover is slice 1B. The editor/store/persistence runtime
 remains V2 until slice 1C.

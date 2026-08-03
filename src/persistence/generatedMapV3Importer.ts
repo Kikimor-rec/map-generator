@@ -153,7 +153,26 @@ const pointSchema = z.strictObject({
   y: safeInteger,
 })
 
-const ringSchema = z.array(pointSchema).min(3)
+const ringSchema = z.array(pointSchema).min(3).superRefine((ring, context) => {
+  for (let index = 1; index < ring.length; index += 1) {
+    if (ring[index].x === ring[index - 1].x && ring[index].y === ring[index - 1].y) {
+      context.addIssue({
+        code: 'custom',
+        path: [index],
+        message: 'Transport rings must not contain adjacent duplicate points',
+      })
+    }
+  }
+  if (ring.length > 1
+    && ring[0].x === ring[ring.length - 1].x
+    && ring[0].y === ring[ring.length - 1].y) {
+    context.addIssue({
+      code: 'custom',
+      path: [ring.length - 1],
+      message: 'Transport rings must be open',
+    })
+  }
+})
 
 const polygonSchema = z.strictObject({
   outer: ringSchema,
@@ -446,23 +465,138 @@ const dispatchSchema = z.strictObject({
 })
 
 const SNAPSHOT_MAX_DEPTH = 256
-const SNAPSHOT_ARRAY_KEYS = new Set([
-  'sections', 'connections', 'polygons', 'outer', 'holes', 'structuralVoids',
-  'zonePolygons', 'adjacencyConstraints', 'rooms', 'ports', 'routeIds', 'tags',
-  'doors', 'routes', 'points', 'segmentIds', 'linkedRouteIds', 'hazardRoles',
-  'scenarioRoles', 'junctions', 'compartments', 'roomIds', 'facilitySectionIds',
-  'facilityConnectionIds', 'exteriorHatchDoorIds', 'interlockGroups', 'innerDoorIds',
-  'layers', 'elements',
-])
-const SNAPSHOT_CONTAINER_ARRAY_KEYS = new Set([
-  'sections', 'connections', 'polygons', 'holes', 'structuralVoids',
-  'zonePolygons', 'rooms', 'ports', 'doors', 'routes', 'junctions',
-  'compartments', 'interlockGroups', 'layers',
-])
-const SNAPSHOT_OBJECT_KEYS = new Set([
-  'facilityEnvelope', 'facilityAuthorship', 'geometry', 'from', 'to', 'position',
-  'startAnchor', 'endAnchor', 'path', 'profile', 'pressure',
-])
+type SnapshotField =
+  | { readonly kind: 'value' }
+  | { readonly kind: 'object'; readonly context: string }
+  | {
+      readonly kind: 'array'
+      readonly itemContext?: string
+      readonly descendForLengths?: boolean
+    }
+
+const VALUE: SnapshotField = { kind: 'value' }
+const objectField = (context: string): SnapshotField => ({ kind: 'object', context })
+const arrayField = (itemContext?: string, descendForLengths = false): SnapshotField => ({
+  kind: 'array', itemContext, descendForLengths,
+})
+
+const SNAPSHOT_FIELDS: Readonly<Record<string, Readonly<Record<string, SnapshotField>>>> = {
+  root: {
+    version: VALUE, documentId: VALUE, generatorVersion: VALUE,
+    units: objectField('units'), meta: objectField('meta'), decks: arrayField('deck', true),
+  },
+  units: { kind: VALUE, unitsPerCell: VALUE },
+  meta: {
+    name: VALUE, archetype: VALUE, subtype: VALUE, sizeTier: VALUE, seed: VALUE,
+    generatedAt: VALUE, tags: arrayField(), ttrpgMetrics: objectField('metrics'),
+    candidateSelection: objectField('candidateSelection'),
+  },
+  metrics: {
+    ...Object.fromEntries(Object.keys(ttrpgMetricsSchema.shape).map(key => [key, VALUE])),
+    playabilityViolationCodes: arrayField(), aestheticViolationCodes: arrayField(),
+    facilityStructureViolationCodes: arrayField(), pressureViolationCodes: arrayField(),
+  },
+  candidateSelection: {
+    schemaVersion: VALUE, evaluatorVersion: VALUE, masterSeed: VALUE,
+    requestedCandidates: VALUE, evaluatedCandidates: VALUE, passedCandidates: VALUE,
+    rejectedCandidates: VALUE, selectedSeed: VALUE, selectedIndex: VALUE, paretoRank: VALUE,
+    balancedScore: VALUE, objectives: objectField('candidateObjectives'), reasonCodes: arrayField(),
+  },
+  candidateObjectives: { routeClarity: VALUE, hullUseFit: VALUE, ttrpgChoice: VALUE },
+  point: { x: VALUE, y: VALUE },
+  polygon: { outer: arrayField('point'), holes: arrayField('ring', true) },
+  multiPolygon: { polygons: arrayField('polygon', true) },
+  envelope: { id: VALUE, archetype: VALUE, geometry: objectField('multiPolygon') },
+  structuralVoid: {
+    id: VALUE, kind: VALUE, geometry: objectField('multiPolygon'),
+    traversable: VALUE, visibleToPlayer: VALUE,
+  },
+  zoneAdjacency: { kind: VALUE, targetRole: VALUE, weight: VALUE },
+  zone: {
+    id: VALUE, role: VALUE, geometry: objectField('multiPolygon'),
+    adjacencyConstraints: arrayField('zoneAdjacency'),
+  },
+  section: {
+    id: VALUE, role: VALUE, geometry: objectField('multiPolygon'), pressureCompartmentId: VALUE,
+  },
+  portal: {
+    id: VALUE, sectionId: VALUE, position: objectField('point'), width: VALUE,
+    pressureBoundary: VALUE, pressureRole: VALUE, fromCompartmentId: VALUE,
+    toCompartmentId: VALUE, accessRole: VALUE,
+  },
+  connection: {
+    id: VALUE, kind: VALUE, geometry: objectField('multiPolygon'), pressureCompartmentId: VALUE,
+    from: objectField('portal'), to: objectField('portal'),
+  },
+  authorship: { kind: VALUE },
+  envelopeAuthorship: { kind: VALUE },
+  sectionGraphAuthorship: {
+    kind: VALUE, compilerVersion: VALUE,
+    sections: arrayField('section', true), connections: arrayField('connection', true),
+  },
+  roomGeometry: { kind: VALUE },
+  rectRoomGeometry: { kind: VALUE, x: VALUE, y: VALUE, width: VALUE, height: VALUE },
+  polygonRoomGeometry: { kind: VALUE, geometry: objectField('multiPolygon') },
+  roomPort: {
+    id: VALUE, side: VALUE, offset: VALUE, mode: VALUE,
+    routeIds: arrayField(), doorId: VALUE,
+  },
+  room: {
+    id: VALUE, type: VALUE, name: VALUE, geometry: objectField('roomGeometry'),
+    ports: arrayField('roomPort', true), zoneId: VALUE, exterior: VALUE, tags: arrayField(),
+    circulationRole: VALUE, pressureCompartmentId: VALUE, facilitySectionId: VALUE,
+  },
+  door: {
+    id: VALUE, roomId: VALUE, portId: VALUE, semantic: VALUE, routeIds: arrayField(),
+    pressureBoundary: VALUE, pressureRole: VALUE, interlockGroupId: VALUE,
+    fromCompartmentId: VALUE, toCompartmentId: VALUE, exterior: VALUE,
+  },
+  anchor: { kind: VALUE },
+  roomPortAnchor: { kind: VALUE, roomId: VALUE, portId: VALUE },
+  doorAnchor: { kind: VALUE, roomId: VALUE, doorId: VALUE },
+  junctionAnchor: { kind: VALUE, junctionId: VALUE },
+  corridorPointAnchor: {
+    kind: VALUE, corridorId: VALUE, segmentId: VALUE, offset: VALUE, sourcePointId: VALUE,
+  },
+  freeAnchor: { kind: VALUE, position: objectField('point') },
+  routePoint: { id: VALUE, position: objectField('point'), locked: VALUE },
+  routePath: { kind: VALUE, points: arrayField('routePoint'), segmentIds: arrayField() },
+  routeProfile: {
+    version: VALUE, purpose: VALUE, traversalMode: VALUE, exposure: VALUE, accessRole: VALUE,
+    hazardRoles: arrayField(), scenarioRoles: arrayField(),
+  },
+  route: {
+    id: VALUE, kind: VALUE, layerId: VALUE, width: VALUE, clearance: VALUE,
+    startAnchor: objectField('anchor'), endAnchor: objectField('anchor'),
+    path: objectField('routePath'), linkedRouteIds: arrayField(), profile: objectField('routeProfile'),
+  },
+  junction: { id: VALUE, kind: VALUE, position: objectField('point'), routeIds: arrayField() },
+  compartment: {
+    id: VALUE, label: VALUE, kind: VALUE, nominalState: VALUE, roomIds: arrayField(),
+    facilitySectionIds: arrayField(), facilityConnectionIds: arrayField(),
+  },
+  interlock: {
+    id: VALUE, chamberRoomId: VALUE, innerDoorIds: arrayField(), outerDoorId: VALUE,
+  },
+  pressure: {
+    version: VALUE, outsideCompartmentId: VALUE, externalEnvironment: VALUE,
+    compartments: arrayField('compartment', true), exteriorHatchDoorIds: arrayField(),
+    interlockGroups: arrayField('interlock', true),
+  },
+  layerElement: { kind: VALUE, id: VALUE },
+  layer: {
+    id: VALUE, role: VALUE, name: VALUE, visible: VALUE, locked: VALUE, opacity: VALUE,
+    order: VALUE, elements: arrayField('layerElement'),
+  },
+  deck: {
+    id: VALUE, name: VALUE, level: VALUE, facilityEnvelope: objectField('envelope'),
+    facilityAuthorship: objectField('authorship'), structuralVoids: arrayField('structuralVoid', true),
+    zonePolygons: arrayField('zone', true), rooms: arrayField('room', true),
+    doors: arrayField('door', true), routes: arrayField('route', true),
+    junctions: arrayField('junction', true), pressure: objectField('pressure'),
+    layers: arrayField('layer', true),
+  },
+}
 
 function failCardinality(message: string): never {
   throw new TypeError(`facility-validator-cardinality-budget: ${message}`)
@@ -473,9 +607,8 @@ function snapshotMapJsonV2(input: unknown): unknown {
   if (input === null || typeof input !== 'object') return input
 
   const cache = new WeakMap<object, Map<PropertyKey, unknown>>()
-  const clones = new WeakMap<object, object>()
   const active = new WeakSet<object>()
-  const graphDecks = new Map<object, number>()
+  const graphDecks: Array<{ readonly deck: object; readonly index: number }> = []
   let traversalEntries = 0
 
   const boundary = <T>(readValue: () => T): T => {
@@ -516,44 +649,63 @@ function snapshotMapJsonV2(input: unknown): unknown {
     traversalEntries = next
   }
 
+  const resolvedContext = (value: object, context: string): string => {
+    if (context === 'authorship') {
+      return readOnce(value, 'kind') === 'section-graph'
+        ? 'sectionGraphAuthorship'
+        : readOnce(value, 'kind') === 'envelope-authored'
+          ? 'envelopeAuthorship'
+          : context
+    }
+    if (context === 'roomGeometry') {
+      return readOnce(value, 'kind') === 'rect'
+        ? 'rectRoomGeometry'
+        : readOnce(value, 'kind') === 'polygon'
+          ? 'polygonRoomGeometry'
+          : context
+    }
+    if (context === 'anchor') {
+      const kind = readOnce(value, 'kind')
+      if (kind === 'roomPort') return 'roomPortAnchor'
+      if (kind === 'door') return 'doorAnchor'
+      if (kind === 'junction') return 'junctionAnchor'
+      if (kind === 'corridorPoint') return 'corridorPointAnchor'
+      if (kind === 'free') return 'freeAnchor'
+    }
+    return context
+  }
+
   const walkLengths = (
     value: unknown,
+    context: string,
     depth: number,
-    countArray: boolean,
-    descendArray: boolean,
     stack: WeakSet<object>,
   ): void => {
-    if (value === null || typeof value !== 'object') return
+    if (value === null || typeof value !== 'object' || isArray(value)) return
     if (depth > SNAPSHOT_MAX_DEPTH) failCardinality('document snapshot exceeds the nesting limit')
     if (stack.has(value)) failCardinality('document snapshot contains a cycle')
     stack.add(value)
-    if (isArray(value)) {
-      const length = arrayLength(value)!
-      if (countArray) addTraversal(length)
-      if (descendArray) {
-        for (let index = 0; index < length; index += 1) {
-          const child = arrayElement(value, index)
-          walkLengths(child, depth + 1, countArray && isArray(child), false, stack)
-        }
-      }
-      stack.delete(value)
-      return
-    }
+    const fields = SNAPSHOT_FIELDS[resolvedContext(value, context)] ?? {}
     for (const key of boundary(() => Object.keys(value))) {
+      const field = fields[key]
+      if (field === undefined || field.kind === 'value') continue
       const child = readOnce(value, key)
-      if (isArray(child) && SNAPSHOT_ARRAY_KEYS.has(key)) {
-        walkLengths(
-          child,
-          depth + 1,
-          true,
-          SNAPSHOT_CONTAINER_ARRAY_KEYS.has(key),
-          stack,
-        )
-      } else if (child !== null
-        && typeof child === 'object'
-        && !isArray(child)
-        && SNAPSHOT_OBJECT_KEYS.has(key)) {
-        walkLengths(child, depth + 1, false, false, stack)
+      if (field.kind === 'object') {
+        walkLengths(child, field.context, depth + 1, stack)
+        continue
+      }
+      const length = arrayLength(child)
+      if (length === undefined) continue
+      addTraversal(length)
+      if (!field.descendForLengths || field.itemContext === undefined) continue
+      for (let index = 0; index < length; index += 1) {
+        const item = arrayElement(child as unknown[], index)
+        if (field.itemContext === 'ring') {
+          const ringLength = arrayLength(item)
+          if (ringLength !== undefined) addTraversal(ringLength)
+        } else {
+          walkLengths(item, field.itemContext, depth + 2, stack)
+        }
       }
     }
     stack.delete(value)
@@ -572,7 +724,7 @@ function snapshotMapJsonV2(input: unknown): unknown {
       const authorship = readOnce(deck, 'facilityAuthorship')
       if (authorship === null || typeof authorship !== 'object' || isArray(authorship)) continue
       if (readOnce(authorship, 'kind') !== 'section-graph') continue
-      graphDecks.set(deck, deckIndex)
+      graphDecks.push({ deck, index: deckIndex })
 
       const sections = readOnce(authorship, 'sections')
       const connections = readOnce(authorship, 'connections')
@@ -618,41 +770,51 @@ function snapshotMapJsonV2(input: unknown): unknown {
         }
       }
     }
-    if (graphDecks.size > 0) addTraversal(deckCount)
-    for (const deck of graphDecks.keys()) {
-      walkLengths(deck, 0, false, false, new WeakSet())
+    if (graphDecks.length > 0) {
+      addTraversal(deckCount)
+      addTraversal(1)
+    }
+    for (const { deck } of graphDecks) {
+      walkLengths(deck, 'deck', 0, new WeakSet())
     }
   }
 
-  const clone = (source: unknown, depth: number): unknown => {
+  const clone = (source: unknown, context: string, depth: number): unknown => {
     if (source === null || typeof source !== 'object') return source
     if (depth > SNAPSHOT_MAX_DEPTH) failCardinality('document snapshot exceeds the nesting limit')
     if (active.has(source)) failCardinality('document snapshot contains a cycle')
-    const existing = clones.get(source)
-    if (existing !== undefined) return existing
     active.add(source)
     if (isArray(source)) {
       const length = arrayLength(source)!
       const result = new Array(length)
-      clones.set(source, result)
+      const itemContext = context === 'ring' ? 'point' : context
       for (let index = 0; index < length; index += 1) {
         const key = String(index)
         const enumerable = boundary(() => Object.prototype.propertyIsEnumerable.call(source, key))
-        if (enumerable) result[index] = clone(readOnce(source, key), depth + 1)
+        if (enumerable) result[index] = clone(readOnce(source, key), itemContext, depth + 1)
       }
       active.delete(source)
       return result
     }
     const result = Object.create(null) as Record<string, unknown>
-    clones.set(source, result)
+    const fields = SNAPSHOT_FIELDS[resolvedContext(source, context)] ?? {}
     for (const key of boundary(() => Object.keys(source))) {
-      result[key] = clone(readOnce(source, key), depth + 1)
+      const field = fields[key]
+      if (field === undefined) {
+        result[key] = undefined
+      } else if (field.kind === 'value') {
+        result[key] = readOnce(source, key)
+      } else if (field.kind === 'object') {
+        result[key] = clone(readOnce(source, key), field.context, depth + 1)
+      } else {
+        result[key] = clone(readOnce(source, key), field.itemContext ?? 'scalar', depth + 1)
+      }
     }
     active.delete(source)
     return result
   }
 
-  return clone(input, 0)
+  return clone(input, 'root', 0)
 }
 
 /** Validates the generated-map dispatch boundary before V3 conversion. */
