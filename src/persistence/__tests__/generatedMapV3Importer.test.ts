@@ -17,6 +17,11 @@ const requiredIntegerMetrics = [
   'hiddenAreas',
 ] as const
 
+const requiredMetrics = [
+  ...requiredIntegerMetrics,
+  'estimatedExplorationMinutes',
+] as const
+
 const optionalIntegerMetrics = [
   'isolatedRooms',
   'loopCount',
@@ -216,10 +221,16 @@ function expectTemporaryResult(map: MutableRecord): void {
 
 function expectDiagnostic(map: MutableRecord, path: string): void {
   const diagnostics = diagnosticsFrom(importGeneratedMapToV3({ format: 'map-json-v2', map }))
-  expect(diagnostics).toContainEqual(expect.objectContaining({ path }))
-  expect(diagnostics).not.toContainEqual(expect.objectContaining({
-    message: 'map-json-v2-conversion-not-implemented',
-  }))
+  diagnostics.forEach(diagnostic => {
+    expect(diagnostic).toStrictEqual({
+      path: expect.any(String),
+      message: expect.any(String),
+    })
+  })
+  expect(diagnostics).toContainEqual({ path, message: expect.any(String) })
+  expect(diagnostics.map(diagnostic => diagnostic.message)).not.toContain(
+    'map-json-v2-conversion-not-implemented',
+  )
 }
 
 describe('MapJSON v2 transport contract', () => {
@@ -293,7 +304,7 @@ describe('MapJSON v2 metadata boundary', () => {
     expectTemporaryResult(map)
   })
 
-  it.each(requiredIntegerMetrics)('requires metric %s', field => {
+  it.each(requiredMetrics)('requires metric %s', field => {
     const map = cloneMap()
     delete metricsOf(map)[field]
     expectDiagnostic(map, `$.map.meta.ttrpgMetrics.${field}`)
