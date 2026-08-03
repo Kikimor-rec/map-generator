@@ -450,6 +450,11 @@ const SNAPSHOT_ARRAY_KEYS = new Set([
   'facilityConnectionIds', 'exteriorHatchDoorIds', 'interlockGroups', 'innerDoorIds',
   'layers', 'elements',
 ])
+const SNAPSHOT_CONTAINER_ARRAY_KEYS = new Set([
+  'sections', 'connections', 'polygons', 'holes', 'structuralVoids',
+  'zonePolygons', 'rooms', 'ports', 'doors', 'routes', 'junctions',
+  'compartments', 'interlockGroups', 'layers',
+])
 const SNAPSHOT_OBJECT_KEYS = new Set([
   'facilityEnvelope', 'facilityAuthorship', 'geometry', 'from', 'to', 'position',
   'startAnchor', 'endAnchor', 'path', 'profile', 'pressure',
@@ -511,6 +516,7 @@ function snapshotMapJsonV2(input: unknown): unknown {
     value: unknown,
     depth: number,
     countArray: boolean,
+    descendArray: boolean,
     stack: WeakSet<object>,
   ): void => {
     if (value === null || typeof value !== 'object') return
@@ -520,9 +526,11 @@ function snapshotMapJsonV2(input: unknown): unknown {
     if (isArray(value)) {
       const length = arrayLength(value)!
       if (countArray) addTraversal(length)
-      for (let index = 0; index < length; index += 1) {
-        const child = arrayElement(value, index)
-        walkLengths(child, depth + 1, countArray && isArray(child), stack)
+      if (descendArray) {
+        for (let index = 0; index < length; index += 1) {
+          const child = arrayElement(value, index)
+          walkLengths(child, depth + 1, countArray && isArray(child), false, stack)
+        }
       }
       stack.delete(value)
       return
@@ -530,12 +538,18 @@ function snapshotMapJsonV2(input: unknown): unknown {
     for (const key of boundary(() => Object.keys(value))) {
       const child = readOnce(value, key)
       if (isArray(child) && SNAPSHOT_ARRAY_KEYS.has(key)) {
-        walkLengths(child, depth + 1, true, stack)
+        walkLengths(
+          child,
+          depth + 1,
+          true,
+          SNAPSHOT_CONTAINER_ARRAY_KEYS.has(key),
+          stack,
+        )
       } else if (child !== null
         && typeof child === 'object'
         && !isArray(child)
         && SNAPSHOT_OBJECT_KEYS.has(key)) {
-        walkLengths(child, depth + 1, false, stack)
+        walkLengths(child, depth + 1, false, false, stack)
       }
     }
     stack.delete(value)
@@ -601,7 +615,9 @@ function snapshotMapJsonV2(input: unknown): unknown {
       }
     }
     if (graphDecks.size > 0) addTraversal(deckCount)
-    for (const deck of graphDecks.keys()) walkLengths(deck, 0, false, new WeakSet())
+    for (const deck of graphDecks.keys()) {
+      walkLengths(deck, 0, false, false, new WeakSet())
+    }
   }
 
   const clone = (source: unknown, depth: number): unknown => {

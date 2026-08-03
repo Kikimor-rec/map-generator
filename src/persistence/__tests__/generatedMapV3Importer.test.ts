@@ -632,6 +632,16 @@ describe('MapJSON v2 section-graph boundary', () => {
     expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
   })
 
+  it('rejects split cumulative outer and hole entries before reading outer point zero', () => {
+    const map = cloneSectionGraphMap()
+    const section = (graphOf(map).sections as MutableRecord[])[0]
+    ;(recordAt(section, 'geometry').polygons as MutableRecord[])[0] = {
+      outer: throwingArray(16_384, 'outer geometry point was read'),
+      holes: [throwingArray(16_385, 'hole geometry point was read')],
+    }
+    expectRootDiagnostic(map, 'facility-validator-cardinality-budget')
+  })
+
   it('contains compiler live-storage overflow', () => {
     const map = cloneSectionGraphMap()
     const outer: MutableRecord[] = [{ x: 0, y: 256 }]
