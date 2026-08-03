@@ -1,11 +1,22 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  migrateMapDocumentV2ToV3,
+  normalizedDocumentHash,
+  normalizedDocumentJson,
+} from '../../domain'
+import {
   MAP_JSON_V2_UNITS,
   MAP_JSON_V2_VERSION,
   type MapJSONV2,
 } from '../../generators/mapJsonV2'
-import { importGeneratedMapToV3 } from '..'
+import {
+  importGeneratedMap,
+  importGeneratedMapToV3,
+  parseMapDocumentV3Json,
+  serializeMapDocumentV3,
+} from '..'
+import legacyFixture from '../__fixtures__/legacy/room-route.json'
 import envelopeFixture from '../__fixtures__/map-json-v2/envelope-authored.json'
 import sectionGraphFixture from '../__fixtures__/map-json-v2/section-graph.json'
 
@@ -174,6 +185,78 @@ function cloneMap(): MutableRecord {
 
 function cloneSectionGraphMap(): MutableRecord {
   return structuredClone(sectionGraphFixture) as unknown as MutableRecord
+}
+
+function activeV1Map() {
+  const map = structuredClone(legacyFixture)
+  const deck = map.decks[0]
+  Object.assign(deck.rooms[0], {
+    ports: [{
+      id: 'active-port-a', x: 80, y: 80, wall: 'right', connectorId: 'legacy-route',
+    }],
+  })
+  Object.assign(deck.rooms[1], {
+    ports: [{
+      id: 'active-port-b', x: 160, y: 80, wall: 'left', connectorId: 'legacy-route',
+    }],
+  })
+  Object.assign(deck.connectors[0], {
+    representation: 'physical-topology-edge-v1',
+    startAnchor: {
+      kind: 'roomPort', roomId: 'legacy-room-a', portId: 'active-port-a',
+      position: { x: 80, y: 80 },
+    },
+    endAnchor: {
+      kind: 'roomPort', roomId: 'legacy-room-b', portId: 'active-port-b',
+      position: { x: 160, y: 80 },
+    },
+  })
+  Object.assign(deck, {
+    geometry: {
+      unitsPerCell: 1024,
+      facilityEnvelope: {
+        polygons: [{
+          outer: [
+            { x: 0, y: 0 }, { x: 10240, y: 0 },
+            { x: 10240, y: 5120 }, { x: 0, y: 5120 },
+          ],
+          holes: [],
+        }],
+      },
+      structuralVoids: [],
+    },
+    pressure: {
+      version: 1,
+      outsideCompartmentId: 'outside',
+      externalEnvironment: 'vacuum',
+      compartments: [{
+        id: 'outside', label: 'Outside', kind: 'exterior', nominalState: 'vacuum', roomIds: [],
+      }],
+      exteriorHatches: [],
+      interlockGroups: [],
+    },
+  })
+  return map
+}
+
+function assertDeepFrozen(value: unknown, path = '$'): void {
+  if (value === null || typeof value !== 'object') return
+  expect(Object.isFrozen(value), `${path} must be frozen`).toBe(true)
+  for (const key of Reflect.ownKeys(value)) {
+    assertDeepFrozen(Reflect.get(value, key), `${path}.${String(key)}`)
+  }
+}
+
+function objectIdentities(value: unknown, identities = new Set<object>()): Set<object> {
+  if (value === null || typeof value !== 'object' || identities.has(value)) return identities
+  identities.add(value)
+  for (const key of Reflect.ownKeys(value)) objectIdentities(Reflect.get(value, key), identities)
+  return identities
+}
+
+function expectIdentityDisjoint(left: unknown, right: unknown): void {
+  const leftIdentities = objectIdentities(left)
+  for (const identity of objectIdentities(right)) expect(leftIdentities.has(identity)).toBe(false)
 }
 
 function recordAt(record: MutableRecord, key: string): MutableRecord {
@@ -874,5 +957,138 @@ describe('MapJSON v2 metadata boundary', () => {
     const wrongScale = cloneMap()
     recordAt(wrongScale, 'units').unitsPerCell = 1000
     expectDiagnostic(wrongScale, '$.map.units.unitsPerCell')
+  })
+})
+
+describe('generated Map V3 V1 compatibility and round trips', () => {
+  const v1Cases = [
+    ['active', 'map-json-v1' as const, activeV1Map],
+    ['legacy', 'legacy-map-json-v1' as const, () => structuredClone(legacyFixture)],
+  ] as const
+
+  const allSuccessfulCases = [
+    ['V2 envelope', 'map-json-v2' as const, () => structuredClone(envelopeFixture)],
+    ['V2 section graph', 'map-json-v2' as const, () => structuredClone(sectionGraphFixture)],
+    ...v1Cases,
+  ] as const
+
+  it.each(v1Cases)('matches explicit old-importer migration for %s input', (_label, format, mapFrom) => {
+    const input = { format, map: mapFrom() }
+    const imported = importGeneratedMap(input)
+    if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+    const expected = migrateMapDocumentV2ToV3(imported.document)
+    const actual = documentFrom(importGeneratedMapToV3(input))
+    expect(normalizedDocumentJson(actual)).toBe(normalizedDocumentJson(expected))
+  })
+
+  it('leaves the existing importer V1-only and returning schema V2', () => {
+    expect(importGeneratedMap({ format: 'map-json-v2', map: envelopeFixture })).toMatchObject({
+      success: false,
+    })
+    for (const [, format, mapFrom] of v1Cases) {
+      const imported = importGeneratedMap({ format, map: mapFrom() })
+      expect(imported).toMatchObject({ success: true, document: { schemaVersion: 2 } })
+    }
+  })
+
+  it('contains migration failure when a valid V1 import has 17 decks', () => {
+    const map = structuredClone(legacyFixture)
+    const emptyDeck = { ...map.decks[0], rooms: [], connectors: [], junctions: [] }
+    map.decks = Array.from({ length: 17 }, (_, index) => ({
+      ...structuredClone(emptyDeck),
+      index,
+      label: `Deck ${index + 1}`,
+    }))
+    const input = { format: 'legacy-map-json-v1' as const, map }
+
+    const imported = importGeneratedMap(input)
+    if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+    expect(imported.document.schemaVersion).toBe(2)
+    expect(imported.document.decks).toHaveLength(17)
+    expect(importGeneratedMapToV3(input)).toEqual({
+      success: false,
+      diagnostics: [{
+        path: '$',
+        message: 'facility-validator-cardinality-budget: document has more than 16 decks',
+      }],
+    })
+  })
+
+  it.each(allSuccessfulCases)('does not mutate %s input and returns frozen disjoint output', (
+    _label,
+    format,
+    mapFrom,
+  ) => {
+    const input = { format, map: mapFrom() }
+    const before = structuredClone(input)
+    const document = documentFrom(importGeneratedMapToV3(input))
+
+    expect(input).toEqual(before)
+    assertDeepFrozen(document)
+    expectIdentityDisjoint(input, document)
+  })
+
+  it.each([
+    ['invalid V2', () => {
+      const map = structuredClone(envelopeFixture) as unknown as MutableRecord
+      map.version = '2.0.1'
+      return { format: 'map-json-v2' as const, map }
+    }],
+    ['invalid V2 section graph', () => {
+      const map = structuredClone(sectionGraphFixture) as unknown as MutableRecord
+      map.version = '2.0.1'
+      return { format: 'map-json-v2' as const, map }
+    }],
+    ['invalid active V1', () => {
+      const map = activeV1Map()
+      delete map.decks[0].geometry
+      return { format: 'map-json-v1' as const, map }
+    }],
+    ['invalid legacy V1', () => {
+      const map = structuredClone(legacyFixture)
+      map.version = '2.0.0'
+      return { format: 'legacy-map-json-v1' as const, map }
+    }],
+  ] as const)('does not mutate %s failure input', (_label, inputFrom) => {
+    const input = inputFrom()
+    const before = structuredClone(input)
+    expect(importGeneratedMapToV3(input).success).toBe(false)
+    expect(input).toEqual(before)
+  })
+
+  it.each(v1Cases)('returns unchanged old-importer diagnostics for invalid %s input', (
+    _label,
+    format,
+    mapFrom,
+  ) => {
+    const map = mapFrom()
+    map.version = '2.0.0'
+    const input = { format, map }
+    const before = structuredClone(input)
+    expect(importGeneratedMapToV3(input)).toEqual(importGeneratedMap(input))
+    expect(input).toEqual(before)
+  })
+
+  it.each([
+    ['envelope', envelopeFixture],
+    ['section graph', sectionGraphFixture],
+  ] as const)('preserves the normalized V3 hash across %s V2 transport JSON', (_label, map) => {
+    const original = documentFrom(importGeneratedMapToV3({ format: 'map-json-v2', map }))
+    const transported = JSON.parse(JSON.stringify(map))
+    const reparsed = documentFrom(importGeneratedMapToV3({ format: 'map-json-v2', map: transported }))
+    expect(normalizedDocumentHash(reparsed)).toBe(normalizedDocumentHash(original))
+  })
+
+  it.each(allSuccessfulCases)('reopens persisted %s output without fingerprint drift', (
+    _label,
+    format,
+    mapFrom,
+  ) => {
+    const document = documentFrom(importGeneratedMapToV3({ format, map: mapFrom() }))
+    const reparsed = parseMapDocumentV3Json(serializeMapDocumentV3(document))
+    expect(reparsed.ok).toBe(true)
+    if (!reparsed.ok) throw new Error(JSON.stringify(reparsed.diagnostics))
+    expect(normalizedDocumentJson(reparsed.document)).toBe(normalizedDocumentJson(document))
+    expect(normalizedDocumentHash(reparsed.document)).toBe(normalizedDocumentHash(document))
   })
 })

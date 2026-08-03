@@ -14,6 +14,7 @@ import {
   MapDocumentV3BoundaryAccessError,
   createMapDocumentV3FromSnapshot,
 } from '../domain/mapDocumentV3Internal'
+import { migrateMapDocumentV2ToV3 } from '../domain/mapDocumentMigration'
 import {
   MAP_JSON_V2_UNITS,
   MAP_JSON_V2_VERSION,
@@ -22,7 +23,10 @@ import {
   type MapJSONV2RoomGeometry,
   type MapJSONV2RouteAnchor,
 } from '../generators/mapJsonV2'
-import type { GeneratedMapImportDiagnostic } from './generatedMapImporter'
+import {
+  importGeneratedMap,
+  type GeneratedMapImportDiagnostic,
+} from './generatedMapImporter'
 
 export type GeneratedMapV3Input =
   | { readonly format: 'map-json-v2'; readonly map: unknown }
@@ -687,9 +691,15 @@ export function importGeneratedMapToV3(input: unknown): GeneratedMapV3ImportResu
       }
     }
 
-    return {
-      success: false,
-      diagnostics: [{ path: '$', message: 'map-json-v1-migration-not-implemented' }],
+    const imported = importGeneratedMap(tagged.data)
+    if (!imported.success) return imported
+    try {
+      return { success: true, document: migrateMapDocumentV2ToV3(imported.document) }
+    } catch (error) {
+      return {
+        success: false,
+        diagnostics: [{ path: '$', message: safeErrorMessage(error) }],
+      }
     }
   } catch (error) {
     return {
