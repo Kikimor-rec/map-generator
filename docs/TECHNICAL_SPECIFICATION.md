@@ -514,10 +514,17 @@ src/
   no-transition route без section owner к единственной connection geometry,
   содержащей полный route capsule; zero/ambiguous ownership отклоняется, а
   dependency index включает такой route в `routesAffectedByConnection`.
-- Не реализованы `MapJSON v2` worker/import transport, production generation из
-  section graph, перевод editor/store runtime на V3, facility commands,
-  projection, canvas rendering и UI interactions. Production продолжает
-  использовать `MapJSON v1` transport и `MapDocumentV2` editor runtime.
+- Реализованы независимый строгий transport-контракт `MapJSONV2` версии `2.0.0`
+  и `importGeneratedMapToV3`. Прямой `map-json-v2` import сохраняет переданные
+  canonical facility semantics без inference, synthesis, repair или unit
+  conversion; `map-json-v1` и `legacy-map-json-v1` делегируют существующему
+  `importGeneratedMap`, после чего результат проходит pure V2-to-V3 migration.
+- Production producer/worker/preview/gallery cutover на `map-json-v2` относится
+  к slice 1B и ещё не реализован. Production продолжает выдавать `map-json-v1`.
+  Editor/store/persistence runtime cutover на V3 относится к slice 1C; текущий
+  editor runtime остаётся `MapDocumentV2`. Также не реализованы production
+  generation из section graph, freighter facility generation, facility commands,
+  projection, canvas rendering и UI interactions.
 
 ### 12.4 Производительность
 - WebGL рендеринг (PixiJS)

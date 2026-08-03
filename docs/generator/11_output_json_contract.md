@@ -6,15 +6,16 @@ production transport bridge в формате `map-json-v1`. Phase 2 реали�
 генератор по-прежнему выдаёт `MapJSON v1`, после чего persistence boundary
 создаёт canonical V2 document.
 
-Facility V3 foundation реализована отдельно и пока не включена в этот
-production transport. Она предоставляет строгий `MapDocumentV3`
+Facility V3 foundation и неактивная граница `MapJSONV2` реализованы отдельно и
+пока не включены в production transport. Они предоставляют строгий `MapDocumentV3`
 (`schemaVersion: 3`) с `envelope-authored` / `section-graph`, route profile v1 и
 pressure topology v2 memberships; compiler v1 (`256` units, `4096` cells/axis,
 `4 194 304` mask cells, `32 MiB` live storage); pure
 `migrateMapDocumentV2ToV3`; V2/V3 parser dispatch/serialization;
 `normalizedDocumentJson`/`normalizedDocumentHash`; и
 `createFacilityDependencyIndex` queries `contentsOfSection` и
-`routesAffectedByConnection`.
+`routesAffectedByConnection`; а также независимый строгий transport DTO
+`MapJSONV2` версии `2.0.0` и `importGeneratedMapToV3`.
 
 V2/V3 document serializers по-прежнему выдают two-space pretty JSON и ровно
 один trailing newline для обычных документов. Полный serialized text, включая
@@ -24,10 +25,12 @@ pretty text превышает cap, serializer детерминированно 
 `TypeError` с `document-json-size-budget`, а не возвращает документ, который
 невозможно открыть matching или generic JSON parser.
 
-`MapJSON v2`, generated facility plans, worker/import cutover, production
-generation, editor runtime V3 cutover, facility commands и canvas/UI не
-реализованы. Следовательно, этот контракт не должен интерпретироваться как
-свидетельство использования V3 в production.
+Production producer/worker/preview/gallery cutover на `map-json-v2` (slice 1B),
+generated facility plans, production facility generation, editor/store runtime
+V3 cutover (slice 1C), facility commands и canvas/UI не реализованы.
+Следовательно, этот контракт не должен интерпретироваться как свидетельство
+использования V3 в production: worker всё ещё выдаёт `map-json-v1`, а editor
+runtime остаётся `MapDocumentV2`.
 
 Существующие координаты rooms/connectors остаются в прежнем формате. Только
 optional `deck.geometry` использует canonical geometry units:
@@ -299,3 +302,25 @@ diagonal-path orthogonalization are restricted to explicitly tagged
 `legacy-map-json-v1` input and recorded in document provenance. Canonical
 coordinates use fixed-point units, stable source entity IDs are preserved, and
 invalid input returns diagnostics without changing editor state.
+
+## 11.13 Implemented inactive `MapJSONV2` boundary
+
+`MapJSONV2` is an independent strict transport DTO with exact version `2.0.0`
+and fixed-point units (`1024` units per cell). Its complete nested facility,
+room, door, route, pressure-v2, layer and generation metadata inputs are consumed
+by:
+
+```ts
+importGeneratedMapToV3({ format: "map-json-v2", map })
+```
+
+The direct V2 path materializes one read-once detached snapshot, enforcing
+section-graph collection bounds before element traversal, and maps supplied
+canonical semantics to `MapDocumentV3` without inference, synthesis, repair, or
+unit conversion. The same API accepts `map-json-v1` and `legacy-map-json-v1` by
+calling the unchanged `importGeneratedMap` boundary and then
+`migrateMapDocumentV2ToV3`, preserving existing V1 compatibility behavior.
+
+This is slice 1A only. No production generator, worker, preview, or gallery emits
+`map-json-v2` yet; that cutover is slice 1B. The editor/store/persistence runtime
+remains V2 until slice 1C.

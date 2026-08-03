@@ -244,15 +244,18 @@
 | Pure V2 -> V3 migration | ✅ | `migrateMapDocumentV2ToV3`; no invented sections; route defaults are V2 `kind` purpose, `walk`, `interior`, no `accessRole`, and empty hazard/scenario roles |
 | Strict parser dispatch and serialization | ✅ | `MAX_MAP_DOCUMENT_JSON_CHARACTERS = 16 * 1024 * 1024`; bounded untrusted APIs `parseMapDocumentV2Json`, `parseMapDocumentV3Json`, `parseMapDocumentJson`; materialized-data APIs `parseMapDocumentV2`, `parseMapDocumentV3`, `parseMapDocument`; generic dispatch creates one validation-neutral detached snapshot, then only the selected trusted V3 path runs section-graph preflight while V2 and unsupported dispatch do not; trusted snapshot construction is internal and absent from the `src/domain` barrel; V2/V3 serializers preserve normal two-space pretty JSON plus one newline, fall back to deterministic compact JSON plus one newline only when required by the same cap, and reject compact-over-cap output with `document-json-size-budget` |
 | Fingerprint and dependency APIs | ✅ | `normalizedDocumentJson`/`normalizedDocumentHash` accept V2/V3; `createFacilityDependencyIndex` exposes sorted `contentsOfSection` and `routesAffectedByConnection`, including routes wholly owned by one connection-only geometry; envelope-authored room section membership is rejected |
-| `MapJSON v2` production transport/import | ❌ | Approved design only; worker and generated-map importer remain v1/V2 |
-| V3 editor runtime cutover | ❌ | Store, persistence controllers and production editor continue using `MapDocumentV2` |
+| `MapJSONV2` contract + V3 import boundary (slice 1A) | ✅ | Independent strict `2.0.0` DTOs and `importGeneratedMapToV3`; direct V2 import preserves supplied canonical facility semantics without repair, while V1 compatibility delegates to the old importer plus pure migration |
+| `MapJSON v2` production producer/worker/preview/gallery cutover (slice 1B) | ❌ | Production still emits and transports `map-json-v1` |
+| V3 editor runtime cutover (slice 1C) | ❌ | Store, persistence controllers and production editor continue using `MapDocumentV2` |
 | V3 facility generation | ❌ | Freighter plan, generator population/use of implemented route profiles, and operational gates are follow-on work |
 | Facility commands | ❌ | Section/connection create, edit, delete and body-drag reconciliation are not implemented |
 | Facility canvas/UI | ❌ | Projection, rendering and desktop/mobile interaction are not implemented |
 
 This foundation is not evidence that production uses V3. It exposes detached
-domain, compiler, migration, parsing, fingerprint and dependency APIs for the
-follow-on transport/runtime plan.
+domain, compiler, migration, parsing, fingerprint and dependency APIs plus the
+implemented but inactive strict `MapJSONV2` / `importGeneratedMapToV3` boundary.
+Production producer adoption is slice 1B; editor/store/persistence runtime
+adoption is slice 1C.
 
 Compiler-v1 remains synchronous because its source cardinality and aggregate
 work are explicitly bounded. Async or worker compilation requires a separate

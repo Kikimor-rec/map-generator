@@ -224,13 +224,19 @@ route profile v1 и pressure topology v2 с reciprocal
 - неизменённые `normalizedDocumentJson`/`normalizedDocumentHash` canonical
   JSON/FNV rules для V2 и V3;
 - `createFacilityDependencyIndex` с sorted `contentsOfSection` и
-  `routesAffectedByConnection`.
+  `routesAffectedByConnection`;
+- независимый строгий transport DTO `MapJSONV2` версии `2.0.0` и
+  `importGeneratedMapToV3`: прямой V2 path сохраняет supplied canonical facility
+  semantics без inference, synthesis, repair или unit conversion, а active и
+  legacy V1 paths вызывают существующий `importGeneratedMap` и затем pure
+  V2-to-V3 migration.
 
-Не реализованы `MapJSON v2` worker/import transport, production facility
-generation, editor/store runtime cutover, facility commands, projection,
-canvas rendering и UI. Production transport остаётся `MapJSON v1`, а editor
-runtime остаётся `MapDocumentV2`; наличие detached V3 APIs не означает
-production cutover.
+Не реализован production producer/worker/preview/gallery cutover на
+`map-json-v2` (slice 1B), а также production facility generation, facility
+commands, projection, canvas rendering и UI. Editor/store/persistence runtime
+cutover на V3 относится к slice 1C. Production transport остаётся
+`map-json-v1`, а editor runtime остаётся `MapDocumentV2`; наличие detached V3
+APIs и V3 import boundary не означает production cutover.
 
 ## 10. Экспорт
 

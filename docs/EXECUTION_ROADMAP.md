@@ -358,16 +358,20 @@ part-library experiment forward. The accepted design is
   materialized envelope, existing tactical `Route` truth, and a versioned
   `MapJSON v2` generator/import bridge.
 
-**Foundation status (2026-08-02, feature branch):** the detached V3 domain,
-V2-to-V3 migration, strict parser dispatch, deterministic facility compiler,
-fingerprint support, and facility dependency queries are complete on this
-branch. This annotation does not claim merge or production adoption.
+**Foundation status (2026-08-03):** the repository contains the detached V3
+domain, V2-to-V3 migration, strict parser dispatch, deterministic facility
+compiler, fingerprint support, facility dependency queries, the independent
+strict `MapJSONV2` contract, and `importGeneratedMapToV3`. Direct V2 import
+preserves supplied canonical facility semantics without repair; V1 compatibility
+uses the existing importer followed by pure migration. This annotation does not
+claim production producer or editor-runtime adoption.
 
-The next planned dependency is `MapJSON v2` worker/import transport together
-with the V3 editor-runtime cutover. Later slices remain freighter plan and
-validation; canonical commands; projection and rendering; then desktop/mobile
-interaction evidence. Each prerequisite must pass its focused and repository
-gate before the next slice depends on it.
+The next planned dependency is slice 1B: production generator, worker, preview,
+and gallery cutover from `map-json-v1` to `map-json-v2`. Slice 1C then moves the
+editor/store/persistence runtime from `MapDocumentV2` to V3. Later slices remain
+freighter plan and validation; canonical commands; projection and rendering;
+then desktop/mobile interaction evidence. Each prerequisite must pass its
+focused and repository gate before the next slice depends on it.
 
 ## Phase 5 — Canonical Blueprint Editor milestone
 
