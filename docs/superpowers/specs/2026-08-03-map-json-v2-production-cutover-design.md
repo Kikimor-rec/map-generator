@@ -444,8 +444,12 @@ import persistence or domain document construction. Non-production low-level
 tests may inject a deterministic stub, but production worker/gallery paths must
 inject the adapter backed by `acceptGeneratedMapV2`.
 
-Production signatures make the dependency explicit and separate from optional
-progress/cancellation hooks:
+Production signatures make the dependency explicit and separate from
+progress/cancellation hooks. The repository-concrete signatures below clarify
+the schematic request/options form approved during design review: the existing
+`GeneratorOptions` / `GridGeneratorOptions` objects remain the generation
+request, while dependencies become required final arguments. This `2/3/3/4`
+shape was approved when implementation planning continued on 2026-08-04.
 
 ```ts
 interface ProductionGenerationDependencies {
@@ -453,10 +457,10 @@ interface ProductionGenerationDependencies {
   readonly generatedAt: () => string
 }
 
-generateMap(request, options, dependencies: ProductionGenerationDependencies)
-generateMapAsync(request, options, dependencies: ProductionGenerationDependencies)
-generateBestGridMap(request, options, dependencies: ProductionGenerationDependencies)
-generateBestGridMapAsync(request, options, dependencies: ProductionGenerationDependencies)
+generateMap(options: GeneratorOptions, dependencies: ProductionGenerationDependencies)
+generateMapAsync(options: GeneratorOptions, hooks: CandidateGenerationHooks, dependencies: ProductionGenerationDependencies)
+generateBestGridMap(options: GridGeneratorOptions, candidateCount: number, dependencies: ProductionGenerationDependencies)
+generateBestGridMapAsync(options: GridGeneratorOptions, candidateCount: number, hooks: CandidateGenerationHooks, dependencies: ProductionGenerationDependencies)
 ```
 
 All four production calls require dependencies. Cancellation remains in its
