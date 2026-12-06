@@ -15,6 +15,7 @@ import type { GridGeneratorOptions } from './gridGenerator'
 import type { MapJSONV2 } from './mapJsonV2'
 import type { ProductionGenerationDependencies } from './productionGenerationDependencies'
 import type { FreighterHullPlan } from '../domain/freighterHull'
+import type { FacilityHullPlan } from '../domain/facilityHullPlan'
 import {
   generateBestGridMap,
   generateBestGridMapAsync,
@@ -55,6 +56,7 @@ export interface GeneratorOptions {
   /** Candidate-selection effort. All profiles use the occupancy generator. */
   qualityProfile?: GenerationQualityProfile
   freighterHull?: FreighterHullPlan
+  facilityHull?: FacilityHullPlan
 }
 
 const DEFAULT_QUALITY_PROFILE: GenerationQualityProfile = 'standard'
@@ -124,6 +126,7 @@ function toGridGeneratorOptions(options: GeneratorOptions): GridGeneratorOptions
     loopiness: options.loopiness,
     danger: options.danger,
     freighterHull: options.freighterHull,
+    facilityHull: options.facilityHull,
     debug: false,
   }
 }

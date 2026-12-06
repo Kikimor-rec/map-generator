@@ -4,6 +4,7 @@ import { normalizeEditorProps, type EditorProp } from './editorProps'
 import type { IntPoint } from '../geometry/types'
 import { MAX_ROOM_NOTES, normalizeNotebook, normalizeRoomNotes, type EditorNotebook, type EditorRoomNotes } from './editorNotes'
 import { normalizeVerticalConnections, type EditorVerticalConnection } from './editorVerticalConnections'
+import { normalizeFacilityCompositions, type EditorFacilityComposition } from './editorFacilityComposition'
 
 export const MAX_ANNOTATIONS = 1000
 export const MAX_ANNOTATION_TEXT = 4096
@@ -32,6 +33,7 @@ export interface EditorDocument extends MapDocumentV2 {
   readonly props?: readonly EditorProp[]
   readonly groups?: readonly EditorGroup[]
   readonly verticalConnections?: readonly EditorVerticalConnection[]
+  readonly facilityCompositions?: readonly EditorFacilityComposition[]
 }
 
 export function annotationPosition(document: EditorDocument, annotation: EditorAnnotation): IntPoint {
@@ -53,7 +55,7 @@ export function annotationPosition(document: EditorDocument, annotation: EditorA
 }
 
 export function normalizeEditorDocument(document: EditorDocument): EditorDocument {
-  const { annotations, roomNotes, notebook, props, groups, verticalConnections, ...map } = document
+  const { annotations, roomNotes, notebook, props, groups, verticalConnections, facilityCompositions, ...map } = document
   const normalized = normalizeMapDocumentV2(map)
   if (annotations !== undefined && (!Array.isArray(annotations) || annotations.length > MAX_ANNOTATIONS)) throw new TypeError(`A map can contain at most ${MAX_ANNOTATIONS} annotations`)
   const usedIds = new Set<string>([normalized.id, ...normalized.decks.flatMap(deck => [deck.id, ...mapDeckStableIds(deck)]),
@@ -95,9 +97,11 @@ export function normalizeEditorDocument(document: EditorDocument): EditorDocumen
   const normalizedGroups = groups === undefined ? [] : normalizeEditorGroups({ ...normalized, annotations: notes, props: normalizedProps }, groups, usedIds)
   const normalizedVertical = verticalConnections === undefined ? [] : normalizeVerticalConnections(normalized, verticalConnections, usedIds)
   const normalizedNotebook = notebook === undefined ? undefined : normalizeNotebook(notebook)
+  const normalizedCompositions = facilityCompositions === undefined ? [] : normalizeFacilityCompositions(normalized, facilityCompositions)
   // Bound aggregate metadata as well as individual rich documents before it enters history/autosave.
   if (JSON.stringify({ roomNotes: normalizedRoomNotes, notebook: normalizedNotebook }).length > 1048576) throw new TypeError('Notes exceed the 1 MiB aggregate limit')
   return Object.freeze({ ...normalized,
+    ...(normalizedCompositions.length ? { facilityCompositions: normalizedCompositions } : {}),
     ...(normalizedVertical.length ? { verticalConnections: normalizedVertical } : {}),
     ...(normalizedGroups.length ? { groups: normalizedGroups } : {}),
     ...(normalizedProps.length ? { props: normalizedProps } : {}),

@@ -11,6 +11,7 @@
 import type { MapJSONV2 } from '../mapJsonV2'
 import type { ProductionGenerationDependencies } from '../productionGenerationDependencies'
 import type { FreighterHullPlan } from '../../domain/freighterHull'
+import type { FacilityHullPlan } from '../../domain/facilityHullPlan'
 import { generateGridMapV2 } from './occupancyGenerator'
 
 import type { GridCanvas, RoomPlacement } from './types'
@@ -29,6 +30,7 @@ export interface GridGeneratorOptions {
   loopiness?: number
   danger?: number
   freighterHull?: FreighterHullPlan
+  facilityHull?: FacilityHullPlan
   debug?: boolean
 }
 

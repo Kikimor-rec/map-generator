@@ -24,8 +24,10 @@ import { createGalleryProductionGenerationDependencies } from '../../generation/
 import { projectCanonicalDocumentForCanvas } from '../canvas/canonicalCanvasProjection'
 import { exportCanonicalDeckSvg, fitCanonicalSceneBounds } from '../export/canonicalSceneExport'
 import { parseGenerationWorkerResponse } from '../../workers/generationProtocol'
-import { DEFAULT_FREIGHTER_HULL, FREIGHTER_SECTIONS, type FreighterSectionKind } from '../../domain/freighterHull'
-import { FreighterHullComposer } from './FreighterHullComposer'
+import type { FacilityHullPlan } from '../../domain/facilityHullPlan'
+import { DEFAULT_SHIP_HULL } from '../../domain/shipHull'
+import { DEFAULT_STATION_HULL } from '../../domain/stationHull'
+import { FacilityHullComposer, compositionSections } from './FacilityHullComposer'
 import {
   aggregateGalleryAttempts,
   type GalleryFailureSummary,
@@ -76,14 +78,14 @@ function GeneratedMapPreview({ document, deckId, compact = false, expanded = fal
   expanded?: boolean
 }) {
   const source = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportCanonicalDeckSvg(document, deckId, {
-    includeRoomKey: false, theme: expanded ? 'print' : 'blueprint',
+    includeRoomKey: false, theme: expanded ? 'print' : 'blueprint', compositionOverview: expanded,
   }).svg)}`, [document, deckId, expanded])
   if (!expanded) return <img src={source} alt="Generated map preview" className={`w-full rounded bg-space-900 object-contain ${compact ? 'h-32' : 'h-64'}`} />
 
   const deck = document.decks.find(value => value.id === deckId) ?? document.decks[0]
   return <div className="grid gap-3 rounded bg-slate-50 p-3 text-slate-900 sm:grid-cols-[minmax(0,1fr)_10rem]">
-    <img src={source} alt="Generated cargo deck plan" className="h-[min(48vh,420px)] w-full object-contain" />
-    <ol aria-label="Cargo deck room key" className="space-y-1.5 self-center text-xs">
+    <img src={source} alt="Composed deck plan" className="h-[min(48vh,420px)] w-full object-contain" />
+    <ol aria-label="Deck room key" className="space-y-1.5 self-center text-xs">
       {deck.rooms.map((room, index) => <li className="flex gap-2" key={room.id}>
         <span className="font-mono text-slate-500">{String(index + 1).padStart(2, '0')}</span>
         <span>{room.name}</span>
@@ -133,6 +135,7 @@ function applyGeneratedMap(document: AcceptedGenerationPreview['applyDocument'])
 
 export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const autoFurnish = useEditorStore(value => value.autoFurnishNewRooms)
+  const savedComposition = useEditorStore(value => value.document?.facilityCompositions?.find(entry => entry.deckId === value.activeDeckId))
   const { dispatch } = useEditor()
   const activeRequestIdRef = useRef<string | null>(null)
   const galleryRunIdRef = useRef(0)
@@ -148,10 +151,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const [danger, setDanger] = useState(0.3)
   const [decks, setDecks] = useState<number | 'auto'>(1)
   const [seed, setSeed] = useState('')
-  const [freighterMode, setFreighterMode] = useState(false)
-  const [freighterHull, setFreighterHull] = useState(DEFAULT_FREIGHTER_HULL)
-  const [freighterSections, setFreighterSections] = useState<readonly FreighterSectionKind[]>([])
-  const freighterReady = FREIGHTER_SECTIONS.every(section => freighterSections.includes(section.kind))
+  const [composition, setComposition] = useState<FacilityHullPlan | null>(null)
+  const [selectedSections, setSelectedSections] = useState<readonly string[]>([])
+  const compositionReady = !composition || compositionSections(composition.kind).every(section => selectedSections.includes(section.kind))
 
   const [qualityProfile, setQualityProfile] =
     useState<GenerationQualityProfile>('standard')
@@ -249,6 +251,22 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       },
     }), [])
 
+  const changeCompositionSource = (draft: FacilityHullPlan | null, useAllSections = false) => {
+    dispatchPanelEvent({ type: 'CANCEL' })
+    setGalleryMode(false)
+    setGenState(state => ({ ...state, error: null, lastSeed: null }))
+    setComposition(draft)
+    setSelectedSections(draft && useAllSections ? compositionSections(draft.kind).map(section => section.kind) : [])
+  }
+
+  const loadSavedHull = () => {
+    if (!savedComposition) return
+    const draft: FacilityHullPlan = savedComposition.kind === 'freighter-v1'
+      ? { kind: 'ship-v1', plan: { subtype: 'freighter', span: savedComposition.plan.cargoLength, dockingSide: savedComposition.plan.dockingSide } }
+      : { kind: savedComposition.kind, plan: savedComposition.plan } as FacilityHullPlan
+    changeCompositionSource(draft, true)
+  }
+
   // Available subtypes
   const availableSubtypes = ARCHETYPE_CONFIGS[archetype].subtypes
   const generationProfilePresentation = getGenerationProfilePresentation(
@@ -274,12 +292,13 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   // Save seed to history
   const addToSeedHistory = useCallback((seedVal: string, roomCount: number) => {
     setSeedHistory(prev => {
-      const entry = { seed: seedVal, archetype: freighterMode ? 'ship' as const : archetype, roomCount, timestamp: Date.now() }
+      const sourceArchetype = composition?.kind === 'station-v1' ? 'station' : composition ? 'ship' : archetype
+      const entry = { seed: seedVal, archetype: sourceArchetype, roomCount, timestamp: Date.now() }
       const updated = [entry, ...prev.filter(h => h.seed !== seedVal)].slice(0, 10)
       try { localStorage.setItem('scifi-map-seed-history', JSON.stringify(updated)) } catch {}
       return updated
     })
-  }, [archetype, freighterMode])
+  }, [archetype, composition])
 
   // Apply preview to editor
   const handleApplyPreview = useCallback(() => {
@@ -347,7 +366,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
   // Run generation
   const handleGenerate = useCallback(async () => {
-    if (freighterMode && !freighterReady) return
+    if (!compositionReady) return
     setGenState(s => ({
       ...s,
       isGenerating: true,
@@ -409,7 +428,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
             if (!result.success) {
               throw new Error(result.diagnostics.map(item => `${item.path}: ${item.message}`).join('; '))
             }
-            const accepted = buildAcceptedGenerationPreview(result.accepted)
+            const accepted = buildAcceptedGenerationPreview(result.accepted, composition ?? undefined)
             const effects = runMachineRef.current.dispatch({
               type: 'ACCEPTED_PREVIEW',
               epoch: runEpoch,
@@ -517,10 +536,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       }
 
       // Start
-      worker.postMessage(buildGenerationWorkerRequest(requestId, freighterMode ? {
+      worker.postMessage(buildGenerationWorkerRequest(requestId, composition ? {
         seed: useSeed,
-        archetype: 'ship', subtype: 'freighter', sizeTier: 'sm', styleProfile: 'utilitarian',
-        loopiness: 0.5, danger: 0.3, decks: 1, qualityProfile: 'standard', freighterHull,
+        archetype: composition.kind === 'station-v1' ? 'station' : 'ship', subtype: composition.plan.subtype,
+        sizeTier: composition.plan.span === 'extended' ? 'md' : 'sm', styleProfile: 'utilitarian',
+        loopiness: 0.5, danger: 0.3, decks: 1, qualityProfile: 'standard', facilityHull: composition,
       } : {
         seed: useSeed,
         archetype,
@@ -538,7 +558,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       setGenState(s => ({ ...s, isGenerating: false, error: error.message }));
     }
 
-  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, qualityProfile, freighterMode, freighterReady, freighterHull, generateRandomSeed, addToSeedHistory, dispatchPanelEvent])
+  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, qualityProfile, composition, compositionReady, generateRandomSeed, addToSeedHistory, dispatchPanelEvent])
 
   const handleCancel = useCallback(() => {
     dispatchPanelEvent({ type: 'CANCEL' })
@@ -734,21 +754,21 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
         <div className="overflow-y-auto flex-1">
           <div className="p-4 space-y-3">
             <label className="block text-sm text-space-200">Layout source
-              <select className="input mt-1" value={freighterMode ? 'freighter' : 'procedural'}
+              <select className="input mt-1" value={composition?.kind ?? 'procedural'}
                 disabled={genState.isGenerating || Boolean(previewData)} onChange={event => {
-                  dispatchPanelEvent({ type: 'CANCEL' })
-                  setGalleryMode(false)
-                  setGenState(state => ({ ...state, error: null, lastSeed: null }))
-                  setFreighterMode(event.target.value === 'freighter')
+                  const kind = event.target.value
+                  changeCompositionSource(kind === 'ship-v1' ? { kind, plan: DEFAULT_SHIP_HULL }
+                    : kind === 'station-v1' ? { kind, plan: DEFAULT_STATION_HULL } : null)
                 }}>
                 <option value="procedural">Procedural map</option>
-                <option value="freighter">Compose cargo hull</option>
+                <option value="ship-v1">Compose ship hull</option>
+                <option value="station-v1">Compose station hull</option>
               </select>
             </label>
-            {freighterMode && !previewData && <FreighterHullComposer
-              plan={freighterHull} sections={freighterSections} disabled={genState.isGenerating}
-              onPlanChange={setFreighterHull} onSectionsChange={setFreighterSections}
-            />}
+            {savedComposition && !previewData && <button type="button" className="btn btn-secondary"
+              disabled={genState.isGenerating} onClick={loadSavedHull}>Load saved hull</button>}
+            {composition && !previewData && <FacilityHullComposer plan={composition} sections={selectedSections} disabled={genState.isGenerating}
+              onPlanChange={setComposition} onSectionsChange={setSelectedSections} />}
             {/* ============ TIER 1: Essential Parameters ============ */}
 
             {/* Seed Input + History */}
@@ -799,7 +819,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
               <span>Furnish generated map <span className="text-space-500">— room interiors are added when the map is applied; manual editing remains available.</span></span>
             </label>
 
-            {!freighterMode && <>
+            {!composition && <>
             {/* Compact two-column layout */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-3">
@@ -1229,8 +1249,8 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                     Some planned rooms could not fit. You can add rooms after applying this map.
                   </p>
                 )}
-                <GeneratedMapPreview document={previewData.accepted.applyDocument} deckId={previewDeckId ?? undefined} expanded={freighterMode} />
-                {freighterMode && <p className="text-xs text-space-300">Applying replaces the current map. Undo restores the previous map.</p>}
+                <GeneratedMapPreview document={previewData.accepted.applyDocument} deckId={previewDeckId ?? undefined} expanded={Boolean(composition)} />
+                {composition && <p className="text-xs text-space-300">Applying replaces the current map. Undo restores the previous map.</p>}
                 <details className="text-xs text-space-400">
                   <summary className="cursor-pointer py-2">Generation details</summary>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-space-400">
@@ -1342,7 +1362,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 )}
                 </details>
                 <div className="flex gap-2">
-                  {!freighterMode && <button
+                  {!composition && <button
                     onClick={handleApplyPreview}
                     className="flex-1 btn btn-cyber"
                   >
@@ -1372,8 +1392,8 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
           <button onClick={onClose} className="btn btn-secondary">
             Cancel
           </button>
-          {freighterMode && previewData ? (
-            <button type="button" className="btn btn-cyber" onClick={handleApplyPreview}>Apply cargo map</button>
+          {composition && previewData ? (
+            <button type="button" className="btn btn-cyber" onClick={handleApplyPreview}>Apply composed map</button>
           ) : galleryMode ? (
             <button
               onClick={handleGenerateGallery}
@@ -1386,9 +1406,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
             <button
               onClick={handleGenerate}
               className="btn btn-cyber"
-              disabled={genState.isGenerating || !!previewData || (freighterMode && !freighterReady)}
+              disabled={genState.isGenerating || !!previewData || !compositionReady}
             >
-              {genState.isGenerating ? 'Generating...' : freighterMode ? 'Generate inside hull' : 'Generate'}
+              {genState.isGenerating ? 'Generating...' : composition ? 'Generate inside hull' : 'Generate'}
             </button>
           )}
         </div>

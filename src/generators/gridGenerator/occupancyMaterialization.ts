@@ -45,7 +45,11 @@ import { calculateGridMaterializationMetrics } from './metrics'
 import { stableJson } from '../../testing/stableJson'
 import type { MultiPolygon } from '../../geometry/types'
 import { getFreighterHullLayout, parseFreighterHullPlan } from '../../domain/freighterHull'
+import { getShipHullLayout } from '../../domain/shipHull'
+import { getStationHullLayout } from '../../domain/stationHull'
+import { parseFacilityHullPlan, type EditorHullPlan } from '../../domain/facilityHullPlan'
 import { planFreighterOccupancy } from './freighterOccupancy'
+import { planStationOccupancy } from './stationOccupancy'
 
 type DeepReadonly<T> = T extends (...args: never[]) => unknown
   ? never
@@ -199,6 +203,17 @@ export function generateGridMaterialization(
   return materializeGrid(options, generatedAt, authoredFreeTerminals, true, layout)
 }
 
+function planComposedOccupancy(draft: EditorHullPlan, rng: SeededRNG) {
+  if (draft.kind === 'station-v1') {
+    const layout = getStationHullLayout(draft.plan)
+    return { kind: 'composed', layout, voids: layout.voids, ...planStationOccupancy(layout, draft.plan, rng) } as const
+  }
+  const layout = draft.kind === 'ship-v1' ? getShipHullLayout(draft.plan) : getFreighterHullLayout(draft.plan)
+  return { kind: 'composed', layout, voids: [],
+    ...planFreighterOccupancy(layout, rng, draft.kind === 'ship-v1' ? draft.plan : undefined),
+  } as const
+}
+
 function materializeGrid(
   options: GridGeneratorOptions,
   generatedAt: string,
@@ -224,17 +239,21 @@ function materializeGrid(
   }
 
   try {
-    const freighter = options.freighterHull === undefined
-      ? undefined
-      : getFreighterHullLayout(parseFreighterHullPlan(options.freighterHull))
-    if (freighter && (layout || (options.archetype !== undefined && options.archetype !== 'ship') ||
-      (options.subtype !== undefined && options.subtype !== 'freighter') ||
-      (options.decks !== undefined && options.decks !== 1))) {
-      throw new RangeError('A composed freighter hull requires a single freighter deck')
+    if (options.facilityHull !== undefined && options.freighterHull !== undefined) {
+      throw new RangeError('Choose a single hull composition')
     }
-    const archetype = options.archetype ?? 'ship'
-    const subtype = options.subtype ?? (freighter ? 'freighter' : 'explorer')
-    const sizeTier = options.sizeTier ?? (freighter ? 'sm' : 'md')
+    const hull: EditorHullPlan | undefined = options.facilityHull !== undefined
+      ? parseFacilityHullPlan(options.facilityHull)
+      : options.freighterHull === undefined ? undefined : { kind: 'freighter-v1', plan: parseFreighterHullPlan(options.freighterHull) }
+    const hullArchetype = hull?.kind === 'station-v1' ? 'station' : 'ship'
+    const hullSubtype = !hull || hull.kind === 'freighter-v1' ? 'freighter' : hull.plan.subtype
+    if (hull && (layout || (options.archetype !== undefined && options.archetype !== hullArchetype) ||
+      (options.subtype !== undefined && options.subtype !== hullSubtype) || (options.decks !== undefined && options.decks !== 1))) {
+      throw new RangeError('A composed hull requires one deck of the selected subtype')
+    }
+    const archetype = options.archetype ?? hullArchetype
+    const subtype = options.subtype ?? (hull ? hullSubtype : 'explorer')
+    const sizeTier = options.sizeTier ?? (hull ? 'sm' : 'md')
     const styleProfile = options.styleProfile ?? 'utilitarian'
     const loopiness = options.loopiness ?? 0.5
     const danger = options.danger ?? 0.3
@@ -250,17 +269,21 @@ function materializeGrid(
       danger,
     }
 
-    const plan = freighter
-      ? { kind: 'freighter', layout: freighter, ...planFreighterOccupancy(freighter, rng) } as const
+    const plan = hull
+      ? planComposedOccupancy(hull, rng)
       : { kind: 'procedural', program: layout?.program ?? generateRoomProgram({ request }) } as const
-    const dimensions = freighter ?? layout?.dimensions
+    const dimensions = plan.kind === 'composed' ? plan.layout : layout?.dimensions
     let canvas = dimensions ? createCanvasCustom(dimensions.width, dimensions.height, archetype, sizeTier) : createCanvas(archetype, sizeTier)
 
     const hullStart = performance.now()
     let hullLayout: HullLayout | undefined
-    if (plan.kind === 'freighter') {
+    if (plan.kind === 'composed') {
       for (const section of plan.layout.sections) {
         fillRect(canvas, section, TileType.HULL, { zoneId: section.kind })
+      }
+      for (const gap of plan.voids) fillRect(canvas, gap, TileType.VOID)
+      if (plan.runs.some(run => !canPlaceRoom(canvas, run.rect))) {
+        throw new RangeError('A planned corridor lies outside the composed hull')
       }
     } else {
       hullLayout = carveHull(canvas, getDefaultHullConfig(archetype, subtype), rng, { loopiness })
@@ -293,14 +316,14 @@ function materializeGrid(
     if(layout) rng=createRNG(seed)
 
     const spineStart = performance.now()
-    const spines = plan.kind === 'freighter'
+    const spines = plan.kind === 'composed'
       ? plan.runs.map(run => carveRectCorridor(canvas, run.id, run.rect))
       : carveBaseSpines(canvas, archetype, loopiness, hullLayout)
     markJunctionTiles(canvas)
     timing.spine = performance.now() - spineStart
 
     const roomsStart = performance.now()
-    const placements = plan.kind === 'freighter' ? plan.rooms.map(({ room, rect, doors }) => {
+    const placements = plan.kind === 'composed' ? plan.rooms.map(({ room, rect, doors }) => {
       if (!canPlaceRoom(canvas, rect)) throw new RangeError(`${room.label} does not fit its hull section`)
       const placed = carveRoom(canvas, room, { rect, door: doors[0], zone: room.zone })
       placed.doorPositions = [...doors]
@@ -365,7 +388,7 @@ function materializeGrid(
       snapshot,
       canvas,
       placements,
-      plannedRoomIds: plan.kind === 'freighter'
+      plannedRoomIds: plan.kind === 'composed'
         ? plan.rooms.map(({ room }) => room.id)
         : plan.program.rooms.map(room => room.id),
       timing,

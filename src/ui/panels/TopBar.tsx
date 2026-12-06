@@ -64,7 +64,7 @@ export function TopBar({ onOpenNotes }: { readonly onOpenNotes?: () => void }) {
       const json = canonicalDocument
         ? saveCanonicalDocument(useEditorStore)
         : JSON.stringify({ ...project, updatedAt: new Date().toISOString() }, null, 2)
-      downloadBlob(new Blob([json], { type: 'application/json' }), `${project.name.replace(/\s+/g, '_')}${canonicalDocument ? (canonicalDocument.annotations?.length || canonicalDocument.roomNotes?.length || canonicalDocument.notebook) ? '.map' : '.map-v2' : ''}.json`, json)
+      downloadBlob(new Blob([json], { type: 'application/json' }), `${project.name.replace(/\s+/g, '_')}${canonicalDocument ? (canonicalDocument.annotations?.length || canonicalDocument.roomNotes?.length || canonicalDocument.notebook || canonicalDocument.facilityCompositions?.length) ? '.map' : '.map-v2' : ''}.json`, json)
       if (canonicalDocument) useEditorStore.getState().markSaved()
     } catch (error) {
       setFileError(error instanceof Error ? `Save failed: ${error.message}` : 'Save failed')

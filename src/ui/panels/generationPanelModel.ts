@@ -18,8 +18,9 @@ import type { GenerationWorkerRequest } from '../../workers/generationProtocol'
 import type { MapJSONV2 } from '../../generators/mapJsonV2'
 import type { MapDocumentV3 } from '../../domain/mapDocumentV3'
 import type { FreighterHullPlan } from '../../domain/freighterHull'
+import type { EditorHullPlan, FacilityHullPlan } from '../../domain/facilityHullPlan'
 import { projectEnvelopeAuthoredV3ToV2 } from '../../domain/mapDocumentProjection'
-import type { EditorDocument } from '../../domain/editorDocument'
+import { normalizeEditorDocument, type EditorDocument } from '../../domain/editorDocument'
 import { reifyGeneratedVerticalConnections } from '../../generation/generatedVerticalConnections'
 import type { AcceptedGeneratedMapV2 } from '../../persistence/generatedMapV2Acceptance'
 
@@ -31,12 +32,17 @@ export interface AcceptedGenerationPreview {
 
 export function buildAcceptedGenerationPreview(
   accepted: AcceptedGeneratedMapV2,
+  composition?: EditorHullPlan,
 ): AcceptedGenerationPreview {
   const projected = projectEnvelopeAuthoredV3ToV2(accepted.document)
+  const document = reifyGeneratedVerticalConnections(accepted.payload, projected)
+  if (composition && document.decks.length !== 1) throw new TypeError('A composed hull needs one deck')
   return Object.freeze({
     payload: accepted.payload,
     document: accepted.document,
-    applyDocument: reifyGeneratedVerticalConnections(accepted.payload, projected),
+    applyDocument: composition ? normalizeEditorDocument({ ...document, facilityCompositions: [{
+      deckId: document.decks[0].id, ...composition,
+    }] }) : document,
   })
 }
 
@@ -299,6 +305,7 @@ export interface GenerationFormState {
   decks: number | 'auto'
   qualityProfile: GenerationQualityProfile
   freighterHull?: FreighterHullPlan
+  facilityHull?: FacilityHullPlan
 }
 
 export interface CanvasDimensions {
@@ -575,6 +582,7 @@ export function buildGenerationWorkerRequest(
       decks: form.decks,
       qualityProfile: form.qualityProfile,
       ...(form.freighterHull ? { freighterHull: form.freighterHull } : {}),
+      ...(form.facilityHull ? { facilityHull: form.facilityHull } : {}),
     },
   }
 }

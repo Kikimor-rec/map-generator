@@ -8,6 +8,7 @@ import { MAX_MAP_DOCUMENT_JSON_CHARACTERS, parseMapDocumentV2, serializeMapDocum
 import { acceptGeneratedMapV2 } from './generatedMapV2Acceptance'
 import { projectEnvelopeAuthoredV3ToV2 } from '../domain/mapDocumentProjection'
 import { reifyGeneratedVerticalConnections } from '../generation/generatedVerticalConnections'
+import { MAX_EDITOR_FACILITY_COMPOSITIONS, parseEditorFacilityComposition } from '../domain/editorFacilityComposition'
 
 export const EDITOR_PROJECT_FORMAT = 'sci-fi-map-editor-project'
 const id = z.string().min(1).refine(value => value === value.trim(), 'ID must not have surrounding whitespace')
@@ -48,7 +49,15 @@ const verticalConnection = z.strictObject({
   stops: z.array(z.strictObject({id:id.max(128),deckId:id,roomId:id})).min(2).max(MAX_VERTICAL_STOPS),
 })
 const envelopeV6 = z.strictObject({ ...envelopeV5.shape, schemaVersion: z.literal(6), verticalConnections:z.array(verticalConnection).max(MAX_VERTICAL_CONNECTIONS) })
-const envelope = z.discriminatedUnion('schemaVersion', [envelopeV1, envelopeV2, envelopeV3, envelopeV4, envelopeV5, envelopeV6])
+const facilityComposition = z.strictObject({
+  deckId: id,
+  kind: z.enum(['freighter-v1', 'ship-v1', 'station-v1']),
+  plan: z.unknown(),
+})
+const envelopeV7 = z.strictObject({ ...envelopeV6.shape, schemaVersion: z.literal(7),
+  facilityCompositions: z.array(facilityComposition).min(1).max(MAX_EDITOR_FACILITY_COMPOSITIONS),
+})
+const envelope = z.discriminatedUnion('schemaVersion', [envelopeV1, envelopeV2, envelopeV3, envelopeV4, envelopeV5, envelopeV6, envelopeV7])
 
 export type EditorProjectParseResult = { readonly ok: true; readonly document: EditorDocument }
   | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
@@ -79,7 +88,8 @@ export function parseEditorProjectJson(text: string): EditorProjectParseResult {
       annotations: parsed.data.annotations as unknown as EditorDocument['annotations'],
       ...('groups' in parsed.data ? { groups: parsed.data.groups as unknown as EditorDocument['groups'] } : {}),
       ...('props' in parsed.data ? { props: parsed.data.props as unknown as EditorDocument['props'] } : {}),
-      ...(parsed.data.schemaVersion === 6 ? {verticalConnections:parsed.data.verticalConnections as unknown as EditorDocument['verticalConnections']} : {}),
+      ...('verticalConnections' in parsed.data ? {verticalConnections:parsed.data.verticalConnections as unknown as EditorDocument['verticalConnections']} : {}),
+      ...(parsed.data.schemaVersion === 7 ? { facilityCompositions: parsed.data.facilityCompositions.map(parseEditorFacilityComposition) } : {}),
       ...(parsed.data.schemaVersion !== 1 ? {
         roomNotes: parsed.data.roomNotes as EditorDocument['roomNotes'],
         ...(parsed.data.notebook === undefined ? {} : { notebook: parsed.data.notebook as EditorDocument['notebook'] }),
@@ -100,15 +110,17 @@ export function serializeEditorProject(document: EditorDocument): string {
   for (const deck of normalized.decks) validateEditorPropPlacements(normalized, deck.id)
   validatePolygonWalls(normalized)
   const walls = normalized.decks.some(deck => deck.rooms.some(room => room.ports.some(port => port.boundary !== undefined)))
-  const { annotations, roomNotes, notebook, props, groups, verticalConnections, ...map } = normalized
+  const { annotations, roomNotes, notebook, props, groups, verticalConnections, facilityCompositions, ...map } = normalized
   const vertical = Boolean(verticalConnections?.length)
+  const composed = Boolean(facilityCompositions?.length)
   const mapJson = walls ? serializeEditorMapWithWalls(map) : serializeMapDocumentV2(map)
-  if (!annotations?.length && !roomNotes?.length && !notebook && !props?.length && !groups?.length && !walls && !vertical) return mapJson
-  const extended = Boolean(roomNotes?.length || notebook || props?.length || groups?.length || walls || vertical)
-  const result = JSON.stringify({ format: EDITOR_PROJECT_FORMAT, schemaVersion: vertical ? 6 : walls ? 5 : groups?.length ? 4 : props?.length ? 3 : extended ? 2 : 1,
+  if (!annotations?.length && !roomNotes?.length && !notebook && !props?.length && !groups?.length && !walls && !vertical && !composed) return mapJson
+  const extended = Boolean(roomNotes?.length || notebook || props?.length || groups?.length || walls || vertical || composed)
+  const result = JSON.stringify({ format: EDITOR_PROJECT_FORMAT, schemaVersion: composed ? 7 : vertical ? 6 : walls ? 5 : groups?.length ? 4 : props?.length ? 3 : extended ? 2 : 1,
     map: JSON.parse(mapJson), annotations: annotations ?? [],
-    ...(walls || groups?.length || vertical ? { groups: groups ?? [], props: props ?? [] } : props?.length ? { props } : {}),
-    ...(vertical ? {verticalConnections} : {}),
+    ...(walls || groups?.length || vertical || composed ? { groups: groups ?? [], props: props ?? [] } : props?.length ? { props } : {}),
+    ...(vertical || composed ? {verticalConnections: verticalConnections ?? []} : {}),
+    ...(composed ? { facilityCompositions } : {}),
     ...(extended ? { roomNotes: roomNotes ?? [], ...(notebook ? { notebook } : {}) } : {}),
   }, null, 2)
   if (result.length > MAX_MAP_DOCUMENT_JSON_CHARACTERS) throw new RangeError('Saved project exceeds the 16 MiB character limit')

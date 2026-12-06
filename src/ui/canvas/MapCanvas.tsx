@@ -52,6 +52,9 @@ import { fitCanonicalSceneBounds } from '../export/canonicalSceneExport'
 import { canonicalDeckFitBounds } from '../export/canonicalScene'
 import { getEntityLayerState, getOverlayLayerState, getRoomLabelLayerState, isEntityEditLocked } from '../../domain/editorLayers'
 import type { EditorDocument } from '../../domain/editorDocument'
+import { getCompositionSections } from '../../domain/editorFacilityComposition'
+import { GEOMETRY_UNITS_PER_CELL } from '../../domain/geometryUnits'
+import { FACILITY_SECTION_COLORS } from '../facilitySectionStyle'
 
 function selectCanonicalObject(kind: SelectionKind, id: string, toggle: boolean, preserve = false) {
   const store = useEditorStore.getState()
@@ -494,6 +497,7 @@ export function MapCanvas({ hullTarget = null, onHullTargetChange, roomOutlineTa
   const { state, dispatch, activeDeck, rooms, corridors, junctions, lineJumps } = useEditor()
   const canonicalDocument = useEditorStore(value => value.preview?.candidate ?? value.document) as EditorDocument | null
   const canonicalDeck = canonicalDocument?.decks.find(deck => deck.id === state.activeDeckId)
+  const hullComposition = canonicalDocument?.facilityCompositions?.find(entry => entry.deckId === canonicalDeck?.id)
   const { 
     viewport, 
     activeTheme, 
@@ -811,8 +815,24 @@ export function MapCanvas({ hullTarget = null, onHullTargetChange, roomOutlineTa
         for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
         outline.lineStyle(6, wallColor, 0.96); for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
         outline.lineStyle(1.5, accentColor, 0.86); for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
+        hullContainer.addChild(shadow, hullField)
+        if (hullComposition) {
+          const fields = new Graphics()
+          for (const section of getCompositionSections(hullComposition)) {
+            const color = FACILITY_SECTION_COLORS[section.id]
+            if (!color) continue
+            const sectionPaths = buildDeckGeometryRenderPaths({ facilityEnvelope: section.geometry, structuralVoids: [],
+              unitsPerCell: GEOMETRY_UNITS_PER_CELL }, gridSize)
+            fields.lineStyle(2, hexToNumber(color.stroke), isLightTheme ? 0.32 : 0.45)
+            fields.beginFill(hexToNumber(color.fill), isLightTheme ? 0.2 : 0.24)
+            for (const polygon of sectionPaths.envelope) drawRenderPolygon(fields, polygon)
+            fields.endFill()
+          }
+          fields.alpha = hullLayer.opacity
+          hullContainer.addChild(fields)
+        }
         for (const graphic of [shadow, hullField, sectionLines, outline, envelopeMask]) graphic.alpha = hullLayer.opacity
-        hullContainer.addChild(shadow, hullField, sectionLines, outline, envelopeMask)
+        hullContainer.addChild(sectionLines, outline, envelopeMask)
       }
     }
     for (const [index, structuralVoid] of paths.structuralVoids.entries()) {
@@ -829,7 +849,7 @@ export function MapCanvas({ hullTarget = null, onHullTargetChange, roomOutlineTa
       graphic.lineStyle(1.5, accentColor, 0.78); strokeRenderPolygon(graphic, structuralVoid)
       voidContainer.addChild(graphic)
     }
-  }, [activeDeck?.geometry, activeTheme, gridSize, isReady, state.isCanonical, canonicalDeck, canonicalLayerContainer, clearCanonicalLayerContainers])
+  }, [activeDeck?.geometry, activeTheme, gridSize, isReady, state.isCanonical, canonicalDeck, hullComposition, canonicalLayerContainer, clearCanonicalLayerContainers])
 
   // Shared world-space strokes participate in the actual layer compositor.
   // SVG above Pixi supplies only selection outlines and pointer targets.

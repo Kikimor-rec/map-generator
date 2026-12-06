@@ -13,15 +13,25 @@ export function CanonicalHullPanel({ target, onTargetChange }: { target: HullTar
   const document = useEditorStore(value => value.document)
   const activeDeckId = useEditorStore(value => value.activeDeckId)
   const preview = useEditorStore(value => value.preview)
+  const [detachError, setDetachError] = useState<string | null>(null)
   const { dispatch } = useEditor()
   const deck = document?.decks.find(value => value.id === activeDeckId)
   if (!document || !deck) return null
   const selected = resolveHullTarget(deck, target)
   const ring = deck.facilityEnvelope.geometry.polygons[selected.polygonIndex].outer
   const locked = isEntityEditLocked(document, deck, 'envelope', deck.facilityEnvelope.id, undefined, ['geometry', 'hull'])
+  const composition = document.facilityCompositions?.find(value => value.deckId === deck.id)
   return <section className="panel m-2 shrink-0" aria-label="Hull outline editor">
     <div className="panel-header flex justify-between items-center">Hull outline<button type="button" className="text-xs text-cyber-blue" onClick={() => dispatch(actions.setActiveTool(EditorTool.Select))}>Done</button></div>
     <div className="p-3 space-y-3 text-xs">
+      {composition ? <>
+        <p>Load the saved hull in the generator to change its sections. Detach it to edit the outline directly.</p>
+        <button type="button" className="btn btn-secondary" disabled={Boolean(preview) || locked} onClick={() => {
+          const result = useEditorStore.getState().executeTransaction({ commands: [{ type: 'DetachFacilityComposition', deckId: deck.id }] })
+          setDetachError(result.status === 'rejected' ? result.message : null)
+        }}>Detach composition</button>
+        {detachError && <p role="alert" className="text-red-300">{detachError}</p>}
+      </> : <>
       <p className="text-space-400">Choose an edge on the map. Drag its centre to move it, or either corner to reshape it. Coordinates and bay depth are in grid cells.</p>
       <label className="block">Component<select aria-label="Hull component" className="input mt-1" disabled={Boolean(preview)} value={selected.polygonIndex} onChange={event => onTargetChange?.({ deckId: deck.id, polygonIndex: Number(event.target.value), edgeIndex: 0 })}>
         {deck.facilityEnvelope.geometry.polygons.map((_, index) => <option key={index} value={index}>Component {index + 1}</option>)}
@@ -30,6 +40,7 @@ export function CanonicalHullPanel({ target, onTargetChange }: { target: HullTar
         {ring.map((a, index) => { const b = ring[(index + 1) % ring.length]; return <option key={index} value={index}>{index + 1}: ({a.x/U}, {a.y/U}) → ({b.x/U}, {b.y/U})</option> })}
       </select></label>
       <HullEdgeForm key={JSON.stringify([selected, ring])} document={document} deck={deck} target={selected} ring={ring} disabled={Boolean(preview) || locked} onTargetChange={onTargetChange} />
+      </>}
       {locked && <p role="status" className="text-amber-300">The hull or its layer is locked. Unlock it in Manage layers before editing.</p>}
       <p className="text-space-400">Contents and courtyards stay in place. Exterior hatches must remain on their hull wall. Planning zones stay unchanged.</p>
     </div>

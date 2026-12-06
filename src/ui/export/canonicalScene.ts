@@ -10,15 +10,18 @@ import { createGeometryWorkBudget } from '../../domain/editorHullGeometry'
 import { roomLabelBox } from '../../domain/editorRoomGeometry'
 import { layoutRoomLabel, measureLabelWidth } from '../canvas/roomLabelLayout'
 import { propDrawing } from './propSymbols'
+import { getCompositionSections } from '../../domain/editorFacilityComposition'
+import { FACILITY_SECTION_COLORS } from '../facilitySectionStyle'
 
 export interface SceneBounds { readonly x: number; readonly y: number; readonly width: number; readonly height: number }
 export interface SceneExportOptions {
   readonly audience?: 'player' | 'gm'
   readonly layerIds?: readonly string[]
   readonly theme?: 'blueprint' | 'print'
+  readonly compositionOverview?: boolean
 }
-export type SceneRole = 'hull' | 'void' | 'route' | 'room' | 'door' | 'prop' | 'label' | 'annotation-box' | 'annotation-text'
-export interface SceneStyle { readonly role: SceneRole; readonly opacity: number; readonly strokeWidth: number; readonly gm?: boolean; readonly order?: number }
+export type SceneRole = 'hull' | 'section' | 'void' | 'route' | 'room' | 'door' | 'prop' | 'label' | 'annotation-box' | 'annotation-text'
+export interface SceneStyle { readonly role: SceneRole; readonly opacity: number; readonly strokeWidth: number; readonly gm?: boolean; readonly section?: string; readonly order?: number }
 export interface ScenePoint { readonly x: number; readonly y: number }
 interface PrimitiveBase { readonly style: SceneStyle; readonly id?: string }
 export type ScenePrimitive = PrimitiveBase & (
@@ -49,6 +52,10 @@ export function sceneColors(style: SceneStyle, theme: CanonicalScene['theme']) {
   const p = SCENE_PALETTES[theme]
   switch (style.role) {
     case 'hull': return { fill: p.hull, stroke: p.hullStroke }
+    case 'section': {
+      const color = style.section ? FACILITY_SECTION_COLORS[style.section] : undefined
+      return { fill: color?.fill ?? p.hull, stroke: color?.stroke ?? p.hullStroke }
+    }
     case 'void': return { fill: p.void, stroke: p.voidStroke }
     case 'room': return { fill: p.room, stroke: p.roomStroke }
     case 'route': return { stroke: p.route }
@@ -112,7 +119,13 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
     target.push(p)
   }
   const hullLayer = layerStyle('envelope', deck.facilityEnvelope.id)
-  if (hullLayer) add({ kind: 'path', rings: rings(deck.facilityEnvelope.geometry), style: { role: 'hull', order: hullLayer.order, opacity: hullLayer.opacity, strokeWidth: 3 } })
+  const composition = document.facilityCompositions?.find(entry => entry.deckId === deck.id)
+  const overview = Boolean(composition && options.compositionOverview)
+  if (hullLayer) add({ kind: 'path', rings: rings(deck.facilityEnvelope.geometry), style: { role: 'hull', order: hullLayer.order, opacity: hullLayer.opacity, strokeWidth: overview ? 6 : 3 } })
+  if (hullLayer && composition) for (const section of getCompositionSections(composition)) {
+    add({ kind: 'path', rings: rings(section.geometry), style: { role: 'section', section: section.id,
+      order: hullLayer.order, opacity: hullLayer.opacity * (overview ? 0.25 : 0.18), strokeWidth: 2 } })
+  }
   for (const value of deck.structuralVoids) {
     if (options.audience === 'player' && !value.visibleToPlayer) continue
     const layer = layerStyle('structuralVoid', value.id)
@@ -126,7 +139,7 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
     const layer = layerStyle('room', room.id)
     const labelLayer = getRoomLabelLayerState(deck, room.id, options.layerIds)
     if (!layer && !labelLayer.visible) continue
-    const style: SceneStyle = { role: 'room', opacity: layer?.opacity ?? 0, order: layer?.order, strokeWidth: 2 }
+    const style: SceneStyle = { role: 'room', opacity: layer?.opacity ?? 0, order: layer?.order, strokeWidth: overview ? 5 : 2 }
     const number = String(index + 1).padStart(2, '0')
     textBudget(room.name)
     roomKey.push({ id: room.id, name: room.name, number })
@@ -149,7 +162,7 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
       continue
     }
     if (!labelLayer.visible) continue
-    const label = layoutRoomLabel(room.name, number, Math.max(1, width - 16), Math.max(1, height - 16), 14)
+    const label = layoutRoomLabel(room.name, number, Math.max(1, width - 16), Math.max(1, height - 16), overview ? 38 : 14)
     label.lines.forEach((text, line) => add({ kind: 'text', x: x + width / 2,
       y: y + height / 2 + (line - (label.lines.length - 1) / 2) * label.fontSize * 1.2,
       text, fontSize: label.fontSize, align: 'center', maxWidth: Math.max(1, width - 8), number, title: room.name,
@@ -162,7 +175,7 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
     const p = room && doorPosition(room, door.portId)
     if (!p) continue
     add({ kind: 'line', start: { x: p.x - (p.vertical ? 0 : 12), y: p.y - (p.vertical ? 12 : 0) },
-      end: { x: p.x + (p.vertical ? 0 : 12), y: p.y + (p.vertical ? 12 : 0) }, style: { role: 'door', order: layer.order, opacity: layer.opacity, strokeWidth: 4 } })
+      end: { x: p.x + (p.vertical ? 0 : 12), y: p.y + (p.vertical ? 12 : 0) }, style: { role: 'door', order: layer.order, opacity: layer.opacity, strokeWidth: overview ? 8 : 4 } })
   }
   for (const prop of document.props ?? []) {
     if (prop.deckId !== deck.id || (options.audience === 'player' && prop.visibility !== 'player')) continue

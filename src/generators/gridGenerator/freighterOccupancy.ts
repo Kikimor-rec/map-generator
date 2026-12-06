@@ -1,6 +1,17 @@
 import type { FreighterSectionKind, getFreighterHullLayout } from '../../domain/freighterHull'
 import type { ProgrammedRoom, SeededRNG } from '../types'
 import type { Point, Rect } from './types'
+import type { ShipHullPlan } from '../../domain/shipHull'
+
+const PAYLOAD = {
+  military: { type: 'weaponBay', label: 'Weapons Bay' },
+  freighter: { type: 'cargoBay', label: 'Cargo Bay' },
+  explorer: { type: 'scienceLab', label: 'Research Lab' },
+  passenger: { type: 'commonArea', label: 'Passenger Lounge' },
+  mining: { type: 'refinery', label: 'Ore Refinery' },
+  carrier: { type: 'hangar', label: 'Flight Hangar' },
+  colonizer: { type: 'cryoBay', label: 'Cryo Bay' },
+} as const
 
 type Layout = ReturnType<typeof getFreighterHullLayout>
 interface FreighterRoomBay { room: ProgrammedRoom; rect: Rect; doors: readonly [Point, ...Point[]] }
@@ -25,7 +36,7 @@ function makeBay(roomType: string, label: string, zone: FreighterSectionKind, re
 }
 
 /** Reserve freight access before the crew spine and keep a service bypass on the opposite side. */
-export function planFreighterOccupancy({ sections, spineX }: Layout, rng: SeededRNG) {
+export function planFreighterOccupancy({ sections, spineX }: Layout, rng: SeededRNG, shipHull?: ShipHullPlan) {
   const section = (kind: FreighterSectionKind) => sections.find(value => value.kind === kind)!
   const command = section('command')
   const crew = section('crew')
@@ -50,23 +61,24 @@ export function planFreighterOccupancy({ sections, spineX }: Layout, rng: Seeded
     { id: 'service-aft', rect: lateral(spineX, serviceX, serviceEndY) },
   ]
 
-  const freightWidth = rng.randomInt(8, 9)
+  const freightWidth = rng.randomInt(8, 9) + Math.min(cargo.width - 25, 2)
   const cargoX = port ? cargo.x + 1 : cargo.x + cargo.width - 1 - freightWidth
   const cargoDoorX = cargoX + Math.floor(freightWidth / 2)
   const engineX = port ? spineX + 2 : spineX - 7
   const reactorX = port ? spineX - 8 : spineX + 1
+  const payload = PAYLOAD[shipHull?.subtype ?? 'freighter']
   const rooms = [
     makeBay('bridge', 'Bridge', 'command',
-      { x: command.x + 1, y: command.y + 1, width: 4, height: 5 }, { x: spineX - 2, y: command.y + 3 }),
+      { x: command.x + 1, y: command.y + 1, width: spineX - command.x - 2, height: 5 }, { x: spineX - 2, y: command.y + 3 }),
     makeBay('comms', 'Comms', 'command',
       { x: spineX + 2, y: command.y + 2, width: 4, height: 5 }, { x: spineX + 2, y: command.y + 5 }),
-    makeBay('crewQuarters', 'Crew Quarters', 'crew',
+    makeBay(shipHull ? 'quarters' : 'crewQuarters', 'Crew Quarters', 'crew',
       { x: crew.x + 1, y: crew.y + 1, width: 7, height: 6 }, { x: spineX - 2, y: crew.y + 3 }),
     makeBay('messhall', 'Mess Hall', 'crew',
       { x: spineX + 2, y: crew.y + 2, width: 7, height: 6 }, { x: spineX + 2, y: crew.y + 5 }),
     makeBay('airlock', 'Dock Airlock', 'docking',
       { x: port ? docking.x : docking.x + 1, y: dockingY - 2, width: docking.width - 1, height: 5 }, { x: dockingDoorX, y: dockingY }),
-    makeBay('cargoBay', 'Cargo Bay', 'cargo',
+    makeBay(payload.type, payload.label, 'cargo',
       { x: cargoX, y: cargo.y + 1, width: freightWidth, height: dockingY - cargo.y - 2 },
       { x: cargoDoorX, y: dockingY - 2 }, { x: port ? cargoX + freightWidth - 1 : cargoX, y: cargo.y + 3 }),
     makeBay('engineRoom', 'Engine Room', 'engineering',
@@ -83,6 +95,13 @@ export function planFreighterOccupancy({ sections, spineX }: Layout, rng: Seeded
       { x: port ? spineX - 10 : spineX + 2, y: cargo.y + 13, width: 9, height: cargo.height - 14 },
       { x: port ? spineX - 2 : spineX + 2, y: cargo.y + 15 },
     ))
+  }
+  if (shipHull) {
+    rooms.push(makeBay('lifeSupport', 'Life Support', 'engineering',
+      { x: port ? spineX - 7 : spineX + 2, y: engineering.y + 1, width: 6, height: 3 },
+      { x: port ? spineX - 2 : spineX + 2, y: engineering.y + 2 }))
+    if (shipHull.subtype === 'military') rooms.push(makeBay('securityStation', 'Security Control', 'crew',
+      { x: spineX - 7, y: crew.y + 7, width: 6, height: 3 }, { x: spineX - 2, y: crew.y + 8 }))
   }
   return { runs, rooms }
 }

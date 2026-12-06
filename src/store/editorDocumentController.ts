@@ -8,6 +8,7 @@ import {
 } from '../domain/mapDocumentV2'
 import { parseEditorProjectJson, serializeEditorProject } from '../persistence/editorProjectPersistence'
 import { organizeDeckLayers } from '../domain/editorLayers'
+import type { EditorDocument } from '../domain/editorDocument'
 import type { EditorStore } from './editorStore'
 
 export const CANONICAL_AUTOSAVE_KEY = 'scifi-map-canonical-autosave-v2'
@@ -64,7 +65,7 @@ export function createBlankCanonicalDocument(id = 'new-map', name = 'New map'): 
 
 export function applyGeneratedMapToEditor(
   store: StoreApi<EditorStore>,
-  applyDocument: MapDocumentV2,
+  applyDocument: EditorDocument,
 ) {
   return store.getState().executeTransaction({
     commands: [{ type: 'ApplyGeneratedMap', document: applyDocument },

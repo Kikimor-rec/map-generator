@@ -4,6 +4,52 @@
 **Updated:** 2026-12-06
 **First usable milestone:** Canonical Blueprint Editor
 
+## First release — ships and stations
+
+The first release covers the seven ship and seven station subtypes in
+`ARCHETYPE_CONFIGS`. For each subtype, a user can choose or compose functional
+sections, generate a playable interior within that hull, edit it and reopen the
+map with its composition. The layout must express the subtype's purpose through
+its silhouette, functional rooms, entrances and circulation. Use the existing
+[reference matrix](research/FACILITY_COMPOSER_REFERENCE_MATRIX.md) to review the
+result as a technical plan and the section controls as an assembly workflow.
+
+1. Make the current cargo composition survive Save/Open, editing and Undo, with
+   explicit handling when a manual outline diverges from its sections.
+2. Share composition and generation rules across ships and stations. Use the
+   subtype's room program and functional regions to vary the hull and interior.
+   Prove the shared path with a station before expanding the subtype matrix.
+3. Generate, edit, save and reopen one fixed reference case per subtype. Include
+   alternate seeds and compare silhouettes, the location of key rooms and the
+   paths between them. Check default scale on desktop and a smaller viewport.
+4. Run the repository checks and GitHub CI against the release candidate and
+   record any release limitations with the corresponding evidence.
+
+## Progress — 2026-12-06: ship and station release candidate
+
+The composed generator supports all fourteen catalogue subtypes. Each has a
+functional room programme, working exterior entry and a circulation loop.
+Hull presets and manual section selection use the same occupancy pipeline.
+Composed plans use one deck. The existing procedural mode still supports
+multiple decks.
+
+Editor project files with a composition use envelope v7. Save/Open restores
+the section plan and the edited map. The user can load the saved plan in the
+composer or detach it before changing the outline directly. A room or assembly
+preset carries its selected contents; it has its own bounds and does not inherit
+the source facility's hull plan.
+
+The release matrix covers two spans and both docking sides per subtype with two
+seeds per hull. Each primary case is checked after canonical import, a room
+edit and Save/Open. Browser checks
+cover a mining ship and an extended habitat station, including edit, reopen
+and reloading the saved hull, plus preview at 390 px. The technical preview
+emphasises section masses, doors and indexed room labels. The Vulture reference
+uses more angular section silhouettes and shows the decks in an isometric
+overview. Station Blueprint Designer supports free placement of parts; this
+candidate uses fixed sockets. [Vulture](https://gm-lazarus.itch.io/ship-catalog/devlog/1359677/vulture-salvage-cutter) ·
+[Station Blueprint Designer](https://stationdesigner.app/)
+
 ## Progress — 2026-12-06: composed cargo hull
 
 The generator can use one single-deck freighter composed of five functional
@@ -13,10 +59,9 @@ airlock, a short freight route into the cargo bay, and a service bypass to
 engineering. The accepted map goes through the existing Apply/Undo and Save/Open
 paths. See [the freighter requirements](TECHNICAL_SPECIFICATION.md#сборный-грузовой-корпус).
 
-This slice uses envelope-authored output and the existing V2 editor. The saved
-map retains hull and interior geometry. Persisted, re-editable section graphs,
-arbitrary section placement and a visual acceptance pass against the original
-reference sheets remain open.
+This slice used envelope-authored output and the existing V2 editor. It saved
+hull and interior geometry. The release candidate above adds editable section
+plans to saved maps.
 
 ## Progress — 2026-10-03: complete airlock deletion
 

@@ -74,6 +74,7 @@ export type EditorCommand =
   | { readonly type: 'DeleteProp'; readonly deckId: StableId; readonly propId: StableId }
   | { readonly type: 'SetPropLocked'; readonly deckId: StableId; readonly propId: StableId; readonly locked: boolean }
   | { readonly type: 'UpdateHullOutline'; readonly deckId: StableId; readonly polygonIndex: number; readonly points: Ring }
+  | { readonly type: 'DetachFacilityComposition'; readonly deckId: StableId }
   | { readonly type: 'UpdateRoomOutline'; readonly deckId: StableId; readonly roomId: StableId; readonly polygonIndex: number; readonly holeIndex?: number; readonly points: Ring | null }
   | { readonly type: 'CreateLayer'; readonly deckId: StableId; readonly layerId: StableId; readonly name: string; readonly role: string }
   | { readonly type: 'UpdateLayer'; readonly deckId: StableId; readonly layerId: StableId; readonly patch: { readonly name?: string; readonly visible?: boolean; readonly locked?: boolean; readonly opacity?: number } }
@@ -1592,7 +1593,7 @@ function applyCommand(document: EditorDocument, command: EditorCommand): EditorD
     const groups = (document.groups ?? []).filter(value => value.deckId !== deck.id)
     if (groups.length) (document as { groups: EditorDocument['groups'] }).groups = groups
     else delete (document as { groups?: EditorDocument['groups'] }).groups
-    return document
+    return { ...document, facilityCompositions: document.facilityCompositions?.filter(value => value.deckId !== deck.id) }
   }
 
   if (command.type === 'InsertPreset') {
@@ -2383,6 +2384,10 @@ function applyCommand(document: EditorDocument, command: EditorCommand): EditorD
       throw new CommandRejection('invalid-geometry', error instanceof Error ? error.message.replace(/\bHull\b/g, 'Room').replace(/\bhull\b/g, 'room') : 'Invalid room outline')
     }
   }
+  if (command.type === 'DetachFacilityComposition') {
+    assertUnlocked(document, deck, [{ kind: 'envelope', id: deck.facilityEnvelope.id }], ['geometry', 'hull'])
+    return { ...document, facilityCompositions: document.facilityCompositions?.filter(value => value.deckId !== deck.id) }
+  }
   if (command.type === 'UpdateHullOutline') {
     assertUnlocked(document, deck, [{ kind: 'envelope', id: deck.facilityEnvelope.id }], ['geometry', 'hull'])
     if (!Number.isSafeInteger(command.polygonIndex) || !deck.facilityEnvelope.geometry.polygons[command.polygonIndex]) throw new CommandRejection('invalid-target', 'Choose an existing hull component')
@@ -2391,6 +2396,9 @@ function applyCommand(document: EditorDocument, command: EditorCommand): EditorD
       if (command.points.length > 2048) throw new RangeError('This outline is too complex for interactive editing')
       const geometry = normalizeMultiPolygon({ polygons: sourceGeometry.polygons.map((polygon, index) => index === command.polygonIndex ? { ...polygon, outer: command.points } : polygon) })
       if (JSON.stringify(geometry) === JSON.stringify(sourceGeometry)) return document
+      if (document.facilityCompositions?.some(value => value.deckId === deck.id)) {
+        throw new CommandRejection('invalid-geometry', 'Detach the composition before reshaping this hull directly')
+      }
       const roomGeometry = deck.rooms.map(room => room.geometry.kind === 'rect' ? rectangleHullGeometry(room.geometry.x, room.geometry.y, room.geometry.width, room.geometry.height) : room.geometry.geometry)
       const exteriorDoors = deck.doors.filter(value => value.exterior)
       assertHullEditingBudget(geometry, [...roomGeometry, ...deck.structuralVoids.map(value => value.geometry)], deck.routes.reduce((sum, route) => sum + route.path.points.length, 0), deck.junctions.length + exteriorDoors.length)

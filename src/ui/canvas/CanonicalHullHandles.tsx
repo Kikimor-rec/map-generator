@@ -30,6 +30,7 @@ export function CanonicalHullHandles({ viewport, gridSize, snap, target, onTarge
   }, [cancel])
   useEffect(() => { cancel() }, [cancel, committed, deckId, selected?.polygonIndex, selected?.edgeIndex, layerKey, viewport.x, viewport.y, viewport.zoom, gridSize, snap])
   if (!deck || !visible || !selected) return null
+  if (visible.facilityCompositions?.some(composition => composition.deckId === deck.id)) return null
   const layer = getEntityLayerState(deck, 'envelope', deck.facilityEnvelope.id)
   if (!layer.visible) return null
   const locked = isEntityEditLocked(visible, deck, 'envelope', deck.facilityEnvelope.id, undefined, ['geometry', 'hull'])

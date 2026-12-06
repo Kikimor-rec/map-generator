@@ -100,6 +100,7 @@ export function captureEditorPresetFragment(document:EditorDocument,deckId:Stabl
   const used=new Set(editorDocumentIds(document));let counter=0
   const fresh=()=>{let next:StableId;do{next=stableId(`${stem}-assembly-${++counter}`)}while(used.has(next));used.add(next);return next}
   const shell:EditorDocument={...document,id:fresh(),decks:shells,locks:[],annotations:undefined,props:undefined,groups:undefined,roomNotes:undefined,notebook:undefined,verticalConnections:undefined,
+    facilityCompositions:undefined,
     provenance:{source:'preset',sourceVersion:plans.length>1?'2':'1',stages:[]}}
   let absolute=shell
   for(const {source,plan} of plans) absolute=appendObjectCopy(absolute,absolute.decks.find(deck=>deck.id===source.id)!,plan,{x:0,y:0},source.layers)
