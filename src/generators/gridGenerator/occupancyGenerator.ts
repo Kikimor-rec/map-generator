@@ -9,7 +9,7 @@ export function generateGridMapV2(
   options: GridGeneratorOptions,
   dependencies: ProductionGenerationDependencies,
 ): GridGeneratorResult {
-  if (options.decks !== undefined && options.decks !== 1) {
+  if (options.freighterHull === undefined && options.decks !== undefined && options.decks !== 1) {
     return generateMultiDeckGridMap(options, dependencies, generateGridMapV2)
   }
   const result = generateGridMaterialization(

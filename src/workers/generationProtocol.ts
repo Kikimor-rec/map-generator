@@ -5,6 +5,7 @@ import type {
   SizeTier,
   StyleProfile,
 } from '../generators'
+import { parseFreighterHullPlan } from '../domain/freighterHull'
 
 export type GenerationWorkerOptions = Pick<
   GeneratorOptions,
@@ -17,6 +18,7 @@ export type GenerationWorkerOptions = Pick<
   | 'loopiness'
   | 'danger'
   | 'qualityProfile'
+  | 'freighterHull'
 >
 
 export type GenerationWorkerRequest =
@@ -68,6 +70,7 @@ const OPTION_KEYS = new Set([
   'loopiness',
   'danger',
   'qualityProfile',
+  'freighterHull',
 ])
 const UNSUPPORTED_OPTION_KEYS = new Set([
   'useQuality', 'qualityMode', 'engine', 'skipValidation', 'routing',
@@ -213,6 +216,13 @@ function parseGeneratorOptions(value: unknown, requestId: string): GenerationWor
   }
   if (input.qualityProfile !== undefined) {
     options.qualityProfile = parseQualityProfile(input.qualityProfile, requestId)
+  }
+  if (input.freighterHull !== undefined) {
+    try {
+      options.freighterHull = parseFreighterHullPlan(input.freighterHull)
+    } catch {
+      throw invalidValue('options.freighterHull', requestId)
+    }
   }
   return options
 }

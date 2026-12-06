@@ -24,6 +24,8 @@ import { createGalleryProductionGenerationDependencies } from '../../generation/
 import { projectCanonicalDocumentForCanvas } from '../canvas/canonicalCanvasProjection'
 import { exportCanonicalDeckSvg, fitCanonicalSceneBounds } from '../export/canonicalSceneExport'
 import { parseGenerationWorkerResponse } from '../../workers/generationProtocol'
+import { DEFAULT_FREIGHTER_HULL, FREIGHTER_SECTIONS, type FreighterSectionKind } from '../../domain/freighterHull'
+import { FreighterHullComposer } from './FreighterHullComposer'
 import {
   aggregateGalleryAttempts,
   type GalleryFailureSummary,
@@ -67,13 +69,27 @@ interface GalleryVariant {
 }
 
 
-function GeneratedMapPreview({ document, deckId, compact = false }: {
+function GeneratedMapPreview({ document, deckId, compact = false, expanded = false }: {
   document: AcceptedGenerationPreview['applyDocument']
   deckId?: string
   compact?: boolean
+  expanded?: boolean
 }) {
-  const source = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportCanonicalDeckSvg(document, deckId, { includeRoomKey: false }).svg)}`, [document, deckId])
-  return <img src={source} alt="Generated map preview" className={`w-full rounded bg-space-900 object-contain ${compact ? 'h-32' : 'h-64'}`} />
+  const source = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportCanonicalDeckSvg(document, deckId, {
+    includeRoomKey: false, theme: expanded ? 'print' : 'blueprint',
+  }).svg)}`, [document, deckId, expanded])
+  if (!expanded) return <img src={source} alt="Generated map preview" className={`w-full rounded bg-space-900 object-contain ${compact ? 'h-32' : 'h-64'}`} />
+
+  const deck = document.decks.find(value => value.id === deckId) ?? document.decks[0]
+  return <div className="grid gap-3 rounded bg-slate-50 p-3 text-slate-900 sm:grid-cols-[minmax(0,1fr)_10rem]">
+    <img src={source} alt="Generated cargo deck plan" className="h-[min(48vh,420px)] w-full object-contain" />
+    <ol aria-label="Cargo deck room key" className="space-y-1.5 self-center text-xs">
+      {deck.rooms.map((room, index) => <li className="flex gap-2" key={room.id}>
+        <span className="font-mono text-slate-500">{String(index + 1).padStart(2, '0')}</span>
+        <span>{room.name}</span>
+      </li>)}
+    </ol>
+  </div>
 }
 
 // CONSTANTS
@@ -132,6 +148,10 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const [danger, setDanger] = useState(0.3)
   const [decks, setDecks] = useState<number | 'auto'>(1)
   const [seed, setSeed] = useState('')
+  const [freighterMode, setFreighterMode] = useState(false)
+  const [freighterHull, setFreighterHull] = useState(DEFAULT_FREIGHTER_HULL)
+  const [freighterSections, setFreighterSections] = useState<readonly FreighterSectionKind[]>([])
+  const freighterReady = FREIGHTER_SECTIONS.every(section => freighterSections.includes(section.kind))
 
   const [qualityProfile, setQualityProfile] =
     useState<GenerationQualityProfile>('standard')
@@ -254,12 +274,12 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   // Save seed to history
   const addToSeedHistory = useCallback((seedVal: string, roomCount: number) => {
     setSeedHistory(prev => {
-      const entry = { seed: seedVal, archetype, roomCount, timestamp: Date.now() }
+      const entry = { seed: seedVal, archetype: freighterMode ? 'ship' as const : archetype, roomCount, timestamp: Date.now() }
       const updated = [entry, ...prev.filter(h => h.seed !== seedVal)].slice(0, 10)
       try { localStorage.setItem('scifi-map-seed-history', JSON.stringify(updated)) } catch {}
       return updated
     })
-  }, [archetype])
+  }, [archetype, freighterMode])
 
   // Apply preview to editor
   const handleApplyPreview = useCallback(() => {
@@ -327,6 +347,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
   // Run generation
   const handleGenerate = useCallback(async () => {
+    if (freighterMode && !freighterReady) return
     setGenState(s => ({
       ...s,
       isGenerating: true,
@@ -496,7 +517,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       }
 
       // Start
-      worker.postMessage(buildGenerationWorkerRequest(requestId, {
+      worker.postMessage(buildGenerationWorkerRequest(requestId, freighterMode ? {
+        seed: useSeed,
+        archetype: 'ship', subtype: 'freighter', sizeTier: 'sm', styleProfile: 'utilitarian',
+        loopiness: 0.5, danger: 0.3, decks: 1, qualityProfile: 'standard', freighterHull,
+      } : {
         seed: useSeed,
         archetype,
         subtype,
@@ -513,7 +538,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       setGenState(s => ({ ...s, isGenerating: false, error: error.message }));
     }
 
-  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, qualityProfile, generateRandomSeed, addToSeedHistory, dispatchPanelEvent])
+  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, qualityProfile, freighterMode, freighterReady, freighterHull, generateRandomSeed, addToSeedHistory, dispatchPanelEvent])
 
   const handleCancel = useCallback(() => {
     dispatchPanelEvent({ type: 'CANCEL' })
@@ -698,7 +723,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
         event.stopPropagation()
         if (event.key === 'Escape') onClose()
       }}>
-      <div className="panel w-[720px] max-h-[85vh] overflow-hidden flex flex-col">
+      <div className="panel w-full max-w-[720px] max-h-[85vh] overflow-hidden flex flex-col">
         <div className="panel-header flex items-center justify-between">
           <span>Map Generator</span>
           <button onClick={onClose} className="text-space-400 hover:text-white">
@@ -708,6 +733,22 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
         <div className="overflow-y-auto flex-1">
           <div className="p-4 space-y-3">
+            <label className="block text-sm text-space-200">Layout source
+              <select className="input mt-1" value={freighterMode ? 'freighter' : 'procedural'}
+                disabled={genState.isGenerating || Boolean(previewData)} onChange={event => {
+                  dispatchPanelEvent({ type: 'CANCEL' })
+                  setGalleryMode(false)
+                  setGenState(state => ({ ...state, error: null, lastSeed: null }))
+                  setFreighterMode(event.target.value === 'freighter')
+                }}>
+                <option value="procedural">Procedural map</option>
+                <option value="freighter">Compose cargo hull</option>
+              </select>
+            </label>
+            {freighterMode && !previewData && <FreighterHullComposer
+              plan={freighterHull} sections={freighterSections} disabled={genState.isGenerating}
+              onPlanChange={setFreighterHull} onSectionsChange={setFreighterSections}
+            />}
             {/* ============ TIER 1: Essential Parameters ============ */}
 
             {/* Seed Input + History */}
@@ -758,6 +799,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
               <span>Furnish generated map <span className="text-space-500">— room interiors are added when the map is applied; manual editing remains available.</span></span>
             </label>
 
+            {!freighterMode && <>
             {/* Compact two-column layout */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
               <div className="space-y-3">
@@ -985,8 +1027,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
             </div>
 
             {/* Error */}
+            </>}
             {genState.error && (
-              <div className="p-3 bg-red-900/30 border border-red-700 rounded text-red-400 text-sm">
+              <div role="alert" className="p-3 bg-red-900/30 border border-red-700 rounded text-red-400 text-sm">
                 {genState.error}
               </div>
             )}
@@ -1186,7 +1229,8 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                     Some planned rooms could not fit. You can add rooms after applying this map.
                   </p>
                 )}
-                <GeneratedMapPreview document={previewData.accepted.applyDocument} deckId={previewDeckId ?? undefined} />
+                <GeneratedMapPreview document={previewData.accepted.applyDocument} deckId={previewDeckId ?? undefined} expanded={freighterMode} />
+                {freighterMode && <p className="text-xs text-space-300">Applying replaces the current map. Undo restores the previous map.</p>}
                 <details className="text-xs text-space-400">
                   <summary className="cursor-pointer py-2">Generation details</summary>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-space-400">
@@ -1298,12 +1342,12 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 )}
                 </details>
                 <div className="flex gap-2">
-                  <button
+                  {!freighterMode && <button
                     onClick={handleApplyPreview}
                     className="flex-1 btn btn-cyber"
                   >
                     Apply
-                  </button>
+                  </button>}
                   <button
                     onClick={handleDiscardPreview}
                     className="btn btn-secondary"
@@ -1328,7 +1372,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
           <button onClick={onClose} className="btn btn-secondary">
             Cancel
           </button>
-          {galleryMode ? (
+          {freighterMode && previewData ? (
+            <button type="button" className="btn btn-cyber" onClick={handleApplyPreview}>Apply cargo map</button>
+          ) : galleryMode ? (
             <button
               onClick={handleGenerateGallery}
               className="btn btn-cyber"
@@ -1340,9 +1386,9 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
             <button
               onClick={handleGenerate}
               className="btn btn-cyber"
-              disabled={genState.isGenerating || !!previewData}
+              disabled={genState.isGenerating || !!previewData || (freighterMode && !freighterReady)}
             >
-              {genState.isGenerating ? 'Generating...' : 'Generate'}
+              {genState.isGenerating ? 'Generating...' : freighterMode ? 'Generate inside hull' : 'Generate'}
             </button>
           )}
         </div>

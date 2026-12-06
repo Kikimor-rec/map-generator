@@ -17,6 +17,7 @@ import {
 import type { GenerationWorkerRequest } from '../../workers/generationProtocol'
 import type { MapJSONV2 } from '../../generators/mapJsonV2'
 import type { MapDocumentV3 } from '../../domain/mapDocumentV3'
+import type { FreighterHullPlan } from '../../domain/freighterHull'
 import { projectEnvelopeAuthoredV3ToV2 } from '../../domain/mapDocumentProjection'
 import type { EditorDocument } from '../../domain/editorDocument'
 import { reifyGeneratedVerticalConnections } from '../../generation/generatedVerticalConnections'
@@ -297,6 +298,7 @@ export interface GenerationFormState {
   danger: number
   decks: number | 'auto'
   qualityProfile: GenerationQualityProfile
+  freighterHull?: FreighterHullPlan
 }
 
 export interface CanvasDimensions {
@@ -572,6 +574,7 @@ export function buildGenerationWorkerRequest(
       danger: form.danger,
       decks: form.decks,
       qualityProfile: form.qualityProfile,
+      ...(form.freighterHull ? { freighterHull: form.freighterHull } : {}),
     },
   }
 }

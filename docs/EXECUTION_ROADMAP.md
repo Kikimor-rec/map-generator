@@ -1,8 +1,22 @@
 # Execution Roadmap: Semantic Sci-Fi Blueprint Studio
 
 **Status:** Authoritative implementation order
-**Updated:** 2026-10-03
+**Updated:** 2026-12-06
 **First usable milestone:** Canonical Blueprint Editor
+
+## Progress — 2026-12-06: composed cargo hull
+
+The generator can use one single-deck freighter composed of five functional
+sections at fixed sockets. Cargo length and docking side alter the exact hull
+used by the occupancy engine. The grid materializer places an exterior docking
+airlock, a short freight route into the cargo bay, and a service bypass to
+engineering. The accepted map goes through the existing Apply/Undo and Save/Open
+paths. See [the freighter requirements](TECHNICAL_SPECIFICATION.md#сборный-грузовой-корпус).
+
+This slice uses envelope-authored output and the existing V2 editor. The saved
+map retains hull and interior geometry. Persisted, re-editable section graphs,
+arbitrary section placement and a visual acceptance pass against the original
+reference sheets remain open.
 
 ## Progress — 2026-10-03: complete airlock deletion
 

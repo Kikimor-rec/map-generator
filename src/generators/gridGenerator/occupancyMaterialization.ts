@@ -44,6 +44,8 @@ import { buildDeckPressureTopology, findExteriorHatchFace } from './pressureTopo
 import { calculateGridMaterializationMetrics } from './metrics'
 import { stableJson } from '../../testing/stableJson'
 import type { MultiPolygon } from '../../geometry/types'
+import { getFreighterHullLayout, parseFreighterHullPlan } from '../../domain/freighterHull'
+import { planFreighterOccupancy } from './freighterOccupancy'
 
 type DeepReadonly<T> = T extends (...args: never[]) => unknown
   ? never
@@ -222,9 +224,17 @@ function materializeGrid(
   }
 
   try {
+    const freighter = options.freighterHull === undefined
+      ? undefined
+      : getFreighterHullLayout(parseFreighterHullPlan(options.freighterHull))
+    if (freighter && (layout || (options.archetype !== undefined && options.archetype !== 'ship') ||
+      (options.subtype !== undefined && options.subtype !== 'freighter') ||
+      (options.decks !== undefined && options.decks !== 1))) {
+      throw new RangeError('A composed freighter hull requires a single freighter deck')
+    }
     const archetype = options.archetype ?? 'ship'
-    const subtype = options.subtype ?? 'explorer'
-    const sizeTier = options.sizeTier ?? 'md'
+    const subtype = options.subtype ?? (freighter ? 'freighter' : 'explorer')
+    const sizeTier = options.sizeTier ?? (freighter ? 'sm' : 'md')
     const styleProfile = options.styleProfile ?? 'utilitarian'
     const loopiness = options.loopiness ?? 0.5
     const danger = options.danger ?? 0.3
@@ -240,18 +250,23 @@ function materializeGrid(
       danger,
     }
 
-    const roomProgram = layout?.program??generateRoomProgram({ request })
-    let canvas = layout?createCanvasCustom(layout.dimensions.width,layout.dimensions.height,archetype,sizeTier):createCanvas(archetype, sizeTier)
+    const plan = freighter
+      ? { kind: 'freighter', layout: freighter, ...planFreighterOccupancy(freighter, rng) } as const
+      : { kind: 'procedural', program: layout?.program ?? generateRoomProgram({ request }) } as const
+    const dimensions = freighter ?? layout?.dimensions
+    let canvas = dimensions ? createCanvasCustom(dimensions.width, dimensions.height, archetype, sizeTier) : createCanvas(archetype, sizeTier)
 
     const hullStart = performance.now()
-    let hullLayout = carveHull(
-      canvas,
-      getDefaultHullConfig(archetype, subtype),
-      rng,
-      { loopiness }
-    )
-    if (fitProgram && !layout) {
-      const dimensions = roomProgramCanvasSize(canvas, roomProgram.rooms)
+    let hullLayout: HullLayout | undefined
+    if (plan.kind === 'freighter') {
+      for (const section of plan.layout.sections) {
+        fillRect(canvas, section, TileType.HULL, { zoneId: section.kind })
+      }
+    } else {
+      hullLayout = carveHull(canvas, getDefaultHullConfig(archetype, subtype), rng, { loopiness })
+    }
+    if (plan.kind === 'procedural' && fitProgram && !layout) {
+      const dimensions = roomProgramCanvasSize(canvas, plan.program.rooms)
       compacted = dimensions.width !== canvas.width || dimensions.height !== canvas.height
       if (compacted) {
         canvas = createCanvasCustom(dimensions.width, dimensions.height, archetype, sizeTier)
@@ -267,25 +282,36 @@ function materializeGrid(
 
     const zonesStart = performance.now()
     const zones = getDefaultZones(archetype, subtype)
-    if (archetype === 'station') {
+    if (plan.kind === 'procedural' && archetype === 'station') {
       partitionZones(canvas, zones, rng)
-    } else if (archetype === 'outpost' && hullLayout?.kind === 'clustered-outpost') {
+    } else if (plan.kind === 'procedural' && archetype === 'outpost' && hullLayout?.kind === 'clustered-outpost') {
       assignOutpostModuleZones(canvas, zones, hullLayout, subtype)
-    } else {
+    } else if (plan.kind === 'procedural') {
       assignZones(canvas, zones)
     }
     timing.zones = performance.now() - zonesStart
     if(layout) rng=createRNG(seed)
 
     const spineStart = performance.now()
-    const spines = carveBaseSpines(canvas, archetype, loopiness, hullLayout)
+    const spines = plan.kind === 'freighter'
+      ? plan.runs.map(run => carveRectCorridor(canvas, run.id, run.rect))
+      : carveBaseSpines(canvas, archetype, loopiness, hullLayout)
     markJunctionTiles(canvas)
     timing.spine = performance.now() - spineStart
 
     const roomsStart = performance.now()
-    const placements = placeRoomsOnCorridorBays(
+    const placements = plan.kind === 'freighter' ? plan.rooms.map(({ room, rect, doors }) => {
+      if (!canPlaceRoom(canvas, rect)) throw new RangeError(`${room.label} does not fit its hull section`)
+      const placed = carveRoom(canvas, room, { rect, door: doors[0], zone: room.zone })
+      placed.doorPositions = [...doors]
+      for (const door of doors) {
+        if (!carvePortConnection(canvas, placed, door, rng)) throw new RangeError(`${room.label} has no corridor approach`)
+      }
+      if (doors.length > 1) placed.circulationRole = 'through'
+      return placed
+    }) : placeRoomsOnCorridorBays(
       canvas,
-      roomProgram,
+      plan.program,
       zones,
       spines,
       rng,
@@ -295,9 +321,9 @@ function materializeGrid(
       layout?.landings
     )
     timing.rooms = performance.now() - roomsStart
-    if (compacted && (
-      placements.length !== roomProgram.rooms.length ||
-      placements.reduce((area, room) => area + room.tiles.length, 0) < programmedFloorArea(roomProgram.rooms) * 0.8
+    if (plan.kind === 'procedural' && compacted && (
+      placements.length !== plan.program.rooms.length ||
+      placements.reduce((area, room) => area + room.tiles.length, 0) < programmedFloorArea(plan.program.rooms) * 0.8
     )) return fallback()
 
     const doorsStart = performance.now()
@@ -339,7 +365,9 @@ function materializeGrid(
       snapshot,
       canvas,
       placements,
-      plannedRoomIds: roomProgram.rooms.map(room => room.id),
+      plannedRoomIds: plan.kind === 'freighter'
+        ? plan.rooms.map(({ room }) => room.id)
+        : plan.program.rooms.map(room => room.id),
       timing,
     }
   } catch (error) {
@@ -1608,7 +1636,7 @@ function rectKey(rect: Rect): string {
   return `${rect.x},${rect.y},${rect.width},${rect.height}`
 }
 
-function slotRoomGeometry(slot: Slot): Pick<RoomPlacement, 'tiles' | 'bounds' | 'doorPositions'> {
+function slotRoomGeometry(slot: Pick<Slot, 'rect' | 'door'>): Pick<RoomPlacement, 'tiles' | 'bounds' | 'doorPositions'> {
   const tiles: Point[] = []
   for (let y = slot.rect.y; y < slot.rect.y + slot.rect.height; y++) {
     for (let x = slot.rect.x; x < slot.rect.x + slot.rect.width; x++) {
@@ -1619,7 +1647,7 @@ function slotRoomGeometry(slot: Slot): Pick<RoomPlacement, 'tiles' | 'bounds' | 
   return { tiles, bounds: slot.rect, doorPositions: [slot.door] }
 }
 
-function carveRoom(canvas: GridCanvas, room: RoomProgram['rooms'][number], slot: Slot): RoomPlacement {
+function carveRoom(canvas: GridCanvas, room: RoomProgram['rooms'][number], slot: Pick<Slot, 'rect' | 'door' | 'zone'>): RoomPlacement {
   fillRect(canvas, slot.rect, TileType.FLOOR, { roomId: room.id, zoneId: slot.zone })
   return {
     roomId: room.id,
