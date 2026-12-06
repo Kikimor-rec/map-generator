@@ -59,6 +59,9 @@ describe('ship and station release compositions', () => {
       }
       const { svg } = exportCanonicalDeckSvg(draft, undefined, { theme: 'print' })
       expect(svg.match(/class="section"/g), variant).toHaveLength(hull.sections.length)
+      const { svg: overview } = exportCanonicalDeckSvg(draft, undefined, { theme: 'print', compositionOverview: true })
+      expect(overview, variant).toContain('class="overview-route"')
+      expect(overview.match(/class="overview-hatch"/g), variant).toHaveLength(1)
 
       const alternate = generateMap({ seed: `${variant}:alternate`, facilityHull: plan, qualityProfile: 'draft' }, dependencies)
       expect(alternate.success, `${variant}, alternate seed: ${JSON.stringify(alternate.issues)}`).toBe(true)

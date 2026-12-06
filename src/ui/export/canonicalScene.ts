@@ -20,7 +20,7 @@ export interface SceneExportOptions {
   readonly theme?: 'blueprint' | 'print'
   readonly compositionOverview?: boolean
 }
-export type SceneRole = 'hull' | 'section' | 'void' | 'route' | 'room' | 'door' | 'prop' | 'label' | 'annotation-box' | 'annotation-text'
+export type SceneRole = 'hull' | 'section' | 'void' | 'route' | 'overview-route' | 'room' | 'door' | 'overview-hatch' | 'prop' | 'label' | 'annotation-box' | 'annotation-text'
 export interface SceneStyle { readonly role: SceneRole; readonly opacity: number; readonly strokeWidth: number; readonly gm?: boolean; readonly section?: string; readonly order?: number }
 export interface ScenePoint { readonly x: number; readonly y: number }
 interface PrimitiveBase { readonly style: SceneStyle; readonly id?: string }
@@ -59,7 +59,9 @@ export function sceneColors(style: SceneStyle, theme: CanonicalScene['theme']) {
     case 'void': return { fill: p.void, stroke: p.voidStroke }
     case 'room': return { fill: p.room, stroke: p.roomStroke }
     case 'route': return { stroke: p.route }
+    case 'overview-route': return { stroke: theme === 'print' ? '#546c87' : '#9eb3ce' }
     case 'door': return { stroke: p.door }
+    case 'overview-hatch': return { stroke: theme === 'print' ? '#a6480c' : p.door }
     case 'prop': return { stroke: p.roomStroke }
     case 'annotation-box': return { fill: style.gm ? p.gmNote : p.note, stroke: style.gm ? p.gmStroke : p.noteStroke }
     default: return { fill: p.text }
@@ -133,7 +135,7 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
   }
   for (const route of deck.routes) {
     const layer = layerStyle('route', route.id, route.layerId)
-    if (layer) add({ kind: 'polyline', points: route.path.points.map(p => scaled(p.position)), style: { role: 'route', order: layer.order, opacity: layer.opacity, strokeWidth: Math.max(1, finite(route.width) * SCALE) } })
+    if (layer) add({ kind: 'polyline', points: route.path.points.map(p => scaled(p.position)), style: { role: overview ? 'overview-route' : 'route', order: layer.order, opacity: layer.opacity, strokeWidth: Math.max(1, finite(route.width) * SCALE) } })
   }
   for (const [index, room] of deck.rooms.entries()) {
     const layer = layerStyle('room', room.id)
@@ -174,8 +176,11 @@ export function buildCanonicalScene(document: EditorDocument, deckId?: string, o
     const room = deck.rooms.find(room => room.id === door.roomId)
     const p = room && doorPosition(room, door.portId)
     if (!p) continue
-    add({ kind: 'line', start: { x: p.x - (p.vertical ? 0 : 12), y: p.y - (p.vertical ? 12 : 0) },
-      end: { x: p.x + (p.vertical ? 0 : 12), y: p.y + (p.vertical ? 12 : 0) }, style: { role: 'door', order: layer.order, opacity: layer.opacity, strokeWidth: overview ? 8 : 4 } })
+    const exteriorHatch = overview && door.exterior
+    const halfLength = exteriorHatch ? 24 : 12
+    const x = p.vertical ? 0 : halfLength, y = p.vertical ? halfLength : 0
+    add({ kind: 'line', start: { x: p.x - x, y: p.y - y }, end: { x: p.x + x, y: p.y + y },
+      style: { role: exteriorHatch ? 'overview-hatch' : 'door', order: layer.order, opacity: layer.opacity, strokeWidth: overview ? 8 : 4 } })
   }
   for (const prop of document.props ?? []) {
     if (prop.deckId !== deck.id || (options.audience === 'player' && prop.visibility !== 'player')) continue
