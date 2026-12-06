@@ -1,8 +1,24 @@
+import { CanonicalGroupsPanel } from './CanonicalGroupsPanel'
+import { CanonicalPresetsPanel } from './CanonicalPresetsPanel'
+import type { EditorPreset } from '../../domain/editorPresets'
+import { CanonicalFurnishingPanel } from './CanonicalFurnishingPanel'
+import { CanonicalConnectionProperties, CanonicalRoomConnections } from './CanonicalConnectionProperties'
 import { useEditor, actions } from '@store/EditorContext'
 import { RoomType, ROOM_TYPE_CONFIGS, EditorTool } from '@core/types'
 import { EyeIcon, EyeOffIcon } from '@ui/components/Icons'
+import { CanonicalRoomProperties } from './CanonicalRoomProperties'
+import { CanonicalVerticalConnectionPanel } from './CanonicalVerticalConnectionPanel'
+import { stableId } from '../../domain/mapDocumentV2'
+import { CanonicalLayersPanel } from './CanonicalLayersPanel'
+import { CanonicalAnnotationPanel } from './CanonicalAnnotationPanel'
+import { CanonicalPropsPanel } from './CanonicalPropsPanel'
+import { CanonicalHullPanel } from './CanonicalHullPanel'
+import type { HullTarget } from '../canvas/hullEditing'
+import type { RoomOutlineTarget } from '../canvas/roomOutlineEditing'
+import { CanonicalRoomOutlinePanel } from './CanonicalRoomOutlinePanel'
+import { CanonicalObjectsPanel } from './CanonicalObjectsPanel'
 
-export function RightPanel() {
+export function RightPanel({ onOpenNotes, onPlacePreset, hullTarget = null, onHullTargetChange, roomOutlineTarget = null, onRoomOutlineTargetChange, propTemplateId = 'chair', onPropTemplateChange }: { readonly onOpenNotes?: (roomId: string) => void; readonly onPlacePreset?: (preset:EditorPreset) => void; readonly hullTarget?: HullTarget | null; readonly onHullTargetChange?: (target: HullTarget) => void; readonly roomOutlineTarget?: RoomOutlineTarget|null; readonly onRoomOutlineTargetChange?: (target:RoomOutlineTarget|null)=>void; readonly propTemplateId?: string; readonly onPropTemplateChange?: (id: string) => void }) {
   const { state, dispatch, activeDeck, rooms } = useEditor()
   const { activeTool, activeRoomType, selection, layers } = state
 
@@ -12,9 +28,18 @@ export function RightPanel() {
   const selectedRoom = selection.type === 'room' && selection.ids.length === 1
     ? rooms.find(r => r.id === selection.ids[0])
     : null
+  const editingHull = state.isCanonical && activeTool === EditorTool.Hull
+  const annotationSelected = state.isCanonical && selection.type === 'annotation'
 
   return (
-    <div className="w-72 bg-space-900 border-l border-space-700 flex flex-col overflow-hidden">
+    <div className="w-72 bg-space-900 border-l border-space-700 flex flex-col overflow-y-auto">
+      {state.isCanonical && <button type="button" className="btn btn-secondary m-2 text-xs shrink-0" onClick={() =>
+        document.getElementById('canonical-layers-panel')?.scrollIntoView({ block: 'start' })}>Manage layers</button>}
+      {state.isCanonical && !editingHull && onPlacePreset && <CanonicalPresetsPanel onPlace={onPlacePreset} />}
+      {state.isCanonical && activeDeck && !editingHull && (activeTool === EditorTool.Object || selection.type === 'prop') && <CanonicalPropsPanel deckId={activeDeck.id} templateId={propTemplateId} onTemplateChange={onPropTemplateChange ?? (() => {})} />}
+      {state.isCanonical && activeDeck && !editingHull && (activeTool === EditorTool.Object || activeTool === EditorTool.Room || selection.type === 'room' && selection.ids.length > 0 || selection.type === 'mixed') && <CanonicalFurnishingPanel key={`${state.project?.id}:${activeDeck.id}`} deckId={activeDeck.id} />}
+      {editingHull ? <CanonicalHullPanel target={hullTarget} onTargetChange={onHullTargetChange} /> : state.isCanonical && <CanonicalObjectsPanel />}
+      {state.isCanonical && !editingHull && <CanonicalGroupsPanel />}
       {/* Room type selector - shown when Room tool is active */}
       {activeTool === EditorTool.Room && (
         <div className="panel m-2">
@@ -45,7 +70,7 @@ export function RightPanel() {
         </div>
       )}
 
-      {selection.ids.length > 1 && (
+      {selection.ids.length > 1 && !annotationSelected && !state.isCanonical && (
         <div className="panel m-2">
           <div className="panel-header">Selection</div>
           <div className="p-3 space-y-3 text-sm">
@@ -66,10 +91,19 @@ export function RightPanel() {
       )}
 
       {/* Room properties - shown when a room is selected */}
-      {selectedRoom && (
+      {selectedRoom && state.isCanonical && activeDeck && !editingHull && (
+        <>
+          <CanonicalRoomProperties deckId={activeDeck.id} roomId={selectedRoom.id} />
+          <CanonicalVerticalConnectionPanel key={`${activeDeck.id}:${selectedRoom.id}`} deckId={stableId(activeDeck.id)} roomId={stableId(selectedRoom.id)} />
+          {onRoomOutlineTargetChange&&<CanonicalRoomOutlinePanel deckId={activeDeck.id} roomId={selectedRoom.id} target={roomOutlineTarget} onTargetChange={onRoomOutlineTargetChange}/>}
+          <button className="btn btn-secondary mx-2 mb-2 text-xs" onClick={() => onOpenNotes?.(selectedRoom.id)}>Room notes</button>
+          <CanonicalRoomConnections key={selectedRoom.id} deckId={activeDeck.id} roomId={selectedRoom.id} />
+        </>
+      )}
+      {selectedRoom && !state.isCanonical && (
         <div className="panel m-2">
           <div className="panel-header">Room Properties</div>
-          <fieldset disabled={state.isCanonical} className="p-3 space-y-3 disabled:opacity-60">
+          <fieldset className="p-3 space-y-3">
             {/* Name */}
             <div>
               <label className="label">Name</label>
@@ -181,8 +215,11 @@ export function RightPanel() {
         </div>
       )}
 
+      {state.isCanonical && activeDeck && !editingHull && <CanonicalAnnotationPanel showList={false} deckId={activeDeck.id} />}
+      {state.isCanonical && !annotationSelected && selection.type !== 'prop' && !editingHull && <CanonicalConnectionProperties />}
+      {state.isCanonical && <CanonicalLayersPanel />}
       {/* Layers panel */}
-      <div className="panel m-2 flex-1 overflow-hidden flex flex-col">
+      {!state.isCanonical && <div className="panel m-2 flex-1 overflow-hidden flex flex-col">
         <div className="panel-header">Layers</div>
         <div className="p-2 space-y-1 overflow-y-auto flex-1">
           {layers.map((layer) => (
@@ -206,6 +243,7 @@ export function RightPanel() {
         </div>
       </div>
 
+      }
       {/* Deck info */}
       <div className="panel m-2">
         <div className="panel-header">Deck Info</div>

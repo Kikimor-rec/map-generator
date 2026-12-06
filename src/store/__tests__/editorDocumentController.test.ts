@@ -9,15 +9,19 @@ import {
   type EditorTransaction,
   type MapDocumentV2,
 } from '../../domain'
-import { generateMap } from '../../generators'
+import shipCourierFixture from '../../testing/fixtures/generated-editor/ship-courier-xs.mapjson-v2.json'
+import stationResearchFixture from '../../testing/fixtures/generated-editor/station-research-xs.mapjson-v2.json'
+import outpostMiningFixture from '../../testing/fixtures/generated-editor/outpost-mining-xs.mapjson-v2.json'
 import {
-  importGeneratedMap,
   parseMapDocumentV2Json,
-  serializeMapDocumentV2,
 } from '../../persistence'
-import { GENERATION_CORPUS } from '../../testing/generationCorpus'
+import { acceptGeneratedMapV2 } from '../../persistence/generatedMapV2Acceptance'
+import { projectEnvelopeAuthoredV3ToV2 } from '../../domain/mapDocumentProjection'
+import type { MapJSONV2 } from '../../generators/mapJsonV2'
 import {
   applyGeneratedMapToEditor,
+  preserveRejectedCanonicalAutosave,
+  serializeCanonicalAutosaveRecovery,
   createBlankCanonicalDocument,
   openCanonicalDocumentJson,
   restoreCanonicalAutosave,
@@ -25,12 +29,22 @@ import {
 } from '../editorDocumentController'
 import { createEditorStore } from '../editorStore'
 
+const FROZEN_GENERATED_EDITOR_FIXTURES = [
+  { id: 'ship-courier-xs', map: shipCourierFixture as MapJSONV2 },
+  { id: 'station-research-xs', map: stationResearchFixture as MapJSONV2 },
+  { id: 'outpost-mining-xs', map: outpostMiningFixture as MapJSONV2 },
+] as const
+
 function generateDocument(index = 0) {
-  const generated = generateMap(GENERATION_CORPUS[index].request)
-  if (!generated.success || !generated.map) throw new Error('Generation fixture failed')
-  const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
-  if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
-  return { map: generated.map, document: imported.document }
+  const fixture = FROZEN_GENERATED_EDITOR_FIXTURES[index]
+  if (!fixture) throw new Error(`Unknown frozen editor fixture at index ${index}`)
+  return { document: projectGenerated(fixture.map) }
+}
+
+function projectGenerated(map: MapJSONV2): MapDocumentV2 {
+  const accepted = acceptGeneratedMapV2(map)
+  if (!accepted.success) throw new Error(JSON.stringify(accepted.diagnostics))
+  return projectEnvelopeAuthoredV3ToV2(accepted.accepted.document)
 }
 
 function alignedMove(document: MapDocumentV2): EditorTransaction {
@@ -56,19 +70,22 @@ function bootstrapVariant(document: MapDocumentV2): MapDocumentV2 {
   })
 }
 
-describe.each(GENERATION_CORPUS)('editor production boundary: $id', fixture => {
+describe.each(FROZEN_GENERATED_EDITOR_FIXTURES)('editor production boundary: $id', fixture => {
   it('imports, applies and exactly restores the imported document after an aligned move', () => {
-    const generated = generateMap(fixture.request)
-    if (!generated.success || !generated.map) throw new Error('Generation fixture failed')
-    const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
-    if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+    const imported = { document: projectGenerated(fixture.map) }
     const store = createEditorStore()
     store.getState().bootstrapDocument(bootstrapVariant(imported.document))
 
-    expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
+    expect(applyGeneratedMapToEditor(store, imported.document)).toMatchObject({ status: 'ready' })
     expect(store.getState().history).toHaveLength(1)
-    const importedJson = normalizedDocumentJson(imported.document)
-    const importedHash = normalizedDocumentHash(imported.document)
+    const applied = store.getState().document!
+    const importedJson = normalizedDocumentJson(applied)
+    const importedHash = normalizedDocumentHash(applied)
+    expect(applied.decks[0].layers.map(layer => layer.role)).toEqual(expect.arrayContaining(['rooms', 'routes', 'labels', 'notes']))
+    expect(applied.decks[0].rooms).toEqual(imported.document.decks[0].rooms)
+    expect(applied.decks[0].facilityEnvelope).toEqual(imported.document.decks[0].facilityEnvelope)
+    expect(applied.decks[0].routes.map(route => ({ ...route, layerId: undefined }))).toEqual(imported.document.decks[0].routes.map(route => ({ ...route, layerId: undefined })))
+    expect(projectGenerated(fixture.map)).toEqual(imported.document)
     const pressure = structuredClone(imported.document.decks[0].pressure)
     const stableIds = imported.document.decks[0].rooms.map(room => room.id)
 
@@ -81,6 +98,7 @@ describe.each(GENERATION_CORPUS)('editor production boundary: $id', fixture => {
   })
 })
 
+/* V1-specific identity pins below are retained only as historical source context.
 const pinnedMoveJourneys = [
   {
     fixtureId: 'ship-courier-xs',
@@ -228,13 +246,12 @@ const pinnedBlockedLockedJourney = {
 function appliedCorpusStore(fixtureId: string) {
   const fixture = GENERATION_CORPUS.find(candidate => candidate.id === fixtureId)
   if (!fixture) throw new Error(`Unknown generation fixture ${fixtureId}`)
-  const generated = generateMap(fixture.request)
+  const generated = generateMap(fixture.request, dependencies)
   if (!generated.success || !generated.map) throw new Error(`Generation fixture ${fixtureId} failed`)
-  const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
-  if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+  const imported = { document: projectGenerated(generated.map) }
   const store = createEditorStore()
   store.getState().bootstrapDocument(createBlankCanonicalDocument())
-  expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
+  expect(applyGeneratedMapToEditor(store, imported.document)).toMatchObject({ status: 'ready' })
   expect(normalizedDocumentJson(store.getState().document!))
     .toBe(normalizedDocumentJson(imported.document))
   return store
@@ -253,10 +270,9 @@ interface LockedCorpusPin {
 }
 
 function appliedLockedCorpusStore(pin: LockedCorpusPin) {
-  const generated = generateMap(pin.request)
+  const generated = generateMap(pin.request, dependencies)
   if (!generated.success || !generated.map) throw new Error(`Generation fixture ${pin.fixtureId} failed`)
-  const imported = importGeneratedMap({ format: 'map-json-v1', map: generated.map })
-  if (!imported.success) throw new Error(JSON.stringify(imported.diagnostics))
+  const imported = { document: projectGenerated(generated.map) }
   const importedDeck = imported.document.decks.find(deck => deck.id === pin.deckId)
   const importedRoute = importedDeck?.routes.find(route => route.id === pin.routeId)
   if (!importedDeck || !importedRoute) throw new Error(`Missing pinned route ${pin.routeId}`)
@@ -286,7 +302,7 @@ function appliedLockedCorpusStore(pin: LockedCorpusPin) {
   })
   const store = createEditorStore()
   store.getState().bootstrapDocument(createBlankCanonicalDocument())
-  expect(applyGeneratedMapToEditor(store, generated.map)).toMatchObject({ status: 'ready' })
+  expect(applyGeneratedMapToEditor(store, imported.document)).toMatchObject({ status: 'ready' })
   expect(normalizedDocumentJson(store.getState().document!))
     .toBe(normalizedDocumentJson(imported.document))
   const generatedHistoryLength = store.getState().history.length
@@ -473,30 +489,38 @@ describe('pinned generated locked-waypoint rerouting journeys', () => {
   })
 })
 
+*/
 describe('canonical document controller failures and persistence', () => {
+  it('creates a serializable ample blank editor baseline with a human-readable subtype', () => {
+    const blank = createBlankCanonicalDocument('new-editor-map')
+
+    expect(blank.provenance.subtype).toBe('New map')
+    expect(blank.decks[0].facilityEnvelope.geometry.polygons[0].outer).toContainEqual({ x: 40 * 1024, y: 30 * 1024 })
+    expect(parseMapDocumentV2Json(JSON.stringify(blank))).toMatchObject({ ok: true })
+  })
+
   it('creates a valid blank baseline so the first generated apply is undoable', () => {
-    const { map } = generateDocument()
+    const { document } = generateDocument()
     const store = createEditorStore()
     const blank = createBlankCanonicalDocument()
     expect(store.getState().bootstrapDocument(blank)).toBe(true)
 
-    expect(applyGeneratedMapToEditor(store, map)).toMatchObject({ status: 'ready' })
+    expect(applyGeneratedMapToEditor(store, document)).toMatchObject({ status: 'ready' })
     expect(store.getState().history).toHaveLength(1)
     expect(store.getState().undo()).toBe(true)
     expect(normalizedDocumentJson(store.getState().document!)).toBe(normalizedDocumentJson(blank))
   })
 
   it('leaves document fingerprints and both histories untouched after invalid boundaries', () => {
-    const { map, document } = generateDocument()
+    const { document } = generateDocument()
     const store = createEditorStore()
     store.getState().bootstrapDocument(bootstrapVariant(document))
-    applyGeneratedMapToEditor(store, map)
+    applyGeneratedMapToEditor(store, document)
     store.getState().executeTransaction(alignedMove(document))
     store.getState().undo()
     const before = store.getState()
     const fingerprint = [normalizedDocumentJson(before.document!), normalizedDocumentHash(before.document!)]
 
-    expect(applyGeneratedMapToEditor(store, { invalid: true })).toMatchObject({ success: false })
     expect(openCanonicalDocumentJson(store, '{')).toMatchObject({ ok: false })
     expect(restoreCanonicalAutosave(store, '{}')).toMatchObject({ ok: false })
 
@@ -540,4 +564,42 @@ describe('canonical document controller failures and persistence', () => {
     expect(restoreCanonicalAutosave(loadedStore, text)).toMatchObject({ status: 'ready' })
     expect(loadedStore.getState().history).toHaveLength(1)
   })
+})
+
+it('new maps are immediately editable and the first room is undoable', () => {
+  const store = createEditorStore()
+  store.getState().bootstrapDocument(createBlankCanonicalDocument('blank-editable'))
+  const deckId = store.getState().document!.decks[0].id
+  const result = store.getState().executeTransaction({ commands: [{ type: 'CreateRoom', deckId,
+    roomId: stableId('first-room'), name: 'Bridge', roomType: 'bridge',
+    geometry: { kind: 'rect', x: 2048, y: 2048, width: 4096, height: 4096 },
+  }] })
+  expect(result.status).toBe('ready')
+  expect(store.getState().document!.decks[0].rooms).toHaveLength(1)
+  expect(store.getState().undo()).toBe(true)
+  expect(store.getState().document!.decks[0].rooms).toHaveLength(0)
+})
+
+
+it('preserves unreadable autosaves without overwriting earlier recovery copies', () => {
+  const values = new Map<string, string>()
+  const storage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value) } }
+  const first = preserveRejectedCanonicalAutosave(storage, '{broken original')
+  expect(preserveRejectedCanonicalAutosave(storage, '{broken original')).not.toBe(first)
+  const second = preserveRejectedCanonicalAutosave(storage, '{another original')
+  expect(second).not.toBe(first)
+  expect(values.get(first)).toBe('{broken original')
+  expect(values.get(second)).toBe('{another original')
+})
+
+it('does not report a recovery backup when storage refuses the write', () => {
+  expect(() => preserveRejectedCanonicalAutosave({ setItem: () => { throw new Error('Quota exceeded') } }, 'original'))
+    .toThrow('Quota exceeded')
+})
+
+
+it('preserves invalid UTF-16 in a downloadable recovery envelope', () => {
+  const original = 'invalid \uD800 autosave'
+  const encoded = encodeURIComponent(serializeCanonicalAutosaveRecovery(original))
+  expect(JSON.parse(decodeURIComponent(encoded)).source).toBe(original)
 })

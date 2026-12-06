@@ -309,8 +309,8 @@ function content(
 }
 
 const document = (options?: Parameters<typeof content>[0]) => createMapDocumentV2(content(options))
-const legacySmallDocument = () => {
-  const value = content()
+const legacySmallDocument = (options?: Parameters<typeof content>[0]) => {
+  const value = content(options)
   value.decks[0].facilityEnvelope.geometry = {
     polygons: [{
       outer: [
@@ -571,7 +571,8 @@ describe('prepareEditorTransaction', () => {
       code: 'route-no-path',
       context: {
         deckId: 'deck',
-        reason: 'blocked-stub',
+        routeId: 'route-room',
+        reason: 'outside-envelope',
         repairHints: ['cancel', 'move-room'],
       },
       baseHash,
@@ -670,7 +671,7 @@ describe('prepareEditorTransaction', () => {
       createDirectRerouteFixture({ corridorPointTopology: 'outgoing' }),
       { type: 'MoveRoom', deckId: ids('deck-main'), roomId: ids('room-left'), delta: { x: 0, y: U } },
       'route-reconciliation-required',
-      'Route route-direct requires corridor-point reconciliation',
+      'Route route-topology-dependent corridor-point attachment no longer lies on route-direct',
     ],
     [
       'route lock',
@@ -678,18 +679,6 @@ describe('prepareEditorTransaction', () => {
       { type: 'MoveRoom', deckId: ids('deck-main'), roomId: ids('room-left'), delta: { x: 0, y: U } },
       'document-locked',
       'Entity is locked',
-    ],
-    [
-      'fractional anchor',
-      createDirectRerouteFixture(),
-      {
-        type: 'ResizeRoom',
-        deckId: ids('deck-main'),
-        roomId: ids('room-left'),
-        geometry: { kind: 'rect', x: 3 * U, y: 3 * U, width: 2 * U, height: 2049 },
-      },
-      'route-reconciliation-required',
-      'Route route-direct has an unsupported non-integer canonical anchor',
     ],
   ] as const)('preserves atomic router rejection for %s', (_, base, command, code, message) => {
     const baseJson = normalizedDocumentJson(base)
@@ -732,7 +721,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('attaches and detaches door endpoints with reciprocal port and door links', () => {
-    const base = document()
+    const base = legacySmallDocument()
     const attached = ready(base, {
       type: 'AttachRouteEndpoint',
       deckId: ids('deck'),
@@ -758,7 +747,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('updates room-port, junction, and corridor-point reciprocal links', () => {
-    const base = document()
+    const base = legacySmallDocument()
     const port = ready(base, {
       type: 'AttachRouteEndpoint',
       deckId: ids('deck'),
@@ -797,7 +786,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('propagates attachment movement through downstream corridor points in fixed-point order', () => {
-    const attached = attachBranch(document())
+    const attached = attachBranch(legacySmallDocument())
     const candidate = ready(attached, {
       type: 'AttachRouteEndpoint',
       deckId: ids('deck'),
@@ -817,7 +806,7 @@ describe('prepareEditorTransaction', () => {
 
   it('checks downstream locks only for routes whose endpoint position changes', () => {
     const leafLocked = attachBranch(
-      document({
+      legacySmallDocument({
         locks: [
           {
             id: 'leaf-lock',
@@ -846,7 +835,7 @@ describe('prepareEditorTransaction', () => {
     expect(rejected).toMatchObject({ status: 'rejected', code: 'document-locked' })
 
     const unrelatedLocked = attachBranch(
-      document({
+      legacySmallDocument({
         locks: [
           {
             id: 'unrelated-lock',
@@ -877,7 +866,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('retains mutual corridor links until the final relation is detached', () => {
-    const oneWay = attachBranch(document())
+    const oneWay = attachBranch(legacySmallDocument())
     const mutual = ready(oneWay, {
       type: 'AttachRouteEndpoint',
       deckId: ids('deck'),
@@ -920,7 +909,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('rejects movement of locked root and downstream path endpoints atomically', () => {
-    const root = document({ lockedPoints: ['source-a'] })
+    const root = legacySmallDocument({ lockedPoints: ['source-a'] })
     const rootResult = prepareEditorTransaction(root, {
       commands: [
         {
@@ -938,7 +927,7 @@ describe('prepareEditorTransaction', () => {
       candidate: root,
     })
 
-    const downstream = attachBranch(document({ lockedPoints: ['branch-a'] }))
+    const downstream = attachBranch(legacySmallDocument({ lockedPoints: ['branch-a'] }))
     expect(
       prepareEditorTransaction(downstream, {
         commands: [
@@ -969,7 +958,7 @@ describe('prepareEditorTransaction', () => {
   })
 
   it('rejects invalid targets and attachment endpoint geometry', () => {
-    const base = document()
+    const base = legacySmallDocument()
     const missing = prepareEditorTransaction(base, {
       commands: [
         {

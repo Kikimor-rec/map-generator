@@ -1,3 +1,4 @@
+import { prepareEditorTransaction, type EditorCommand } from '../../domain/editorCommands'
 import type { StoreApi } from 'zustand/vanilla'
 import {
   normalizedDocumentHash,
@@ -21,8 +22,9 @@ export type RoomTransformCancelReason = 'escape' | 'pointercancel' | 'tool-chang
 
 export interface BeginRoomTransformGesture {
   readonly deckId: StableId
-  readonly roomId: StableId
+  readonly roomId?: StableId
   readonly mode: RoomTransformGestureMode
+  readonly moveCommand?: Extract<EditorCommand, { type: 'MoveObjects' }>
 }
 
 export interface RoomTransformGestureSnapshot extends BeginRoomTransformGesture {
@@ -40,6 +42,7 @@ export interface RoomTransformGestureAdapter {
 }
 
 type RoomTransformCommand =
+  | Extract<EditorCommand, { type: 'MoveObjects' }>
   | {
       readonly type: 'MoveRoom'
       readonly deckId: StableId
@@ -66,13 +69,11 @@ function isSameTransformCommand(
 ): boolean {
   if (preview.transaction.commands.length !== 1) return false
   const previous = preview.transaction.commands[0]
-  if (
-    previous.type !== command.type ||
-    previous.deckId !== command.deckId ||
-    previous.roomId !== command.roomId
-  ) {
-    return false
+  if (previous.type !== command.type || previous.deckId !== command.deckId) return false
+  if (previous.type === 'MoveObjects' || command.type === 'MoveObjects') {
+    return JSON.stringify(previous) === JSON.stringify(command)
   }
+  if (previous.roomId !== command.roomId) return false
   if (previous.type === 'MoveRoom' && command.type === 'MoveRoom') {
     return previous.delta.x === command.delta.x && previous.delta.y === command.delta.y
   }
@@ -86,7 +87,7 @@ function isGestureOrigin(
   command: RoomTransformCommand,
   originalGeometry: RectRoomGeometry | null
 ): boolean {
-  if (command.type === 'MoveRoom') return command.delta.x === 0 && command.delta.y === 0
+  if (command.type === 'MoveRoom' || command.type === 'MoveObjects') return command.delta.x === 0 && command.delta.y === 0
   return originalGeometry !== null && rectanglesEqual(command.geometry, originalGeometry)
 }
 
@@ -122,7 +123,7 @@ function staleResult(store: StoreApi<EditorStore>, gesture: RoomTransformGesture
   const result: StoreRejectedResult = {
     status: 'rejected',
     code: 'stale-preview',
-    message: 'The document changed after this room transform gesture began',
+    message: 'The document changed after this transform gesture began',
     commandIndex: -1,
     baseHash: gesture.baseHash,
     nextHash: currentHash,
@@ -131,7 +132,7 @@ function staleResult(store: StoreApi<EditorStore>, gesture: RoomTransformGesture
   return result
 }
 
-/** Bridges one room pointer gesture to detached canonical store previews. */
+/** Bridges room resizing and selected-object movement to detached store previews. */
 export function createRoomTransformGestureAdapter(
   store: StoreApi<EditorStore>
 ): RoomTransformGestureAdapter {
@@ -261,13 +262,17 @@ export function createRoomTransformGestureAdapter(
       const document = state.document
       const deck = document?.decks.find(value => value.id === input.deckId)
       const room = deck?.rooms.find(value => value.id === input.roomId)
-      if (document === null || room === undefined || state.preview !== null) {
+      if (document === null || deck === undefined || state.preview !== null
+        || (input.mode === 'resize' && room?.geometry.kind !== 'rect')
+        || (room === undefined && (input.mode !== 'move' || !input.moveCommand
+          || input.moveCommand.deckId !== input.deckId
+          || prepareEditorTransaction(document, { commands: [{ ...input.moveCommand, delta: { x: 0, y: 0 } }] }).status === 'rejected'))) {
         endGesture()
         return null
       }
 
       active = {
-        ...input,
+        ...structuredClone(input),
         baseHash: normalizedDocumentHash(document),
         baseJson: normalizedDocumentJson(document),
       }
@@ -276,13 +281,15 @@ export function createRoomTransformGestureAdapter(
       expectedDiagnostics = state.diagnostics
       ownedPreview = null
       ownedDiagnostics = null
-      originalGeometry = room.geometry.kind === 'rect' ? { ...room.geometry } : null
+      originalGeometry = room?.geometry.kind === 'rect' ? { ...room.geometry } : null
       return active
     },
 
     updateMove: delta => {
       const gesture = active
       if (gesture === null) return null
+      if (gesture.moveCommand) return update('move', { ...gesture.moveCommand, delta: { ...delta } })
+      if (gesture.roomId === undefined) return null
       return update('move', {
         type: 'MoveRoom',
         deckId: gesture.deckId,
@@ -293,7 +300,7 @@ export function createRoomTransformGestureAdapter(
 
     updateResize: geometry => {
       const gesture = active
-      if (gesture === null) return null
+      if (gesture === null || gesture.roomId === undefined) return null
       return update('resize', {
         type: 'ResizeRoom',
         deckId: gesture.deckId,

@@ -23,6 +23,7 @@ import {
 } from './types'
 import { getTile, getBoundingBox, DIRECTIONS_4 } from './canvas'
 import { buildCorridorGraph, getTileConnectorIds, parseConnectorId } from './corridorGraph'
+import type { CorridorGraph } from './corridorGraph'
 import { calculateGridMetrics } from './metrics'
 import { validateTTRPGPlayability } from './playabilityValidator'
 import { validateMapAesthetics } from './aestheticValidator'
@@ -36,6 +37,10 @@ import {
   getInterlockGroupId,
   getPressureCompartmentId,
 } from './pressureTopology'
+import type { GridMaterializationSnapshot } from './occupancyMaterialization'
+import { getDefaultZones } from './zones'
+import { writeGridMapJsonV2 } from './mapJsonV2Writer'
+import type { MapJSONV2RouteAnchor, MapJSONV2Room, MapJSONV2RoomPort } from '../mapJsonV2'
 
 // ============================================================================
 // MAIN CONVERSION
@@ -90,6 +95,291 @@ export function convertToMapJSON(
   }
 }
 
+export function writeGridMaterializationAsMapJsonV1(
+  snapshot: GridMaterializationSnapshot,
+): MapJSON {
+  const { geometry, metrics } = snapshot
+  const canvas = geometry.canvas as GridCanvas
+  const placements = geometry.placements as readonly RoomPlacement[] as RoomPlacement[]
+  const zones = getDefaultZones(geometry.request.archetype, geometry.request.subtype)
+  const pressure = geometry.pressureSource as DeckPressureTopology
+  const deckLayout = convertToDeckLayout(
+    canvas,
+    placements,
+    zones,
+    pressure,
+    geometry.corridorGraph as CorridorGraph,
+  )
+
+  return {
+    version: '1.0.0',
+    meta: {
+      name: `${geometry.request.archetype.charAt(0).toUpperCase() + geometry.request.archetype.slice(1)} ${geometry.request.subtype}`,
+      archetype: geometry.request.archetype,
+      subtype: geometry.request.subtype,
+      sizeTier: geometry.request.sizeTier,
+      seed: String(geometry.request.seed),
+      generatedAt: geometry.generatedAt,
+      ttrpgMetrics: structuredClone(metrics),
+      tags: [
+        geometry.request.archetype,
+        geometry.request.subtype,
+        geometry.request.sizeTier,
+        'grid-generated',
+      ],
+    },
+    grid: {
+      cellSize: canvas.tileSize,
+      snapEnabled: true,
+    },
+    zones: zones.map(zone => ({
+      id: zone.id,
+      label: zone.label,
+      color: zone.color,
+    })),
+    decks: [{
+      index: 0,
+      label: 'Main Deck',
+      gridWidth: canvas.width,
+      gridHeight: canvas.height,
+      rooms: structuredClone(deckLayout.rooms),
+      connectors: structuredClone(deckLayout.connectors),
+      junctions: structuredClone(deckLayout.junctions),
+      geometry: {
+        unitsPerCell: GEOMETRY_UNITS_PER_CELL,
+        facilityEnvelope: structuredClone(geometry.facilityEnvelope),
+        structuralVoids: structuredClone(geometry.structuralVoids),
+      },
+      pressure: structuredClone(pressure),
+    }],
+  }
+}
+
+export function writeGridMaterializationAsMapJsonV1ForCorpus(
+  snapshot: GridMaterializationSnapshot,
+): MapJSON {
+  const { geometry, metrics } = snapshot
+  const canvas = geometry.canvas as GridCanvas
+  const mapV2 = writeGridMapJsonV2(snapshot)
+  const deckV2 = mapV2.decks[0]
+  const defaultZones = getDefaultZones(geometry.request.archetype, geometry.request.subtype)
+  const zones = deckV2.zonePolygons.map(zone => {
+    const source = defaultZones.find(candidate => candidate.id === zone.role)
+    return {
+      id: zone.id,
+      label: source?.label ?? zone.role,
+      color: source?.color ?? '#808080',
+    }
+  })
+  const scale = canvas.tileSize / GEOMETRY_UNITS_PER_CELL
+  const portsById = new Map(deckV2.rooms.flatMap(room =>
+    room.ports.map(port => [port.id, { room, port }] as const)))
+  const doorsById = new Map(deckV2.doors.map(door => [door.id, door]))
+  const junctionsById = new Map(deckV2.junctions.map(junction => [junction.id, junction]))
+  const point = (value: { readonly x: number; readonly y: number }) => ({
+    x: value.x * scale,
+    y: value.y * scale,
+  })
+  const portPoint = (room: MapJSONV2Room, port: MapJSONV2RoomPort) => {
+    if (room.geometry.kind !== 'rect') throw new TypeError('V1 corpus compatibility requires rectangular rooms')
+    const { x, y, width, height } = room.geometry
+    if (port.side === 'north') return point({ x: x + width * port.offset, y })
+    if (port.side === 'east') return point({ x: x + width, y: y + height * port.offset })
+    if (port.side === 'south') return point({ x: x + width * port.offset, y: y + height })
+    return point({ x, y: y + height * port.offset })
+  }
+  const anchor = (value: MapJSONV2RouteAnchor): LayoutConnectorEndpointAnchor => {
+    if (value.kind === 'roomPort') {
+      const owner = portsById.get(value.portId)
+      if (!owner) throw new TypeError(`V1 corpus compatibility has unknown port ${value.portId}`)
+      return {
+        kind: 'roomPort',
+        roomId: value.roomId,
+        portId: value.portId,
+        doorId: owner.port.doorId,
+        position: portPoint(owner.room, owner.port),
+      }
+    }
+    if (value.kind === 'door') {
+      const door = doorsById.get(value.doorId)
+      const owner = door ? portsById.get(door.portId) : undefined
+      if (!door || !owner) throw new TypeError(`V1 corpus compatibility has unknown door ${value.doorId}`)
+      return {
+        kind: 'roomPort',
+        roomId: value.roomId,
+        portId: door.portId,
+        doorId: door.id,
+        position: portPoint(owner.room, owner.port),
+      }
+    }
+    if (value.kind === 'junction') {
+      const junction = junctionsById.get(value.junctionId)
+      if (!junction) throw new TypeError(`V1 corpus compatibility has unknown junction ${value.junctionId}`)
+      return { kind: 'junction', junctionId: junction.id, position: point(junction.position) }
+    }
+    if (value.kind === 'corridorPoint') {
+      const route = deckV2.routes.find(candidate => candidate.id === value.corridorId)
+      const segmentIndex = route?.path.segmentIds.indexOf(value.segmentId) ?? -1
+      if (!route || segmentIndex < 0) {
+        throw new TypeError(`V1 corpus compatibility has unknown corridor point ${value.segmentId}`)
+      }
+      const start = route.path.points[segmentIndex].position
+      const end = route.path.points[segmentIndex + 1].position
+      const position = {
+        x: start.x + (end.x - start.x) * value.offset,
+        y: start.y + (end.y - start.y) * value.offset,
+      }
+      return {
+        kind: 'corridorPoint',
+        pointId: `point-${position.x}-${position.y}`,
+        position: point(position),
+      }
+    }
+    return { kind: 'free', position: point(value.position) }
+  }
+  const rooms: LayoutRoom[] = deckV2.rooms.map(room => {
+    if (room.geometry.kind !== 'rect') throw new TypeError('V1 corpus compatibility requires rectangular rooms')
+    return {
+      id: room.id,
+      roomType: room.type,
+      label: room.name,
+      x: room.geometry.x * scale,
+      y: room.geometry.y * scale,
+      width: room.geometry.width * scale,
+      height: room.geometry.height * scale,
+      gridX: room.geometry.x / GEOMETRY_UNITS_PER_CELL,
+      gridY: room.geometry.y / GEOMETRY_UNITS_PER_CELL,
+      gridWidth: room.geometry.width / GEOMETRY_UNITS_PER_CELL,
+      gridHeight: room.geometry.height / GEOMETRY_UNITS_PER_CELL,
+      zone: room.zoneId ?? 'unassigned',
+      ports: room.ports.map(port => {
+        const door = port.doorId ? doorsById.get(port.doorId) : undefined
+        const position = portPoint(room, port)
+        return {
+          id: port.id,
+          ...position,
+          wall: port.side === 'north' ? 'top' as const
+            : port.side === 'east' ? 'right' as const
+              : port.side === 'south' ? 'bottom' as const : 'left' as const,
+          connectorId: port.routeIds[0] ?? null,
+          doorType: door?.semantic,
+          pressureRole: door?.pressureRole,
+          pressureBoundary: door?.pressureBoundary,
+          interlockGroupId: door?.interlockGroupId,
+          fromCompartmentId: door?.fromCompartmentId,
+          toCompartmentId: door?.toCompartmentId,
+          exterior: door?.exterior,
+        }
+      }),
+      isExterior: room.exterior,
+      tags: [...room.tags],
+      circulationRole: room.circulationRole as LayoutRoom['circulationRole'],
+      pressureCompartmentId: room.pressureCompartmentId,
+    }
+  })
+  const connectors: LayoutConnector[] = deckV2.routes.map(route => ({
+    id: route.id,
+    representation: 'physical-topology-edge-v1',
+    fromRoomId: route.startAnchor.kind === 'roomPort' || route.startAnchor.kind === 'door'
+      ? route.startAnchor.roomId : 'unknown',
+    toRoomId: route.endAnchor.kind === 'roomPort' || route.endAnchor.kind === 'door'
+      ? route.endAnchor.roomId : 'unknown',
+    kind: route.kind as LayoutConnector['kind'],
+    path: route.path.points.map(pathPoint => point(pathPoint.position)),
+    width: route.width * scale,
+    widthClass: 'standard',
+    startAnchor: anchor(route.startAnchor),
+    endAnchor: anchor(route.endAnchor),
+  }))
+  const junctions: Junction[] = deckV2.junctions.map(junction => ({
+    id: junction.id,
+    ...point(junction.position),
+    connectorIds: [...junction.routeIds],
+    type: junction.kind === 'T' ? 'tee' : junction.kind === 'X' ? 'cross' : 'hub',
+  }))
+  const pressure: DeckPressureTopology | undefined = deckV2.pressure && {
+    version: 1,
+    outsideCompartmentId: deckV2.pressure.outsideCompartmentId,
+    externalEnvironment: deckV2.pressure.externalEnvironment,
+    compartments: deckV2.pressure.compartments.map(compartment => ({
+      id: compartment.id,
+      label: compartment.label,
+      kind: compartment.kind,
+      nominalState: compartment.nominalState,
+      roomIds: [...compartment.roomIds],
+    })),
+    exteriorHatches: deckV2.pressure.exteriorHatchDoorIds.map(doorId => {
+      const door = doorsById.get(doorId)!
+      const owner = portsById.get(door.portId)!
+      const position = portPoint(owner.room, owner.port)
+      return {
+        id: door.id,
+        roomId: door.roomId,
+        portId: door.portId,
+        wall: owner.port.side === 'north' ? 'top' as const
+          : owner.port.side === 'east' ? 'right' as const
+            : owner.port.side === 'south' ? 'bottom' as const : 'left' as const,
+        position,
+        doorType: 'airlock' as const,
+        pressureRole: 'outer-hatch' as const,
+        pressureBoundary: true as const,
+        interlockGroupId: door.interlockGroupId!,
+        fromCompartmentId: door.fromCompartmentId!,
+        toCompartmentId: door.toCompartmentId!,
+      }
+    }),
+    interlockGroups: deckV2.pressure.interlockGroups.map(group => ({
+      id: group.id,
+      chamberRoomId: group.chamberRoomId,
+      innerPortIds: group.innerDoorIds.map(doorId => doorsById.get(doorId)!.portId),
+      ...(group.outerDoorId ? { outerHatchId: group.outerDoorId } : {}),
+    })),
+  }
+
+  return {
+    version: '1.0.0',
+    meta: {
+      name: `${geometry.request.archetype.charAt(0).toUpperCase() + geometry.request.archetype.slice(1)} ${geometry.request.subtype}`,
+      archetype: geometry.request.archetype,
+      subtype: geometry.request.subtype,
+      sizeTier: geometry.request.sizeTier,
+      seed: String(geometry.request.seed),
+      generatedAt: geometry.generatedAt,
+      ttrpgMetrics: structuredClone(metrics),
+      tags: [
+        geometry.request.archetype,
+        geometry.request.subtype,
+        geometry.request.sizeTier,
+        'grid-generated',
+      ],
+    },
+    grid: {
+      cellSize: canvas.tileSize,
+      snapEnabled: true,
+    },
+    zones: zones.map(zone => ({
+      id: zone.id,
+      label: zone.label,
+      color: zone.color,
+    })),
+    decks: [{
+      index: 0,
+      label: 'Main Deck',
+      gridWidth: canvas.width,
+      gridHeight: canvas.height,
+      rooms,
+      connectors,
+      junctions,
+      geometry: {
+        unitsPerCell: GEOMETRY_UNITS_PER_CELL,
+        facilityEnvelope: structuredClone(geometry.facilityEnvelope),
+        structuralVoids: structuredClone(geometry.structuralVoids),
+      },
+      pressure,
+    }],
+  }
+}
+
 /**
  * Convert GridCanvas to DeckLayout
  */
@@ -99,13 +389,14 @@ export function convertToDeckLayout(
   zones: ZoneDefinition[],
   pressure: DeckPressureTopology = buildDeckPressureTopology(
     canvas, placements
-  )
+  ),
+  corridorGraph: CorridorGraph = buildCorridorGraph(canvas),
 ): DeckLayout {
   const rooms = placements.map(p =>
     convertPlacementToLayoutRoom(p, canvas, zones, pressure)
   )
-  const corridors = extractCorridors(canvas, placements)
-  const junctions = extractJunctions(canvas)
+  const corridors = projectFinalizedV1Connectors(canvas, placements, corridorGraph)
+  const junctions = extractJunctions(canvas, corridorGraph)
 
   return {
     deckIndex: 0,
@@ -212,7 +503,7 @@ function convertPlacementToLayoutRoom(
     zone: placement.zone,
     ports,
     isExterior: placement.program.isExterior || false,
-    tags: placement.program.tags,
+    tags: [...placement.program.tags],
     circulationRole: placement.circulationRole,
     interruptsBackbone: placement.interruptsBackbone,
     pressureCompartmentId: getPressureCompartmentId(placement),
@@ -265,8 +556,11 @@ function determineDoorWall(
 /**
  * Extract corridors from canvas as connected paths
  */
-function extractCorridors(canvas: GridCanvas, placements: RoomPlacement[]): LayoutConnector[] {
-  const graph = buildCorridorGraph(canvas)
+export function projectFinalizedV1Connectors(
+  canvas: GridCanvas,
+  placements: RoomPlacement[],
+  graph: CorridorGraph,
+): LayoutConnector[] {
   const nodesById = new Map(graph.nodes.map(node => [node.id, node]))
   const junctionsByNodeId = new Map(
     graph.junctions.map(junction => [
@@ -612,8 +906,7 @@ function nearestRoomId(point: Point, placements: RoomPlacement[], excludeRoomId?
 /**
  * Extract junctions from canvas
  */
-function extractJunctions(canvas: GridCanvas): Junction[] {
-  const graph = buildCorridorGraph(canvas)
+function extractJunctions(canvas: GridCanvas, graph: CorridorGraph): Junction[] {
   if (graph.junctions.length > 0) return graph.junctions
 
   const junctions: Junction[] = []
@@ -750,37 +1043,4 @@ function normalizeRoomType(roomType: string): string {
   return roomType.trim().toLowerCase().replace(/[\s_-]+/g, '')
 }
 
-// ============================================================================
-// DEBUG OUTPUT
-// ============================================================================
-
-/**
- * Generate debug visualization of the canvas
- */
-export function generateDebugOutput(canvas: GridCanvas): string {
-  const chars: Record<TileType, string> = {
-    [TileType.VOID]: ' ',
-    [TileType.HULL]: '.',
-    [TileType.FLOOR]: '#',
-    [TileType.CORRIDOR]: '=',
-    [TileType.DOOR]: '+',
-    [TileType.JUNCTION]: '*',
-    [TileType.AIRLOCK]: 'A',
-    [TileType.WALL]: '|',
-  }
-
-  let output = ''
-  for (let y = 0; y < canvas.height; y++) {
-    for (let x = 0; x < canvas.width; x++) {
-      const tile = getTile(canvas, x, y)
-      if (tile?.roomId) {
-        // Show first letter of room type
-        output += tile.roomId.charAt(0).toUpperCase()
-      } else {
-        output += chars[tile?.type ?? TileType.VOID]
-      }
-    }
-    output += '\n'
-  }
-  return output
-}
+export { generateGridDebugOutput as generateDebugOutput } from './gridDebugOutput'

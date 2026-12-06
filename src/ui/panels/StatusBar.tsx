@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback } from 'react'
 import { useEditor, actions } from '@store/EditorContext'
+import { centerCanonicalSelection } from '../canvas/canonicalSelectionActions'
 
 export function StatusBar() {
   const { state, dispatch, rooms, corridors } = useEditor()
@@ -10,9 +11,13 @@ export function StatusBar() {
 
   useEffect(() => {
     const handleMouseMove = (e: MouseEvent) => {
-      // Convert screen coordinates to grid coordinates using viewport
-      const gridX = Math.floor((e.clientX - viewport.x) / (gridSize * viewport.zoom))
-      const gridY = Math.floor((e.clientY - viewport.y) / (gridSize * viewport.zoom))
+      const canvas = document.querySelector('.canvas-container')?.getBoundingClientRect()
+      if (!canvas || e.clientX < canvas.left || e.clientX > canvas.right || e.clientY < canvas.top || e.clientY > canvas.bottom) {
+        setCursorGrid(null)
+        return
+      }
+      const gridX = Math.floor((e.clientX - canvas.left - viewport.x) / (gridSize * viewport.zoom))
+      const gridY = Math.floor((e.clientY - canvas.top - viewport.y) / (gridSize * viewport.zoom))
       setCursorGrid({ x: gridX, y: gridY })
     }
     window.addEventListener('mousemove', handleMouseMove)
@@ -28,7 +33,7 @@ export function StatusBar() {
       case 'room':
         return 'Click and drag to create room • Esc to cancel'
       case 'corridor':
-        return 'Click to start • Click to end • Esc to cancel'
+        return state.isCanonical ? 'Choose two rooms • Esc to cancel' : 'Click to start • Click to end • Esc to cancel'
       case 'door':
         return 'Click on wall to place door'
       case 'object':
@@ -62,6 +67,7 @@ export function StatusBar() {
   }
 
   const handleCenterOnSelection = () => {
+    if (state.isCanonical) { centerCanonicalSelection(); return }
     if (selection.ids.length === 0) return
     
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity
@@ -94,10 +100,11 @@ export function StatusBar() {
     const centerX = (minX + maxX) / 2
     const centerY = (minY + maxY) / 2
     
-    // Center viewport on selection (assuming canvas is roughly 800x600)
+    const canvas = document.querySelector('.canvas-container')?.getBoundingClientRect()
+    if (!canvas) return
     dispatch(actions.setViewport({
-      x: -centerX * viewport.zoom + 400,
-      y: -centerY * viewport.zoom + 300,
+      x: -centerX * viewport.zoom + canvas.width / 2,
+      y: -centerY * viewport.zoom + canvas.height / 2,
       zoom: viewport.zoom,
     }))
   }

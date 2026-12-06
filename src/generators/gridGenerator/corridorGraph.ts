@@ -178,6 +178,7 @@ export function buildCorridorGraph(canvas: GridCanvas): CorridorGraph {
 
         const currentNode = nodeByKey.get(keyOf(current))
         if (currentNode && (currentNode.id !== node.id || path.length > 2)) {
+          if (currentNode.id === node.id && closedPathArea(path) === 0) break
           edges.push({
             id: `edge-${edges.length}`,
             fromNodeId: node.id,
@@ -216,6 +217,16 @@ export function buildCorridorGraph(canvas: GridCanvas): CorridorGraph {
     })
 
   return { nodes, edges, junctions }
+}
+
+function closedPathArea(path: readonly Point[]): number {
+  let doubledArea = 0
+  for (let index = 1; index < path.length; index++) {
+    const previous = path[index - 1]
+    const current = path[index]
+    doubledArea += previous.x * current.y - current.x * previous.y
+  }
+  return Math.abs(doubledArea)
 }
 
 export function corridorNeighborCount(canvas: GridCanvas, point: Point): number {

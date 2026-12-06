@@ -482,6 +482,24 @@ describe('MapDocumentV2', () => {
     expect(() => createMapDocumentV2(portDoor)).toThrow(/non-reciprocal door link/)
   })
 
+  it('accepts an attached room-port anchor as door reciprocity', () => {
+    const attached = cloneContent()
+    attached.decks[0].routes[0].startAnchor = {
+      kind: 'roomPort', roomId: 'chamber', portId: 'port-inner',
+    }
+    expect(() => createMapDocumentV2(attached)).not.toThrow()
+  })
+
+  it('does not use a different room port to satisfy door reciprocity', () => {
+    const differentPort = cloneContent()
+    differentPort.decks[0].rooms[0].ports[0].routeIds = ['route-door']
+    differentPort.decks[0].routes[0].startAnchor = {
+      kind: 'roomPort', roomId: 'chamber', portId: 'port-outer',
+    }
+    differentPort.decks[0].routes[0].path.points[0].position.x = U
+    expect(() => createMapDocumentV2(differentPort)).toThrow(/Port port-inner has a non-reciprocal route link/)
+  })
+
   it('validates reciprocal junction and corridor-point links', () => {
     const junction = cloneContent()
     junction.decks[0].junctions[0].routeIds.length = 1

@@ -20,6 +20,7 @@ export * from './facilityEnvelopeCompiler'
 export * from './geometryUnits'
 export * from './mapDependencyIndex'
 export * from './mapDocumentMigration'
+export * from './mapDocumentProjection'
 export * from './mapDocumentV2'
 export {
   FACILITY_VALIDATOR_V1,

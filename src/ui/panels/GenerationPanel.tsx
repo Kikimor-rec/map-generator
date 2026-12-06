@@ -3,17 +3,13 @@
  * UI for configuring and running the procedural map generator
  */
 
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { useEditor, actions } from '@store/EditorContext'
-import {
-  applyGeneratedMapToEditor,
-  useEditorStore,
-} from '@store/index'
+import { applyGeneratedMapToEditor } from '@store/editorDocumentController'
+import { useEditorStore } from '@store/editorStore'
 import {
   generateMap,
-  convertToEditorFormat,
   deriveGridCandidateSeed,
-  rankGridCandidates,
   ARCHETYPE_CONFIGS,
   type GeneratorOptions,
   type Archetype,
@@ -21,22 +17,28 @@ import {
   type SizeTier,
   type StyleProfile,
   type GenerationQualityProfile,
-  type MapJSON,
   type CandidateSelectionObjectives,
-  type CandidateSelectionSummary,
-  type EditorMapData,
 } from '@generators/index'
-import type { GenerationWorkerResponse } from '../../workers/generationProtocol'
+import { createCandidateAcceptanceSession, acceptGeneratedMapV2 } from '../../persistence/generatedMapV2Acceptance'
+import { createGalleryProductionGenerationDependencies } from '../../generation/productionGenerationDependencies'
+import { projectCanonicalDocumentForCanvas } from '../canvas/canonicalCanvasProjection'
+import { exportCanonicalDeckSvg, fitCanonicalSceneBounds } from '../export/canonicalSceneExport'
+import { parseGenerationWorkerResponse } from '../../workers/generationProtocol'
 import {
   aggregateGalleryAttempts,
   type GalleryFailureSummary,
   type GalleryGenerationAttempt,
   buildGenerationWorkerRequest,
   FALLBACK_CANVAS_DIMENSIONS,
-  fitViewportForEditorData,
   formatGallerySelectionSummary,
   getGenerationProfilePresentation,
   type CanvasDimensions,
+  buildAcceptedGenerationPreview,
+  createGenerationRunStateMachine,
+  dispatchGenerationPanelEvent,
+  parseCurrentGenerationWorkerResponse,
+  runAuthorizedGenerationApply,
+  type AcceptedGenerationPreview,
 } from './generationPanelModel'
 
 // TYPES
@@ -60,10 +62,19 @@ interface GalleryVariant {
   objectives?: CandidateSelectionObjectives
   roomCount: number
   corridorCount: number
-  map: MapJSON
-  data: ReturnType<typeof convertToEditorFormat>
+  accepted: AcceptedGenerationPreview
+  data: ReturnType<typeof projectCanonicalDocumentForCanvas>
 }
 
+
+function GeneratedMapPreview({ document, deckId, compact = false }: {
+  document: AcceptedGenerationPreview['applyDocument']
+  deckId?: string
+  compact?: boolean
+}) {
+  const source = useMemo(() => `data:image/svg+xml;charset=utf-8,${encodeURIComponent(exportCanonicalDeckSvg(document, deckId, { includeRoomKey: false }).svg)}`, [document, deckId])
+  return <img src={source} alt="Generated map preview" className={`w-full rounded bg-space-900 object-contain ${compact ? 'h-32' : 'h-64'}`} />
+}
 
 // CONSTANTS
 const SIZE_TIERS: Array<{ value: SizeTier; label: string; description: string }> = [
@@ -97,20 +108,20 @@ function getCanvasDimensions(): CanvasDimensions {
 function generatedApplyError(
   result: ReturnType<typeof applyGeneratedMapToEditor>
 ): string | null {
-  if ('status' in result) {
-    return result.status === 'ready' || result.status === 'noop' ? null : result.message
-  }
-  return result.diagnostics.map(diagnostic => diagnostic.message).join('; ')
+  return result.status === 'ready' || result.status === 'noop' ? null : result.message
 }
 
-function applyGeneratedMap(map: MapJSON) {
-  return applyGeneratedMapToEditor(useEditorStore, map)
+function applyGeneratedMap(document: AcceptedGenerationPreview['applyDocument']) {
+  return applyGeneratedMapToEditor(useEditorStore, document)
 }
 
 export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
+  const autoFurnish = useEditorStore(value => value.autoFurnishNewRooms)
   const { dispatch } = useEditor()
   const activeRequestIdRef = useRef<string | null>(null)
   const galleryRunIdRef = useRef(0)
+  const runMachineRef = useRef(createGenerationRunStateMachine())
+  const workerRef = useRef<Worker | null>(null)
 
   // Generation options
   const [archetype, setArchetype] = useState<Archetype>('ship')
@@ -119,6 +130,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const [styleProfile, setStyleProfile] = useState<StyleProfile>('utilitarian')
   const [loopiness, setLoopiness] = useState(0.5)
   const [danger, setDanger] = useState(0.3)
+  const [decks, setDecks] = useState<number | 'auto'>(1)
   const [seed, setSeed] = useState('')
 
   const [qualityProfile, setQualityProfile] =
@@ -130,6 +142,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const [galleryFailure, setGalleryFailure] =
     useState<GalleryFailureSummary | null>(null)
   const [selectedVariant, setSelectedVariant] = useState<number | null>(null)
+  const [galleryDeckId, setGalleryDeckId] = useState<string | null>(null)
 
   // Generation state
   const [genState, setGenState] = useState<GenerationState>({
@@ -141,6 +154,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   })
   const [showSlowIndicator, setShowSlowIndicator] = useState(false)
   const [plainStatus, setPlainStatus] = useState<string | null>(null)
+  const [previewDeckId, setPreviewDeckId] = useState<string | null>(null)
 
   // 3-tier parameter disclosure
   const [showLevel2, setShowLevel2] = useState(false)
@@ -160,31 +174,31 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
   // Preview mode: generate but don't apply yet
   const [previewData, setPreviewData] = useState<{
-    map: MapJSON
+    accepted: AcceptedGenerationPreview
     seed: string
     roomCount: number
     corridorCount: number
-    data: EditorMapData
+    data: ReturnType<typeof projectCanonicalDocumentForCanvas>
     diagnostics: {
       connectedRoomPercent?: number
       isolatedRooms?: number
       junctionCount?: number
       deadEndRatio?: number
       aestheticStatus?: 'pass' | 'warning' | 'error'
-      aestheticViolationCodes?: string[]
+      aestheticViolationCodes?: readonly string[]
       hullUtilizationPercent?: number
       corridorTurnRatio?: number
       clusteredJunctionPairs?: number
       ambiguousDoorCount?: number
       doorMetadataMismatchCount?: number
-      candidateSelection?: CandidateSelectionSummary
+      candidateSelection?: AcceptedGenerationPreview['payload']['meta']['candidateSelection']
       facilityStructureStatus?: 'pass' | 'warning' | 'error'
-      facilityStructureViolationCodes?: string[]
+      facilityStructureViolationCodes?: readonly string[]
       silhouetteFitScore?: number
       hullSymmetryPercent?: number
       structuralVoidCount?: number
       pressureStatus?: 'pass' | 'warning' | 'error'
-      pressureViolationCodes?: string[]
+      pressureViolationCodes?: readonly string[]
       airlockRoomCount?: number
       validAirlockRoomCount?: number
       unresolvedExteriorHatchCount?: number
@@ -194,6 +208,26 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       invalidInterlockGroupCount?: number
     }
   } | null>(null)
+
+  const dispatchPanelEvent = useCallback((event: Parameters<typeof dispatchGenerationPanelEvent>[1]) =>
+    dispatchGenerationPanelEvent(runMachineRef.current, event, {
+      terminateWorker: () => {
+        workerRef.current?.terminate()
+        workerRef.current = null
+        activeRequestIdRef.current = null
+      },
+      postCancel: requestId => {
+        workerRef.current?.postMessage({ type: 'CANCEL', requestId })
+      },
+      clearIncompatibleState: () => {
+        setPreviewData(null)
+        setPreviewDeckId(null)
+        setVariants([])
+        setSelectedVariant(null)
+        setGalleryDeckId(null)
+        setGalleryFailure(null)
+      },
+    }), [])
 
   // Available subtypes
   const availableSubtypes = ARCHETYPE_CONFIGS[archetype].subtypes
@@ -230,16 +264,21 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   // Apply preview to editor
   const handleApplyPreview = useCallback(() => {
     if (!previewData) return
-    const result = applyGeneratedMap(previewData.map)
-    const error = generatedApplyError(result)
-    if (error) {
+    const applied = runAuthorizedGenerationApply(
+      runMachineRef.current,
+      previewData.accepted,
+      () => applyGeneratedMap(previewData.accepted.applyDocument),
+      generatedApplyError,
+    )
+    if (applied.status === 'unauthorized') return
+    if (applied.status === 'failed') {
       setGenState(state => ({
         ...state,
-        error,
+        error: applied.error ?? 'Apply failed',
       }))
       return
     }
-    const viewport = fitViewportForEditorData(previewData.data, getCanvasDimensions())
+    const viewport = fitCanonicalSceneBounds(exportCanonicalDeckSvg(previewData.accepted.applyDocument).mapBounds, getCanvasDimensions())
     useEditorStore.getState().setViewport(viewport)
     dispatch(actions.setViewport(viewport))
     addToSeedHistory(previewData.seed, previewData.roomCount)
@@ -250,6 +289,13 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   const handleDiscardPreview = useCallback(() => {
     setPreviewData(null)
   }, [])
+
+  const resultRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!genState.isGenerating && (previewData || variants.length > 0)) {
+      resultRef.current?.scrollIntoView({ block: 'nearest' })
+    }
+  }, [genState.isGenerating, previewData, variants])
 
   // Long-running indicator
   useEffect(() => {
@@ -280,10 +326,6 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   }, [genState.isGenerating])
 
   // Run generation
-  // Worker Ref
-  const workerRef = useRef<Worker | null>(null);
-
-  // Run generation
   const handleGenerate = useCallback(async () => {
     setGenState(s => ({
       ...s,
@@ -296,48 +338,65 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     const useSeed = seed.trim() || generateRandomSeed()
     
     // Initialize Worker
-    if (workerRef.current) {
-      workerRef.current.terminate();
-    }
-
     const requestId = crypto.randomUUID()
+    dispatchPanelEvent({ type: 'START_WORKER', requestId })
     activeRequestIdRef.current = requestId
+    const runEpoch = runMachineRef.current.snapshot().epoch
 
     try {
       const worker = new Worker(new URL('../../workers/generation.worker.ts', import.meta.url), { type: 'module' });
       workerRef.current = worker;
 
-      worker.onmessage = (event: MessageEvent<GenerationWorkerResponse>) => {
-        const message = event.data
-        if (
-          message.requestId !== requestId ||
-          activeRequestIdRef.current !== requestId
-        ) return
+      worker.onmessage = (event: MessageEvent<unknown>) => {
+        let message
+        try {
+          message = parseCurrentGenerationWorkerResponse({
+            machine: runMachineRef.current,
+            epoch: runEpoch,
+            requestId,
+            activeRequestId: activeRequestIdRef.current,
+            value: event.data,
+            parse: parseGenerationWorkerResponse,
+          })
+        } catch (error) {
+          worker.terminate()
+          workerRef.current = null
+          activeRequestIdRef.current = null
+          setGenState(state => ({
+            ...state,
+            isGenerating: false,
+            error: error instanceof Error ? error.message : 'Invalid worker response',
+          }))
+          return
+        }
+        if (message === null || message.requestId !== requestId) return
 
         if (message.type === 'PROGRESS') {
+          runMachineRef.current.dispatch({ type: 'PROGRESS', epoch: runEpoch, value: message.progress })
           setGenState(s => ({
             ...s,
             progress: message.progress,
           }))
           setPlainStatus(message.stage)
         } else if (message.type === 'COMPLETE') {
-          if (message.format !== 'map-json-v1') {
-            setGenState(s => ({
-              ...s,
-              isGenerating: false,
-              error: 'Unsupported generation result format',
-            }))
-            worker.terminate()
-            workerRef.current = null
-            activeRequestIdRef.current = null
-            return
-          }
-          const mapData = message.map
-
-          // Logic to convert mapData to newProject for Dispatch
-          // This logic is moved from the main thread execution to here
+          runMachineRef.current.dispatch({
+            type: 'BEGIN_ACCEPTANCE',
+            epoch: runEpoch,
+          })
           try {
-            const editorData = convertToEditorFormat(mapData);
+            const result = acceptGeneratedMapV2(message.map)
+            if (!result.success) {
+              throw new Error(result.diagnostics.map(item => `${item.path}: ${item.message}`).join('; '))
+            }
+            const accepted = buildAcceptedGenerationPreview(result.accepted)
+            const effects = runMachineRef.current.dispatch({
+              type: 'ACCEPTED_PREVIEW',
+              epoch: runEpoch,
+              preview: accepted,
+            })
+            if (!effects.some(effect => effect.type === 'COMMIT_PREVIEW')) return
+            const editorData = projectCanonicalDocumentForCanvas(accepted.applyDocument)
+            const mapData = accepted.payload
             const metaData = {
               generator: 'procedural',
               seed: mapData.meta.seed,
@@ -350,10 +409,10 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
             // Preview mode: show result before applying
             setPreviewData({
-              map: mapData,
+              accepted,
               seed: metaData.seed,
-              roomCount: editorData.rooms.length,
-              corridorCount: editorData.corridors.length,
+              roomCount: editorData.decks.reduce((count, deck) => count + deck.rooms.length, 0),
+              corridorCount: editorData.decks.reduce((count, deck) => count + deck.corridors.length, 0),
               data: editorData,
               diagnostics: {
                 connectedRoomPercent: metaData.ttrpgMetrics?.connectedRoomPercent,
@@ -384,7 +443,8 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 unresolvedExteriorHatchCount: metaData.ttrpgMetrics?.unresolvedExteriorHatchCount,
               },
             })
-            addToSeedHistory(useSeed, editorData.rooms.length)
+            setPreviewDeckId(accepted.applyDocument.decks[0]?.id ?? null)
+            addToSeedHistory(useSeed, editorData.decks.reduce((count, deck) => count + deck.rooms.length, 0))
 
             setGenState({
               isGenerating: false,
@@ -396,6 +456,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
             setPlainStatus(null)
 
           } catch (err: any) {
+            runMachineRef.current.dispatch({
+              type: 'RUN_FAILED',
+              epoch: runEpoch,
+              message: err.message,
+            })
             setGenState(s => ({ ...s, isGenerating: false, error: err.message }))
           }
 
@@ -404,6 +469,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
           activeRequestIdRef.current = null;
 
         } else if (message.type === 'ERROR') {
+          runMachineRef.current.dispatch({ type: 'RUN_FAILED', epoch: runEpoch, message: message.message })
           setGenState(s => ({ ...s, isGenerating: false, error: message.message }));
           worker.terminate();
           workerRef.current = null;
@@ -417,7 +483,12 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       };
 
       worker.onerror = () => {
-        if (activeRequestIdRef.current !== requestId) return
+        if (activeRequestIdRef.current !== requestId || !runMachineRef.current.isCurrent(runEpoch)) return
+        runMachineRef.current.dispatch({
+          type: 'RUN_FAILED',
+          epoch: runEpoch,
+          message: 'Generation worker failed',
+        })
         setGenState(s => ({ ...s, isGenerating: false, error: 'Generation worker failed' }))
         worker.terminate()
         workerRef.current = null
@@ -433,6 +504,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
         styleProfile,
         loopiness,
         danger,
+        decks,
         qualityProfile,
       }));
 
@@ -441,40 +513,35 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       setGenState(s => ({ ...s, isGenerating: false, error: error.message }));
     }
 
-  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, qualityProfile, generateRandomSeed, addToSeedHistory])
+  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, qualityProfile, generateRandomSeed, addToSeedHistory, dispatchPanelEvent])
 
   const handleCancel = useCallback(() => {
-    const requestId = activeRequestIdRef.current
-    const worker = workerRef.current
-    activeRequestIdRef.current = null
-    workerRef.current = null
-    if (worker && requestId) {
-      worker.postMessage({ type: 'CANCEL', requestId });
-    }
-    worker?.terminate()
+    dispatchPanelEvent({ type: 'CANCEL' })
     galleryRunIdRef.current++
     setGenState(s => ({ ...s, isGenerating: false, error: 'Cancelled' }));
-  }, []);
+  }, [dispatchPanelEvent]);
 
   useEffect(() => {
     if (isOpen) return
+    dispatchPanelEvent({ type: 'CLOSE' })
     galleryRunIdRef.current++
-    const worker = workerRef.current
-    const requestId = activeRequestIdRef.current
-    if (worker && requestId) worker.postMessage({ type: 'CANCEL', requestId })
-    worker?.terminate()
-    workerRef.current = null
-    activeRequestIdRef.current = null
     setGenState(state => state.isGenerating
       ? { ...state, isGenerating: false, error: 'Cancelled' }
       : state)
-  }, [isOpen])
+  }, [isOpen, dispatchPanelEvent])
+
+  useEffect(() => () => {
+    dispatchPanelEvent({ type: 'UNMOUNT' })
+  }, [dispatchPanelEvent])
 
   // Generate multiple raw variants, then rank them with the same evaluator as standard generation.
   const handleGenerateGallery = useCallback(async () => {
     const galleryRunId = ++galleryRunIdRef.current
+    dispatchPanelEvent({ type: 'START_GALLERY' })
+    const runEpoch = runMachineRef.current.snapshot().epoch
     setVariants([])
     setSelectedVariant(null)
+    setGalleryDeckId(null)
     setPreviewData(null)
     setGalleryFailure(null)
     setGenState(s => ({ ...s, isGenerating: true, error: null, progress: 0 }))
@@ -486,7 +553,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     const generateVariant = (index: number): Promise<void> => {
       return new Promise((resolve) => {
         setTimeout(() => {
-          if (galleryRunIdRef.current !== galleryRunId) {
+          if (galleryRunIdRef.current !== galleryRunId || !runMachineRef.current.isCurrent(runEpoch)) {
             resolve()
             return
           }
@@ -501,17 +568,24 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
               styleProfile,
               loopiness,
               danger,
+              decks,
               qualityProfile: 'draft',
             }
 
-            const result = generateMap(options)
+            const session = createCandidateAcceptanceSession()
+            const dependencies = createGalleryProductionGenerationDependencies(
+              session,
+              () => new Date().toISOString(),
+            )
+            const result = generateMap(options, dependencies)
             if (!result.success || !result.map) {
               throw new Error(result.issues.map(issue => issue.message).join(', ') || 'Generation failed')
             }
 
-            const editorData = convertToEditorFormat(result.map)
-            const roomCount = editorData.rooms.length
-            const corridorCount = editorData.corridors.length
+            const accepted = buildAcceptedGenerationPreview(session.resolve(result.map))
+            const editorData = projectCanonicalDocumentForCanvas(accepted.applyDocument)
+            const roomCount = editorData.decks.reduce((count, deck) => count + deck.rooms.length, 0)
+            const corridorCount = editorData.decks.reduce((count, deck) => count + deck.corridors.length, 0)
 
             attempts.push({
               status: 'success',
@@ -522,7 +596,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 paretoRank: 0,
                 roomCount,
                 corridorCount,
-                map: result.map,
+                accepted,
                 data: editorData,
               },
             })
@@ -542,7 +616,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
     for (let index = 0; index < variantCount; index++) {
       await generateVariant(index)
-      if (galleryRunIdRef.current !== galleryRunId) return
+      if (galleryRunIdRef.current !== galleryRunId || !runMachineRef.current.isCurrent(runEpoch)) return
     }
 
     const galleryResult = aggregateGalleryAttempts(attempts)
@@ -551,6 +625,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
     const successfulVariants = galleryResult.successes
 
     if (failure?.allFailed) {
+      runMachineRef.current.dispatch({
+        type: 'RUN_FAILED',
+        epoch: runEpoch,
+        message: `All ${failure.totalCount} gallery variants failed: ${failure.reasonSummary}`,
+      })
       setGenState(s => ({
         ...s,
         isGenerating: false,
@@ -560,42 +639,49 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
       return
     }
 
-    const evaluations = rankGridCandidates(successfulVariants.map(variant => ({
-      index: variant.candidateIndex,
-      seed: variant.seed,
-      map: variant.map,
-    })), { archetype, sizeTier, loopiness })
-    const variantsByIndex = new Map(
-      successfulVariants.map(variant => [variant.candidateIndex, variant]),
-    )
-    const rankedVariants = evaluations
-      .filter(evaluation => evaluation.hardPass)
-      .map(evaluation => ({
-        ...variantsByIndex.get(evaluation.index)!,
-        score: evaluation.balancedScore,
-        paretoRank: evaluation.paretoRank,
-        objectives: evaluation.objectives,
-      }))
+    const rankedVariants = successfulVariants
+      .map(variant => {
+        const selection = variant.accepted.payload.meta.candidateSelection
+        return {
+          ...variant,
+          score: selection?.balancedScore ?? 0,
+          paretoRank: selection?.paretoRank ?? 0,
+          objectives: selection?.objectives,
+        }
+      })
+      .sort((left, right) => right.score - left.score || left.candidateIndex - right.candidateIndex)
 
+    runMachineRef.current.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: runEpoch })
+    const effects = runMachineRef.current.dispatch({
+      type: 'ACCEPTED_GALLERY',
+      epoch: runEpoch,
+      previews: rankedVariants.map(variant => variant.accepted),
+    })
+    if (!effects.some(effect => effect.type === 'COMMIT_GALLERY')) return
     setVariants(rankedVariants)
     setGenState(s => ({ ...s, isGenerating: false, progress: 100 }))
-  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, variantCount, generateRandomSeed])
+  }, [seed, archetype, subtype, sizeTier, styleProfile, loopiness, danger, decks, variantCount, generateRandomSeed, dispatchPanelEvent])
 
   // Apply selected variant
   const handleApplyVariant = useCallback((index: number) => {
     const variant = variants[index]
     if (!variant) return
 
-    const result = applyGeneratedMap(variant.map)
-    const error = generatedApplyError(result)
-    if (error) {
+    const applied = runAuthorizedGenerationApply(
+      runMachineRef.current,
+      variant.accepted,
+      () => applyGeneratedMap(variant.accepted.applyDocument),
+      generatedApplyError,
+    )
+    if (applied.status === 'unauthorized') return
+    if (applied.status === 'failed') {
       setGenState(state => ({
         ...state,
-        error,
+        error: applied.error ?? 'Apply failed',
       }))
       return
     }
-    const viewport = fitViewportForEditorData(variant.data, getCanvasDimensions())
+    const viewport = fitCanonicalSceneBounds(exportCanonicalDeckSvg(variant.accepted.applyDocument).mapBounds, getCanvasDimensions())
     useEditorStore.getState().setViewport(viewport)
     dispatch(actions.setViewport(viewport))
     setGenState(s => ({ ...s, lastSeed: variant.seed }))
@@ -606,7 +692,12 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
   if (!isOpen) return null
 
   return (
-    <div className="fixed inset-0 bg-black/70 flex items-center justify-center z-50">
+    <div role="dialog" aria-modal="true" aria-label="Map generator"
+      className="fixed inset-0 bg-black/70 flex items-center justify-center z-50"
+      onKeyDown={event => {
+        event.stopPropagation()
+        if (event.key === 'Escape') onClose()
+      }}>
       <div className="panel w-[720px] max-h-[85vh] overflow-hidden flex flex-col">
         <div className="panel-header flex items-center justify-between">
           <span>Map Generator</span>
@@ -621,9 +712,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
             {/* Seed Input + History */}
             <div className="space-y-1">
-              <label className="label">Seed</label>
+              <label className="label" htmlFor="generation-seed">Seed</label>
               <div className="flex gap-2">
                 <input
+                  id="generation-seed"
+                  autoFocus
                   type="text"
                   value={seed}
                   onChange={e => setSeed(e.target.value.toUpperCase())}
@@ -659,6 +752,11 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                 </div>
               )}
             </div>
+
+            <label className="flex items-start gap-2 text-xs text-space-300">
+              <input type="checkbox" checked={autoFurnish} onChange={event => useEditorStore.getState().setAutoFurnishNewRooms(event.target.checked)} />
+              <span>Furnish generated map <span className="text-space-500">— room interiors are added when the map is applied; manual editing remains available.</span></span>
+            </label>
 
             {/* Compact two-column layout */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -738,6 +836,21 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                   <p className="text-xs text-space-400">
                     {SIZE_TIERS.find(t => t.value === sizeTier)?.description}
                   </p>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="label" htmlFor="generation-decks">Decks</label>
+                  <select
+                    id="generation-decks"
+                    value={String(decks)}
+                    onChange={event => setDecks(event.target.value === 'auto' ? 'auto' : Number(event.target.value))}
+                    className="input w-full"
+                  >
+                    <option value="auto">Auto</option>
+                    {Array.from({ length: 16 }, (_, index) => index + 1).map(count => (
+                      <option key={count} value={count}>{count}</option>
+                    ))}
+                  </select>
                 </div>
 
                 {/* Generation Profile */}
@@ -958,7 +1071,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
 
             {/* Gallery of Variants */}
             {galleryMode && variants.length > 0 && !genState.isGenerating && (
-              <div className="space-y-2">
+              <div ref={resultRef} className="space-y-2">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-medium text-space-200">
                     Generated Variants ({variants.length})
@@ -974,7 +1087,20 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                   {variants.map((v, i) => (
                     <div
                       key={v.seed}
-                      onClick={() => setSelectedVariant(i)}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Select variant ${i + 1}`}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault()
+                          setSelectedVariant(i)
+                          setGalleryDeckId(v.accepted.applyDocument.decks[0]?.id ?? null)
+                        }
+                      }}
+                      onClick={() => {
+                        setSelectedVariant(i)
+                        setGalleryDeckId(v.accepted.applyDocument.decks[0]?.id ?? null)
+                      }}
                       onDoubleClick={() => handleApplyVariant(i)}
                       className={`p-3 rounded border cursor-pointer transition-all ${
                         selectedVariant === i
@@ -982,7 +1108,8 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                           : 'bg-space-800 border-space-600 hover:border-space-500'
                       }`}
                     >
-                      <div className="flex justify-between items-start mb-1">
+                      <GeneratedMapPreview document={v.accepted.applyDocument} compact />
+                      <div className="flex justify-between items-start mb-1 mt-2">
                         <span className="text-xs font-mono text-cyber-blue">{v.seed}</span>
                         {i === 0 && (
                           <span className="text-[10px] bg-cyber-green/20 text-cyber-green px-1 rounded">
@@ -993,6 +1120,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                       <div className="text-xs text-space-300">
                         {v.roomCount} rooms, {v.corridorCount} corridors
                       </div>
+                      <div className="text-xs text-space-500">{v.accepted.applyDocument.decks.length} floors</div>
                       <div className="text-xs text-space-500">
                         {formatGallerySelectionSummary(v.score, v.paretoRank)}
                       </div>
@@ -1005,25 +1133,62 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                   ))}
                 </div>
                 {selectedVariant !== null && variants[selectedVariant] && (
-                  <button
-                    onClick={() => handleApplyVariant(selectedVariant)}
-                    className="w-full btn btn-cyber"
-                  >
-                    Apply Variant {selectedVariant + 1}
-                  </button>
+                  <div className="rounded border border-cyber-blue/40 bg-space-800 p-3 space-y-2">
+                    <div className="text-sm text-cyber-blue">Preview Variant {selectedVariant + 1}</div>
+                    <div className="flex flex-wrap gap-1" aria-label="Gallery preview deck">
+                      {variants[selectedVariant].accepted.applyDocument.decks.map(deck => (
+                        <button
+                          key={deck.id}
+                          onClick={() => setGalleryDeckId(deck.id)}
+                          className={`px-2 py-1 text-xs rounded ${galleryDeckId === deck.id ? 'bg-cyber-blue text-white' : 'bg-space-700 text-space-300'}`}
+                        >
+                          {deck.name}
+                        </button>
+                      ))}
+                    </div>
+                    <GeneratedMapPreview
+                      document={variants[selectedVariant].accepted.applyDocument}
+                      deckId={galleryDeckId ?? variants[selectedVariant].accepted.applyDocument.decks[0]?.id}
+                    />
+                    <button
+                      onClick={() => handleApplyVariant(selectedVariant)}
+                      className="w-full btn btn-cyber"
+                    >
+                      Apply Variant {selectedVariant + 1}
+                    </button>
+                  </div>
                 )}
               </div>
             )}
             {/* Preview Result */}
             {previewData && !genState.isGenerating && (
-              <div className="p-3 bg-space-800 border border-cyber-blue/40 rounded space-y-2">
+              <div ref={resultRef} className="p-3 bg-space-800 border border-cyber-blue/40 rounded space-y-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm font-medium text-cyber-blue">Preview Ready</span>
+                  <span className="text-sm font-medium text-cyber-blue">Map ready</span>
                   <span className="text-xs font-mono text-space-400">{previewData.seed}</span>
                 </div>
                 <div className="text-xs text-space-300">
                   {previewData.roomCount} rooms, {previewData.corridorCount} corridors
                 </div>
+                <div className="flex flex-wrap gap-1" aria-label="Preview deck">
+                  {previewData.accepted.applyDocument.decks.map(deck => (
+                    <button
+                      key={deck.id}
+                      onClick={() => setPreviewDeckId(deck.id)}
+                      className={`px-2 py-1 text-xs rounded ${previewDeckId === deck.id ? 'bg-cyber-blue text-white' : 'bg-space-700 text-space-300'}`}
+                    >
+                      {deck.name}
+                    </button>
+                  ))}
+                </div>
+                {previewData.diagnostics.candidateSelection?.reasonCodes.includes('INCOMPLETE_ROOM_PROGRAM') && (
+                  <p className="text-xs text-amber-200" role="status">
+                    Some planned rooms could not fit. You can add rooms after applying this map.
+                  </p>
+                )}
+                <GeneratedMapPreview document={previewData.accepted.applyDocument} deckId={previewDeckId ?? undefined} />
+                <details className="text-xs text-space-400">
+                  <summary className="cursor-pointer py-2">Generation details</summary>
                 <div className="grid grid-cols-2 gap-2 text-[11px] text-space-400">
                   <span>Connected: {previewData.diagnostics.connectedRoomPercent ?? '?'}%</span>
                   <span>Isolated: {previewData.diagnostics.isolatedRooms ?? '?'}</span>
@@ -1131,6 +1296,7 @@ export function GenerationPanel({ isOpen, onClose }: GenerationPanelProps) {
                     )}
                   </div>
                 )}
+                </details>
                 <div className="flex gap-2">
                   <button
                     onClick={handleApplyPreview}

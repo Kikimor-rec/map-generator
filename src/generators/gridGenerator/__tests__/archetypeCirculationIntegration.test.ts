@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { createRNG } from '../../rng'
-import { createCanvas } from '../canvas'
+import { createCanvas, createCanvasCustom } from '../canvas'
 import { getTileConnectorIds } from '../corridorGraph'
 import { carveHull, getDefaultHullConfig } from '../hull'
-import { analyzeConnectivity, generateGridMap } from '../index'
+import { analyzeConnectivity, generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import {
   TileType,
   type GridCanvas,
@@ -11,6 +12,10 @@ import {
   type Point,
   type RoomPlacement,
 } from '../types'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function connectorIds(canvas: GridCanvas): Set<string> {
   const ids = new Set<string>()
@@ -120,7 +125,7 @@ describe('active archetype circulation dispatch', () => {
     ).toHaveLength(8)
     expect(high.canvas!.tiles).toEqual(highAgain.canvas!.tiles)
 
-    const original = createCanvas('station', 'md')
+    const original = createCanvasCustom(high.canvas!.width, high.canvas!.height, 'station', 'md')
     carveHull(
       original,
       getDefaultHullConfig('station', 'research'),
@@ -143,7 +148,7 @@ describe('active archetype circulation dispatch', () => {
       sizeTier: 'md',
       loopiness: 1,
     })
-    const original = createCanvas('station', 'md')
+    const original = createCanvasCustom(result.canvas!.width, result.canvas!.height, 'station', 'md')
     carveHull(
       original,
       getDefaultHullConfig('station', 'habitat'),

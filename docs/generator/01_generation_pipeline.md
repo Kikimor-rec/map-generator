@@ -1,8 +1,8 @@
 # 01 — Production generation pipeline
 
-> **Current status (2026-07-30):** the occupancy/grid engine is the only
+> **Current status (2026-08-12):** the occupancy/grid engine is the only
 > product generation engine. Historical generator descriptions belong to the
-> explicit compatibility surface, not this production pipeline.
+> explicit compatibility surface. Production transport is strict MapJSON V2.
 
 See [ADR: Active Production Generator](../architecture/ACTIVE_GENERATOR_ADR.md).
 
@@ -11,10 +11,9 @@ See [ADR: Active Production Generator](../architecture/ACTIVE_GENERATOR_ADR.md).
 All single-map product generation calls one facade:
 
 ```ts
-generateMap(options: GeneratorOptions): GenerationResult
+generateMap(options, dependencies): GenerationResult
 generateMapAsync(
-  options: GeneratorOptions,
-  hooks?: CandidateGenerationHooks,
+  options, hooks, dependencies,
 ): Promise<GenerationResult>
 ```
 
@@ -51,7 +50,26 @@ For each candidate, `generateGridMapV2()`:
 9. derives the physical corridor graph and junctions from occupied tiles;
 10. materializes the static pressure-topology bridge;
 11. runs playability, aesthetic, facility-structure, and pressure validation;
-12. converts the result to `MapJSON`.
+12. writes and strictly accepts canonical `MapJSONV2`.
+
+Ship/station hull dimensions are fitted to the room program before carving
+circulation. Tier dimensions remain the maximum. A compact attempt must keep
+all programmed rooms, at least 80% of programmed floor area, complete access,
+and alternate routes when requested; otherwise one attempt at the original
+dimensions is used. Outpost modules are unchanged. Exterior room slots must
+prove an actual external hatch face before placement (not merely score well
+for proximity to the hull). Details and limits are in `ACTIVE_GENERATOR_ADR.md`
+and `docs/qa/prototype/density/README.md`.
+
+Room bays include each programmed footprint in both orientations and compact
+fallbacks. Functional ranking balances programmed area against location; required
+exterior contact retains the stronger priority. Exterior rooms are placed before
+ordinary bays, and a bay without a path to circulation is skipped in favor of the
+next candidate rather than dropping the room. Transit-room sizing remains separate.
+Nearest-backbone lookup is cached per cell; each room scores only its own footprint
+family after collision filtering. A single pass chooses the best reachable bay
+using the same deterministic tie-break as full ranking, without retaining/sorting
+all candidate scores.
 
 Occupancy cells are authoritative. Connector paths and editor polylines are
 derived representations, not a second geometry source.
@@ -104,31 +122,26 @@ GenerationPanel
   -> generation.worker.ts
   -> generationRuntime.ts
   -> generateMapAsync
-  -> COMPLETE { format: "map-json-v1", map }
+  -> COMPLETE { format: "map-json-v2", map }
 ```
 
-The parser accepts one `GENERATE`/`CANCEL` request union and rejects obsolete
-engine/quality switches. Candidate progress and cancellation are scoped by
-`requestId`.
+The parser accepts one `GENERATE`/`CANCEL` request union, rejects obsolete
+engine/quality switches and rejects V1 COMPLETE payloads. Candidate progress,
+acceptance and commit are scoped by both `requestId` and a shared run epoch.
 
 ## 7. Gallery path
 
-Gallery mode generates each variant with `generateMap`, a derived seed, and
-`qualityProfile: "draft"`. It then ranks the resulting occupancy maps with the
-existing grid-candidate ranking helper. Gallery variety comes from derived
-seeds, not from a legacy or quality engine.
+Gallery mode creates one strict acceptance session per variant and generates
+with `generateMap`, a derived seed, `qualityProfile: "draft"`, and the named
+gallery production dependency factory. Preview/gallery retain one frozen
+accepted payload/document/canvas triple.
 
-## 8. Connector conversion
+## 8. Canonical V2 topology
 
-Every fresh occupancy connector is serialized with
-`representation: "physical-topology-edge-v1"`. Historical room-route
-generation writes `"room-route-v1"`.
-
-The editor adapter normalizes each connector independently. Explicit
-representation wins; only discriminator-free `corridor-edge-*` IDs use the
-historical physical fallback. All other discriminator-free connectors become
-room routes. Physical edges are preserved, while only room routes receive
-legacy coalescing and endpoint-door adaptation.
+Every fresh occupancy route has canonical orthogonal points, stable segment IDs,
+explicit anchors, reciprocal port/door/junction references, pressure-v2 data,
+and total architecture-layer ownership. Legacy connector conversion exists only
+in detached compatibility/corpus paths.
 
 ## 9. Compatibility-only generation
 
@@ -142,14 +155,43 @@ worker.
 - `npm run check:generator-boundary` traverses the UI and worker import graphs
   and rejects competing geometry modules.
 - `generationCorpus.test.ts` runs ship, station, and outpost fixtures through
-  the same production facade and checks deterministic normalized summaries.
+  the same production facade and pins normalized V2 transport, strict-imported
+  V3, and exact same-materialization V1/V2 semantic parity hashes.
 - Connector fixtures cover explicit physical arbitrary IDs, discriminator-free
   historical data, explicit-wins behavior, and mixed decks.
 
 ## 11. Canonical import boundary
 
-Phase 2 is implemented: `MapDocumentV2`, strict runtime parsing and
-`importGeneratedMap` convert the current `MapJSON` bridge into canonical fixed
-point geometry while preserving IDs and pressure topology. Editable command
-transactions, corridor attachment/rerouting and door manipulation remain later
-editor phases.
+Strict generated V2 acceptance produces detached V3. The production panel uses
+the dedicated reversible projector to obtain retained `MapDocumentV2` for one
+atomic Apply transaction; it does not invoke the generic/V1 importer. Slice 1C
+remains the exact gate for moving editor/store/persistence runtime to V3.
+
+## 12. Slice 1B final evidence (2026-08-12)
+
+- Review range `a60ff18..2d8c546` changed 88 files. Final review found one
+  Important lifecycle gap: a malformed current worker response left the run
+  active. Fix `2d8c546` now fails/deactivates that run atomically and terminates
+  its worker. The deferred projection Minor is closed by explicitly proving the
+  frozen canonical-units singleton exception to otherwise disjoint projection
+  identities. No Critical/Important finding is open.
+- `npm run check` passed 54 Vitest files / 1,252 tests, ESLint 0 errors / 115
+  warnings, application typecheck, exactly six maintained-script roots, two
+  production boundary roots, and a 649-module Vite build. `git diff --check` and
+  the 12/12 boundary mutation suite passed.
+- Ship/station/outpost selected indexes stayed `2/1/2`. Exact
+  transport/imported-V3/semantic hashes are
+  `3985dfbc`/`280593d2`/`c9b8273c`,
+  `a5583ab0`/`d1e2fe6f`/`30aee4ac`, and
+  `d59c8c03`/`b33c4ddd`/`80a68516`; outpost has 44 routes after omission of
+  three zero-area closed backtracks.
+- Production still emits one envelope-authored deck. No section-graph/freighter
+  facility generation, facility UI, or V3 editor/store/persistence adoption is
+  claimed; editor runtime stays V2 pending slice 1C.
+- Post-handoff closure (2026-08-15): a direct mutation test first failed against
+  mutable `rankGridCandidates()` records, then passed after the minimal
+  `assignParetoRanks()` record freeze. Input candidates remain detached,
+  unfrozen, and unchanged. The selector suite passed 20/20, independent scoped
+  review was clean, and `npm run check` passed 54 files / 1,256 tests, both
+  typechecks, two boundary roots, and the 649-module build with 0 lint errors /
+  115 pre-existing warnings. `git diff --check` passed.

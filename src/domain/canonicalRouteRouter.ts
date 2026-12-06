@@ -1,3 +1,4 @@
+import { roomPortWall, supportsRoomPorts, type RoomWall } from './roomPortGeometry'
 import { pointInPolygonGeometry } from '../geometry/rasterize'
 import type { IntPoint, MultiPolygon, Polygon, Ring } from '../geometry/types'
 import type {
@@ -128,6 +129,7 @@ export interface TerminalConnectorInput {
   readonly wallSide?: WallSide
   readonly safetyPadding: number
   readonly roomGeometry?: RectRoomGeometry
+  readonly wall?: RoomWall
 }
 
 const wallNormals: Readonly<Record<WallSide, IntPoint>> = {
@@ -182,6 +184,13 @@ function appendDistinct(points: IntPoint[], point: IntPoint): void {
 }
 
 function wallTerminalIsCornerSafe(input: TerminalConnectorInput): boolean {
+  if (input.wall !== undefined) {
+    const {a,b} = input.wall
+    const t = a.x === b.x ? input.terminal.y : input.terminal.x
+    const lo = a.x === b.x ? Math.min(a.y,b.y) : Math.min(a.x,b.x)
+    const hi = a.x === b.x ? Math.max(a.y,b.y) : Math.max(a.x,b.x)
+    return BigInt(t)-BigInt(lo) >= BigInt(input.safetyPadding) && BigInt(hi)-BigInt(t) >= BigInt(input.safetyPadding)
+  }
   if (input.wallSide === undefined || input.roomGeometry === undefined) return true
   const room = input.roomGeometry
   const tangential = input.wallSide === 'north' || input.wallSide === 'south'
@@ -275,6 +284,7 @@ export interface RoutePortal {
   readonly roomId: StableId
   readonly terminal: IntPoint
   readonly wallSide: WallSide
+  readonly wall?: RoomWall
 }
 
 export interface RouteSegmentTraversabilityInput {
@@ -329,7 +339,7 @@ function pointOnSegment(start: IntPoint, point: IntPoint, end: IntPoint): boolea
     && point.y <= Math.max(start.y, end.y)
 }
 
-function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
+export function segmentsIntersect(a: IntPoint, b: IntPoint, c: IntPoint, d: IntPoint): boolean {
   const first = orientation(a, b, c)
   const second = orientation(a, b, d)
   const third = orientation(c, d, a)
@@ -418,7 +428,7 @@ function boundaryWithinDistance(
 
 type ExactPointLocation = 'inside' | 'outside' | 'boundary'
 
-function classifyPointInRingExact(point: IntPoint, ring: Ring): ExactPointLocation {
+export function classifyPointInRingExact(point: IntPoint, ring: Ring): ExactPointLocation {
   let inside = false
   for (let index = 0; index < ring.length; index += 1) {
     const start = ring[index]
@@ -489,7 +499,7 @@ function isPortalEgress(
   room: Room,
   padding: number,
 ): boolean {
-  if (room.geometry.kind !== 'rect') return false
+  if (room.geometry.kind === 'polygon' && !portal.wall) return false
   const normal = wallNormals[portal.wallSide]
   const deltaX = BigInt(end.x) - BigInt(start.x)
   const deltaY = BigInt(end.y) - BigInt(start.y)
@@ -504,12 +514,24 @@ function isPortalEgress(
   const tangentialTerminal = normal.x === 0 ? portal.terminal.x : portal.terminal.y
   const lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
   const outwardLimit = ((BigInt(padding) + lattice - 1n) / lattice + 1n) * lattice
-  return tangentialStart === tangentialTerminal
+  const outward = tangentialStart === tangentialTerminal
     && tangentialEnd === tangentialTerminal
     && deltaX * normalY === deltaY * normalX
     && startOffset >= 0n
     && endOffset > startOffset
     && startOffset <= outwardLimit
+  if (!outward || room.geometry.kind === 'rect') return outward
+  // Exempt the named opening wall only. A concave arm or courtyard across the
+  // outward ray remains solid, including the corridor's full safety capsule.
+  const wall = portal.wall!
+  if (pointInGeometry(end, room.geometry.geometry)) return false
+  let found = false
+  for (const ring of rings(room.geometry.geometry)) for (let i=0;i<ring.length;i++) {
+    const a=ring[i], b=ring[(i+1)%ring.length]
+    if (samePoint(a,wall.a) && samePoint(b,wall.b)) { found=true; continue }
+    if (segmentsWithinDistance(start,end,a,b,padding,true)) return false
+  }
+  return found
 }
 
 function createRouteSegmentBlockageClassifier(
@@ -1013,9 +1035,7 @@ function terminalRoutingInput(
     return { terminal, safetyPadding }
   }
   const room = deck.rooms.find(candidate => candidate.id === anchor.roomId)
-  if (room === undefined || room.geometry.kind !== 'rect') {
-    throw new TypeError(`Canonical route terminal room ${anchor.roomId} must be rectangular`)
-  }
+  if (room === undefined) throw new TypeError(`Canonical route terminal room ${anchor.roomId} is missing`)
   const portId = anchor.kind === 'roomPort'
     ? anchor.portId
     : deck.doors.find(candidate => candidate.id === anchor.doorId)?.portId
@@ -1025,8 +1045,8 @@ function terminalRoutingInput(
     terminal,
     wallSide: port.side,
     safetyPadding,
-    roomGeometry: room.geometry,
-    portal: { roomId: room.id, terminal, wallSide: port.side },
+    ...(room.geometry.kind === 'rect' ? {roomGeometry: room.geometry} : {wall: roomPortWall(room.geometry, port)}),
+    portal: { roomId: room.id, terminal, wallSide: port.side, ...(room.geometry.kind === 'polygon' ? {wall: roomPortWall(room.geometry, port)} : {}) },
   }
 }
 
@@ -1287,6 +1307,77 @@ function routeCanonicalSpan(
   return { ok: true, points: compactPath(reconstructPoints(bestTerminal)) }
 }
 
+function reuseRoutePathWithMovedTerminals(
+  request: DirectRouteRequest,
+  geometry: CanonicalRoutingStaticGeometry,
+  documentLocks: readonly MapLock[],
+  changedRooms: readonly { original: Room; candidate: Room }[],
+  allowExistingClearance = true,
+): OrthogonalPath | undefined {
+  const sourcePoints = request.route.path.points
+  const stitchedPoints: StitchedRoutePoint[] = sourcePoints.map((point, index) => ({
+    position: index === 0
+      ? request.start
+      : index === sourcePoints.length - 1
+        ? request.end
+        : point.position,
+    sourcePoint: point,
+  }))
+  if (stitchedPoints.some(point =>
+    point.position.x % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+      || point.position.y % CANONICAL_ROUTE_LATTICE_UNITS !== 0
+  )) return undefined
+  for (let index = 1; index < stitchedPoints.length; index += 1) {
+    const start = stitchedPoints[index - 1].position
+    const end = stitchedPoints[index].position
+    if (samePoint(start, end) || (start.x !== end.x && start.y !== end.y)) return undefined
+  }
+
+  const baseInput: RouteSegmentTraversabilityInput = {
+    geometry,
+    route: request.route,
+    deckRoutes: request.deck.routes,
+    deckLayers: request.deck.layers,
+    documentLocks,
+  }
+  const base = createRouteSegmentTraversabilityPredicate(baseInput)
+  const padding = routeSafetyPadding(request.route)
+  const startPortal = terminalRoutingInput(
+    request.deck,
+    request.route.startAnchor,
+    request.start,
+    padding,
+  ).portal
+  const endPortal = terminalRoutingInput(
+    request.deck,
+    request.route.endAnchor,
+    request.end,
+    padding,
+  ).portal
+  const start = startPortal === undefined
+    ? undefined
+    : createRouteSegmentTraversabilityPredicate({ ...baseInput, portal: startPortal })
+  const end = endPortal === undefined
+    ? undefined
+    : createRouteSegmentTraversabilityPredicate({ ...baseInput, portal: endPortal })
+  for (let index = 1; index < stitchedPoints.length; index += 1) {
+    const edgeStart = stitchedPoints[index - 1].position
+    const edgeEnd = stitchedPoints[index].position
+    if (base(edgeStart, edgeEnd)) continue
+    if (index === 1 && start?.(edgeStart, edgeEnd)) continue
+    if (index === stitchedPoints.length - 1 && end?.(edgeEnd, edgeStart)) continue
+    const oldStart = sourcePoints[index - 1].position
+    const oldEnd = sourcePoints[index].position
+    if (allowExistingClearance && changedRooms.length > 0 && samePoint(edgeStart, oldStart)
+      && samePoint(edgeEnd, oldEnd)
+      && changedRooms.every(({ original, candidate }) => edgeRoomClearanceNotWorsened(
+        request.route, original, candidate, edgeStart, edgeEnd,
+      ))) continue
+    return undefined
+  }
+  return buildPath(request.deck, request.route, stitchedPoints)
+}
+
 function routeDirectCanonicalPathWithGeometry(
   request: DirectRouteRequest,
   geometry: CanonicalRoutingStaticGeometry,
@@ -1425,7 +1516,13 @@ type EligibilityFailure = Extract<CanonicalRouteRouterResult, { readonly ok: fal
   readonly code: 'path-point-locked' | 'route-reconciliation-required' | 'document-locked' | 'layer-locked'
 }
 
-function routeIntersectsRoom(route: Route, room: Room): boolean {
+/** Hull authoring checks only the unchanged route capsule, independent of room obstacles. */
+export function routeInsideEnvelope(route: Route, envelope: MultiPolygon): boolean {
+  const padding = routeSafetyPadding(route)
+  return route.path.points.slice(1).every((point, index) => capsuleInsideGeometry(route.path.points[index].position, point.position, padding, envelope))
+}
+
+export function routeIntersectsRoom(route: Route, room: Room): boolean {
   const geometry = roomPolygon(room)
   const padding = routeSafetyPadding(route)
   for (let index = 1; index < route.path.points.length; index += 1) {
@@ -1439,6 +1536,100 @@ function routeIntersectsRoom(route: Route, room: Room): boolean {
   return false
 }
 
+function intervalGap(
+  leftMin: number,
+  leftMax: number,
+  rightMin: number,
+  rightMax: number,
+): bigint {
+  if (leftMax < rightMin) return BigInt(rightMin) - BigInt(leftMax)
+  if (rightMax < leftMin) return BigInt(leftMin) - BigInt(rightMax)
+  return 0n
+}
+
+function segmentRoomDistanceSquared(start: IntPoint, end: IntPoint, room: Room): bigint {
+  if (room.geometry.kind !== 'rect') return 0n
+  const dx = intervalGap(
+    Math.min(start.x, end.x),
+    Math.max(start.x, end.x),
+    room.geometry.x,
+    room.geometry.x + room.geometry.width,
+  )
+  const dy = intervalGap(
+    Math.min(start.y, end.y),
+    Math.max(start.y, end.y),
+    room.geometry.y,
+    room.geometry.y + room.geometry.height,
+  )
+  return dx * dx + dy * dy
+}
+
+function roomAnchorWallSide(room: Room, anchor: RouteAnchor): WallSide | undefined {
+  if (anchor.kind !== 'roomPort' && anchor.kind !== 'door') return undefined
+  if (anchor.roomId !== room.id) return undefined
+  return room.ports.find(port => anchor.kind === 'roomPort'
+    ? port.id === anchor.portId
+    : port.doorId === anchor.doorId)?.side
+}
+
+function edgeRoomClearanceNotWorsened(
+  route: Route,
+  originalRoom: Room,
+  changedRoom: Room,
+  start: IntPoint,
+  end: IntPoint,
+): boolean {
+  const paddingSquared = BigInt(routeSafetyPadding(route)) ** 2n
+  const originalDistance = segmentRoomDistanceSquared(start, end, originalRoom)
+  const candidateDistance = segmentRoomDistanceSquared(start, end, changedRoom)
+  return candidateDistance > paddingSquared || candidateDistance >= originalDistance
+}
+
+function existingRouteRemainsValid(
+  route: Route,
+  originalRoom: Room,
+  changedRoom: Room,
+  start: IntPoint,
+  end: IntPoint,
+): boolean {
+  const points = route.path.points
+  if (!samePoint(points[0].position, start)
+    || !samePoint(points[points.length - 1].position, end)
+    || originalRoom.geometry.kind !== 'rect'
+    || changedRoom.geometry.kind !== 'rect') return false
+  for (let index = 1; index < points.length; index += 1) {
+    const edgeStart = points[index - 1].position
+    const edgeEnd = points[index].position
+    if (edgeRoomClearanceNotWorsened(
+      route,
+      originalRoom,
+      changedRoom,
+      edgeStart,
+      edgeEnd,
+    )) continue
+    const startWallSide = index === 1
+      ? roomAnchorWallSide(changedRoom, route.startAnchor)
+      : undefined
+    const endWallSide = index === points.length - 1
+      ? roomAnchorWallSide(changedRoom, route.endAnchor)
+      : undefined
+    const startAnchorUsesRoom = startWallSide !== undefined
+      && isPortalEgress(edgeStart, edgeEnd, {
+        roomId: changedRoom.id,
+        terminal: start,
+        wallSide: startWallSide,
+      }, changedRoom, routeSafetyPadding(route))
+    const endAnchorUsesRoom = endWallSide !== undefined
+      && isPortalEgress(edgeEnd, edgeStart, {
+        roomId: changedRoom.id,
+        terminal: end,
+        wallSide: endWallSide,
+      }, changedRoom, routeSafetyPadding(route))
+    if (!startAnchorUsesRoom && !endAnchorUsesRoom) return false
+  }
+  return true
+}
+
 function resolveRouteAnchorPosition(deck: MapDeck, route: Route, anchor: RouteAnchor): IntPoint {
   if (anchor.kind === 'free') return anchor.position
   if (anchor.kind === 'junction') {
@@ -1447,13 +1638,24 @@ function resolveRouteAnchorPosition(deck: MapDeck, route: Route, anchor: RouteAn
     return junction.position
   }
   if (anchor.kind === 'corridorPoint') {
-    throw new TypeError(`Route ${route.id} requires corridor-point reconciliation`)
+    const source = deck.routes.find(candidate => candidate.id === anchor.corridorId)
+    if (source === undefined || source.id === route.id) {
+      throw new TypeError(`Route ${route.id} has an invalid corridor-point source`)
+    }
+    const segmentIndex = source.path.segmentIds.indexOf(anchor.segmentId)
+    if (segmentIndex < 0) {
+      throw new TypeError(`Route ${route.id} has an invalid corridor-point segment`)
+    }
+    const start = source.path.points[segmentIndex].position
+    const end = source.path.points[segmentIndex + 1].position
+    return {
+      x: start.x + (end.x - start.x) * anchor.offset,
+      y: start.y + (end.y - start.y) * anchor.offset,
+    }
   }
   const room = deck.rooms.find(candidate => candidate.id === anchor.roomId)
   if (room === undefined) throw new TypeError(`Room ${anchor.roomId} does not exist`)
-  if (room.geometry.kind !== 'rect') {
-    throw new TypeError(`Canonical route terminal room ${room.id} must be rectangular`)
-  }
+
   const portId = anchor.kind === 'roomPort'
     ? anchor.portId
     : deck.doors.find(candidate => candidate.id === anchor.doorId)?.portId
@@ -1462,12 +1664,192 @@ function resolveRouteAnchorPosition(deck: MapDeck, route: Route, anchor: RouteAn
   return getRoomPortPosition(room.geometry, port)
 }
 
+type RouteTerminal = { readonly start: IntPoint; readonly end: IntPoint }
+type RouteEndpoint = keyof RouteTerminal
+
+function corridorSourceEndpoint(deck: MapDeck, anchor: RouteAnchor): {
+  readonly routeId: StableId
+  readonly endpoint: RouteEndpoint
+} | undefined {
+  if (anchor.kind !== 'corridorPoint') return undefined
+  const source = deck.routes.find(route => route.id === anchor.corridorId)
+  if (source === undefined) return undefined
+  const segmentIndex = source.path.segmentIds.indexOf(anchor.segmentId)
+  if (segmentIndex === 0 && anchor.offset === 0) {
+    return { routeId: source.id, endpoint: 'start' }
+  }
+  if (segmentIndex === source.path.segmentIds.length - 1 && anchor.offset === 1) {
+    return { routeId: source.id, endpoint: 'end' }
+  }
+  return undefined
+}
+
+function resolveRouteTerminals(
+  deck: MapDeck,
+  routes: readonly Route[],
+  translatedIds: ReadonlySet<StableId> = new Set(),
+  terminalSeeds?: ReadonlyMap<StableId, RouteTerminal>,
+): Map<StableId, RouteTerminal> {
+  const nodes = new Map<string, { route: Route; endpoint: RouteEndpoint }>()
+  const key = (routeId: StableId, endpoint: RouteEndpoint) => JSON.stringify([routeId, endpoint])
+  for (const route of routes) for (const endpoint of ['start', 'end'] as const) nodes.set(key(route.id, endpoint), { route, endpoint })
+  const resolved = new Map<string, IntPoint>()
+  for (const origin of nodes.keys()) {
+    const chain: string[] = [], visiting = new Map<string, number>()
+    let cursor = origin, position: IntPoint
+    while (true) {
+      const known = resolved.get(cursor)
+      if (known) { position = known; break }
+      const cycleStart = visiting.get(cursor)
+      if (cycleStart !== undefined) {
+        const cycle = chain.slice(cycleStart).map(value => nodes.get(value)!)
+        const intents = cycle.filter(value => translatedIds.has(value.route.id))
+        const positions = (intents.length ? intents : cycle).map(({ route, endpoint }) =>
+          route.path.points[endpoint === 'start' ? 0 : route.path.points.length - 1].position)
+        position = positions[0]
+        if (positions.some(value => !samePoint(value, position))) throw new TypeError('Cyclic corridor endpoints have conflicting movement intents')
+        break
+      }
+      visiting.set(cursor, chain.length); chain.push(cursor)
+      const { route, endpoint } = nodes.get(cursor)!
+      const anchor = endpoint === 'start' ? route.startAnchor : route.endAnchor
+      const source = corridorSourceEndpoint(deck, anchor)
+      const next = source && key(source.routeId, source.endpoint)
+      if (!next || !nodes.has(next)) { position = terminalSeeds?.get(route.id)?.[endpoint] ?? resolveRouteAnchorPosition(deck, route, anchor); break }
+      cursor = next
+    }
+    for (const value of chain) resolved.set(value, position)
+  }
+  return new Map(routes.map(route => [route.id, {
+    start: resolved.get(key(route.id, 'start'))!, end: resolved.get(key(route.id, 'end'))!,
+  }]))
+}
+
+/** Interior attachments depend on their parent's rebuilt geometry; shared endpoints are resolved above. */
+function connectionRoutingOrder(deck: MapDeck, routes: readonly Route[], translatedIds: ReadonlySet<StableId>, terminals: ReadonlyMap<StableId, RouteTerminal>): StableId[] {
+  const dirty = new Map(routes.map(route => [route.id, route])), pending: StableId[] = [], done = new Set<StableId>(), order: StableId[] = []
+  const endpointEdges: boolean[] = []
+  const visit = (id: StableId, endpointDependency = false): void => {
+    if (done.has(id)) return
+    const cycleIndex = pending.indexOf(id)
+    if (cycleIndex >= 0) {
+      const cycle = pending.slice(cycleIndex)
+      const endpointCycle = endpointDependency && endpointEdges.slice(cycleIndex + 1).every(Boolean)
+      const rigidCycle = cycle.every(value => {
+        const route = dirty.get(value)!, terminal = terminals.get(value)!
+        return translatedIds.has(value) && samePoint(route.path.points[0].position, terminal.start)
+          && samePoint(route.path.points[route.path.points.length - 1].position, terminal.end)
+      })
+      if (endpointCycle || rigidCycle) return
+      throw new TypeError('Deforming interior corridor-point cycles require manual path editing')
+    }
+    pending.push(id)
+    endpointEdges.push(endpointDependency)
+    const route = dirty.get(id)!
+    for (const anchor of [route.startAnchor, route.endAnchor]) {
+      if (anchor.kind === 'corridorPoint' && dirty.has(anchor.corridorId)) visit(anchor.corridorId, Boolean(corridorSourceEndpoint(deck, anchor)))
+    }
+    pending.pop(); endpointEdges.pop(); done.add(id); order.push(id)
+  }
+  for (const route of routes) visit(route.id)
+  return order
+}
+
+function rebuiltAttachmentPosition(source: Route, previous: Route, anchor: Extract<RouteAnchor, {kind: 'corridorPoint'}>, fallback: IntPoint): IntPoint {
+  const oldIndex = previous.path.segmentIds.indexOf(anchor.segmentId)
+  const retainedId = source.path.segmentIds.indexOf(anchor.segmentId)
+  const retained = retainedId >= 0 ? retainedId : source.path.points.findIndex((point, index) =>
+    point.id === previous.path.points[oldIndex]?.id && source.path.points[index + 1]?.id === previous.path.points[oldIndex + 1]?.id)
+  const indices = retained >= 0 ? [retained] : source.path.segmentIds.map((_, index) => index)
+  let best: { position: IntPoint; distance: bigint } | undefined
+  for (const index of indices) {
+    const start = source.path.points[index].position, end = source.path.points[index + 1].position
+    const vertical = start.x === end.x, a = vertical ? start.y : start.x, b = vertical ? end.y : end.x
+    const value = retained >= 0 ? a + (b - a) * anchor.offset : vertical ? fallback.y : fallback.x
+    const axis = Math.max(Math.min(a, b), Math.min(Math.max(a, b), Number.isSafeInteger(value) ? value : projectToHalfCell(Math.round(value))))
+    const position = vertical ? { x: start.x, y: axis } : { x: axis, y: start.y }
+    const dx = BigInt(position.x) - BigInt(fallback.x), dy = BigInt(position.y) - BigInt(fallback.y), distance = dx * dx + dy * dy
+    if (!best || distance < best.distance) best = { position, distance }
+  }
+  if (!best) throw new TypeError('Rebuilt corridor has no attachment segment')
+  return best.position
+}
+
+function pointOnOrthogonalSegment(point: IntPoint, start: IntPoint, end: IntPoint): boolean {
+  if (start.x === end.x) {
+    return point.x === start.x && point.y >= Math.min(start.y, end.y)
+      && point.y <= Math.max(start.y, end.y)
+  }
+  return point.y === start.y && point.x >= Math.min(start.x, end.x)
+    && point.x <= Math.max(start.x, end.x)
+}
+
+function remapCorridorAnchor(
+  deck: MapDeck,
+  owner: Route,
+  anchor: RouteAnchor,
+  position: IntPoint,
+  sourceEndpoint?: RouteEndpoint,
+): RouteAnchor | EligibilityFailure {
+  if (anchor.kind !== 'corridorPoint') return anchor
+  const source = deck.routes.find(route => route.id === anchor.corridorId)
+  if (source === undefined || source.id === owner.id) {
+    return {
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: `Route ${owner.id} has an invalid corridor-point source`,
+    }
+  }
+  if (sourceEndpoint) {
+    const index = sourceEndpoint === 'start' ? 0 : source.path.segmentIds.length - 1
+    const expected = source.path.points[sourceEndpoint === 'start' ? 0 : index + 1].position
+    if (!samePoint(expected, position)) return { ok: false, code: 'route-reconciliation-required', message: `Route ${owner.id} endpoint no longer matches ${source.id}` }
+    const segmentId = source.path.segmentIds[index], offset = sourceEndpoint === 'start' ? 0 : 1
+    return anchor.segmentId === segmentId && anchor.offset === offset ? anchor : { ...anchor, segmentId, offset }
+  }
+  const candidates = source.path.segmentIds
+    .map((segmentId, index) => ({ segmentId, index }))
+    .filter(({ index }) => pointOnOrthogonalSegment(
+      position,
+      source.path.points[index].position,
+      source.path.points[index + 1].position,
+    ))
+  if (candidates.length === 0) {
+    return {
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: `Route ${owner.id} corridor-point attachment no longer lies on ${source.id}`,
+    }
+  }
+  const selected = candidates.find(candidate => candidate.segmentId === anchor.segmentId)
+    ?? candidates[0]
+  const start = source.path.points[selected.index].position
+  const end = source.path.points[selected.index + 1].position
+  const offset = start.x === end.x
+    ? (position.y - start.y) / (end.y - start.y)
+    : (position.x - start.x) / (end.x - start.x)
+  const reconstructed = {
+    x: start.x + (end.x - start.x) * offset,
+    y: start.y + (end.y - start.y) * offset,
+  }
+  if (!Number.isFinite(offset) || offset < 0 || offset > 1
+    || !samePoint(reconstructed, position)) {
+    return {
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: `Route ${owner.id} corridor-point attachment cannot be represented safely`,
+    }
+  }
+  if (selected.segmentId === anchor.segmentId && offset === anchor.offset) return anchor
+  return { ...anchor, segmentId: selected.segmentId, offset }
+}
+
 function routeLockFailure(
   document: MapDocumentV2,
   deck: MapDeck,
   routes: readonly Route[],
+  scopes: ReadonlySet<MapLock['scope']> = new Set(['geometry', 'routes']),
 ): EligibilityFailure | undefined {
-  const scopes = new Set(['geometry', 'routes'])
   const routeIds = new Set(routes.map(route => route.id))
   for (const lock of document.locks) {
     if (!scopes.has(lock.scope)) continue
@@ -1511,27 +1893,90 @@ function routeLockFailure(
 export function rerouteCanonicalRoomRoutes(
   originalDocument: MapDocumentV2,
   candidateDeck: MapDeck,
-  changedRoomId: StableId,
+  changedRoomId: StableId | readonly StableId[],
+  cache: CanonicalRoutingGeometryCache = defaultCanonicalRoutingGeometryCache,
+): CanonicalRouteRouterResult {
+  return rerouteCanonicalObjectRoutes(originalDocument, candidateDeck, {
+    roomIds: typeof changedRoomId === 'string' ? [changedRoomId] : changedRoomId,
+  }, cache)
+}
+
+/** Keep the requested displaced core while the router rebuilds fixed approaches. */
+function translatedRouteIntent(request: DirectRouteRequest, terminals: ReadonlyMap<StableId, RouteTerminal>): Route {
+  const route = request.route, source = route.path.points
+  if (samePoint(source[0].position, request.start) && samePoint(source[source.length - 1].position, request.end)) return route
+  const guides: { segment: number; offset: number; position: IntPoint; source?: typeof source[number] }[] = []
+  for (let index = 1; index < source.length - 1; index += 1) guides.push({ segment: index - 1, offset: 1, position: source[index].position, source: source[index] })
+  // A straight corridor has no interior vertices to express its displacement.
+  if (source.length === 2 && (!samePoint(source[0].position, request.start) || !samePoint(source[1].position, request.end))) {
+    const a = source[0].position, b = source[1].position, lattice = BigInt(CANONICAL_ROUTE_LATTICE_UNITS)
+    const quarter = (left: number, right: number, numerator: bigint) => {
+      const value = BigInt(left)*4n + (BigInt(right)-BigInt(left))*numerator
+      const denominator = 4n*lattice
+      const magnitude = value < 0n ? -value : value
+      return Number((value < 0n ? -1n : 1n)*((magnitude+denominator/2n)/denominator)*lattice)
+    }
+    for (const [offset,numerator] of [[.25,1n],[.75,3n]] as const) guides.push({ segment: 0, offset, position: {x:quarter(a.x,b.x,numerator),y:quarter(a.y,b.y,numerator)} })
+  }
+  for (const dependent of request.deck.routes) for (const endpoint of ['start','end'] as const) {
+    const anchor = endpoint === 'start' ? dependent.startAnchor : dependent.endAnchor
+    if (anchor.kind !== 'corridorPoint' || anchor.corridorId !== route.id) continue
+    const segment = route.path.segmentIds.indexOf(anchor.segmentId)
+    const position = terminals.get(dependent.id)?.[endpoint] ?? resolveRouteAnchorPosition(request.deck, dependent, anchor)
+    if (segment >= 0) guides.push({segment,offset:anchor.offset,position})
+  }
+  guides.sort((a,b)=>a.segment-b.segment || a.offset-b.offset || Number(!!b.source)-Number(!!a.source))
+  const reserved = new Set<string>(mapDeckStableIds(request.deck))
+  const points = [{ ...source[0], position: request.start }]
+  for (const guide of guides) {
+    if (samePoint(guide.position, request.start) || samePoint(guide.position, request.end) || samePoint(points[points.length-1].position,guide.position)) continue
+    points.push(guide.source ? { ...guide.source, locked: true } : {id:reserveStableId(`${route.id}-move-guide-${points.length}`,reserved),position:guide.position,locked:true})
+  }
+  points.push({ ...source[source.length-1], position: request.end })
+  const segments = points.slice(1).map((_,index)=>{
+    const sourceIndex = source.findIndex((point,i)=>point.id===points[index].id && source[i+1]?.id===points[index+1].id)
+    return sourceIndex < 0 ? reserveStableId(`${route.id}-move-span-${index}`,reserved) : route.path.segmentIds[sourceIndex]
+  })
+  return {...route,path:{kind:'orthogonal',points,segmentIds:segments}}
+}
+
+export interface MovedRoutingObjects {
+  readonly roomIds: readonly StableId[]
+  readonly routeIds?: readonly StableId[]
+  readonly junctionIds?: readonly StableId[]
+}
+
+export function rerouteCanonicalObjectRoutes(
+  originalDocument: MapDocumentV2,
+  candidateDeck: MapDeck,
+  moved: MovedRoutingObjects,
   cache: CanonicalRoutingGeometryCache = defaultCanonicalRoutingGeometryCache,
 ): CanonicalRouteRouterResult {
   const originalDeck = originalDocument.decks.find(deck => deck.id === candidateDeck.id)
   if (originalDeck === undefined) {
     throw new TypeError(`Candidate deck ${candidateDeck.id} does not exist in the original document`)
   }
-  const originalRoom = originalDeck.rooms.find(room => room.id === changedRoomId)
-  const candidateRoom = candidateDeck.rooms.find(room => room.id === changedRoomId)
-  if (originalRoom === undefined || candidateRoom === undefined) {
-    throw new TypeError(`Changed room ${changedRoomId} does not exist on deck ${candidateDeck.id}`)
-  }
-  if (originalRoom.geometry.kind !== 'rect' || candidateRoom.geometry.kind !== 'rect') {
-    throw new TypeError(`Changed room ${changedRoomId} must be rectangular`)
-  }
-
+  const changedRooms = [...new Set(moved.roomIds)].map(id => {
+    const original = originalDeck.rooms.find(room => room.id === id)
+    const candidate = candidateDeck.rooms.find(room => room.id === id)
+    if (!original || !candidate) throw new TypeError(`Changed room ${id} must exist`)
+    if ([original, candidate].some(room => !supportsRoomPorts(room))) {
+      throw new TypeError(`Polygon room ${id} ports require explicit wall placement support`)
+    }
+    return { original, candidate }
+  })
   const dependencyIndex = createMapDependencyIndex(originalDocument)
-  const dirtyIds = new Set(dependencyIndex.routesAffectedByRoom(candidateDeck.id, changedRoomId))
+  const dirtyIds = new Set(changedRooms.flatMap(({ candidate }) => dependencyIndex.routesAffectedByRoom(candidateDeck.id, candidate.id)))
+  const translatedRouteIds = new Set(moved.routeIds ?? [])
+  const connectionDirtyIds = new Set<StableId>([
+    ...[...translatedRouteIds].flatMap(id => dependencyIndex.routesAffectedByRoute(candidateDeck.id, id)),
+    ...(moved.junctionIds ?? []).flatMap(id => dependencyIndex.routesAffectedByJunction(candidateDeck.id, id)),
+  ])
+  for (const id of connectionDirtyIds) dirtyIds.add(id)
   for (const route of candidateDeck.routes) {
-    if (routeIntersectsRoom(route, originalRoom) || routeIntersectsRoom(route, candidateRoom)) {
+    if (changedRooms.some(({ original, candidate }) => routeIntersectsRoom(route, original) || routeIntersectsRoom(route, candidate))) {
       dirtyIds.add(route.id)
+      for (const dependentId of dependencyIndex.routesAffectedByRoute(candidateDeck.id, route.id)) dirtyIds.add(dependentId)
     }
   }
   const dirtyRouteIds = [...dirtyIds].sort(compareStrings)
@@ -1541,37 +1986,13 @@ export function rerouteCanonicalRoomRoutes(
     return route
   })
 
-  for (const route of dirtyRoutes) {
-    const closure = dependencyIndex.routesAffectedByRoute(candidateDeck.id, route.id)
-    const relatedRoutes = candidateDeck.routes.filter(candidate =>
-      closure.includes(candidate.id)
-        || candidate.linkedRouteIds.includes(route.id)
-        || [candidate.startAnchor, candidate.endAnchor].some(anchor =>
-          anchor.kind === 'corridorPoint' && anchor.corridorId === route.id,
-        ),
-    )
-    if (route.linkedRouteIds.length > 0 || relatedRoutes.some(candidate =>
-      candidate.id !== route.id
-        || candidate.startAnchor.kind === 'corridorPoint'
-        || candidate.endAnchor.kind === 'corridorPoint'
-        || candidate.linkedRouteIds.length > 0,
-    )) {
-      return {
-        ok: false,
-        code: 'route-reconciliation-required',
-        message: `Route ${route.id} requires corridor-point reconciliation`,
-      }
-    }
-  }
-
   const lockFailure = routeLockFailure(originalDocument, candidateDeck, dirtyRoutes)
   if (lockFailure !== undefined) return lockFailure
 
-  const terminals = new Map<StableId, { readonly start: IntPoint; readonly end: IntPoint }>()
+  const terminals = resolveRouteTerminals(candidateDeck, dirtyRoutes, translatedRouteIds)
   for (const route of dirtyRoutes) {
-    const start = resolveRouteAnchorPosition(candidateDeck, route, route.startAnchor)
-    const end = resolveRouteAnchorPosition(candidateDeck, route, route.endAnchor)
-    const points = route.path.points
+    const { start, end } = terminals.get(route.id)!
+    const points = originalDeck.routes.find(value => value.id === route.id)?.path.points ?? route.path.points
     if ((points[0].locked && !samePoint(points[0].position, start))
       || (points[points.length - 1].locked && !samePoint(points[points.length - 1].position, end))) {
       return {
@@ -1588,7 +2009,6 @@ export function rerouteCanonicalRoomRoutes(
         message: `Route ${route.id} has an unsupported non-integer canonical anchor`,
       }
     }
-    terminals.set(route.id, { start, end })
   }
 
   const staticGeometry = cache.get(normalizedDocumentHash(originalDocument), originalDeck)
@@ -1615,23 +2035,102 @@ export function rerouteCanonicalRoomRoutes(
         .map(route => route.id)
         .sort(compareStrings),
   }
+  const routingOrder = connectionDirtyIds.size ? connectionRoutingOrder(candidateDeck, dirtyRoutes, translatedRouteIds, terminals) : dirtyRouteIds
+  const routedIds = new Set<StableId>()
   let workingRoutes = candidateDeck.routes
+  for (const routeId of routingOrder) {
+    if (connectionDirtyIds.size) {
+      // A route-level endpoint cycle can be fed by an interior anchor on another member.
+      // Resolve that entire endpoint graph before routing any member of the cycle.
+      for (const dependent of dirtyRoutes) {
+        let seed = terminals.get(dependent.id)!
+        for (const endpoint of ['start', 'end'] as const) {
+          const anchor = endpoint === 'start' ? dependent.startAnchor : dependent.endAnchor
+          if (anchor.kind !== 'corridorPoint' || !routedIds.has(anchor.corridorId) || corridorSourceEndpoint(candidateDeck, anchor)) continue
+          const source = workingRoutes.find(value => value.id === anchor.corridorId)!
+          const previous = candidateDeck.routes.find(value => value.id === anchor.corridorId)!
+          seed = { ...seed, [endpoint]: rebuiltAttachmentPosition(source, previous, anchor, seed[endpoint]) }
+        }
+        terminals.set(dependent.id, seed)
+      }
+      for (const [id, terminal] of resolveRouteTerminals(candidateDeck, dirtyRoutes, translatedRouteIds, terminals)) terminals.set(id, terminal)
+    }
+    const routeIndex = workingRoutes.findIndex(route => route.id === routeId)
+    const route = workingRoutes[routeIndex]
+    const terminal = terminals.get(routeId)!
+    const originalPointsForLocks = originalDeck.routes.find(value => value.id === routeId)!.path.points
+    if ((originalPointsForLocks[0].locked && !samePoint(originalPointsForLocks[0].position, terminal.start))
+      || (originalPointsForLocks[originalPointsForLocks.length - 1].locked && !samePoint(originalPointsForLocks[originalPointsForLocks.length - 1].position, terminal.end))) {
+      return { ok: false, code: 'path-point-locked', message: `Route ${routeId} contains a locked path point` }
+    }
+    routedIds.add(routeId)
+    if (!connectionDirtyIds.has(route.id) && changedRooms.every(({ original, candidate }) => existingRouteRemainsValid(route, original, candidate, terminal.start, terminal.end))) continue
+    const routingDeck = workingRoutes === candidateDeck.routes
+      ? candidateDeck
+      : { ...candidateDeck, routes: workingRoutes }
+    const request = {
+      deck: routingDeck, route, start: terminal.start, end: terminal.end,
+    }
+    const intent = translatedRouteIds.has(route.id) ? translatedRouteIntent(request, terminals) : route
+    const intentRequest = intent === route ? request : { ...request, route: intent }
+    const reusedPath = reuseRoutePathWithMovedTerminals(
+      intentRequest,
+      geometry,
+      originalDocument.locks,
+      changedRooms,
+      !connectionDirtyIds.has(route.id),
+    )
+    const result = reusedPath === undefined
+      ? routeDirectCanonicalPathWithGeometry(intentRequest, geometry, originalDocument.locks)
+      : { ok: true as const, path: reusedPath }
+    if (!result.ok) return result
+    const originalPoints = new Map((originalDeck.routes.find(value => value.id === route.id)?.path.points ?? route.path.points).map(point => [point.id, point]))
+    const path = translatedRouteIds.has(route.id)
+      ? { ...result.path, points: result.path.points.map(point => ({ ...point, locked: originalPoints.get(point.id)?.locked ?? false })) }
+      : result.path
+    if (path !== route.path) {
+      const nextRoutes = [...workingRoutes]
+      nextRoutes[routeIndex] = { ...route, path }
+      workingRoutes = nextRoutes
+    }
+  }
+
+  const routedDeck = workingRoutes === candidateDeck.routes
+    ? candidateDeck
+    : { ...candidateDeck, routes: workingRoutes }
+  const connectionMutationRouteIds = new Set<StableId>()
   for (const routeId of dirtyRouteIds) {
     const routeIndex = workingRoutes.findIndex(route => route.id === routeId)
     const route = workingRoutes[routeIndex]
     const terminal = terminals.get(routeId)!
-    const routingDeck = workingRoutes === candidateDeck.routes
-      ? candidateDeck
-      : { ...candidateDeck, routes: workingRoutes }
-    const result = routeDirectCanonicalPathWithGeometry({
-      deck: routingDeck, route, start: terminal.start, end: terminal.end,
-    }, geometry, originalDocument.locks)
-    if (!result.ok) return result
-    if (result.path !== route.path) {
+    const startAnchor = remapCorridorAnchor(routedDeck, route, route.startAnchor, terminal.start, corridorSourceEndpoint(candidateDeck, route.startAnchor)?.endpoint)
+    if ('ok' in startAnchor) return startAnchor
+    const endAnchor = remapCorridorAnchor(routedDeck, route, route.endAnchor, terminal.end, corridorSourceEndpoint(candidateDeck, route.endAnchor)?.endpoint)
+    if ('ok' in endAnchor) return endAnchor
+    if (startAnchor !== route.startAnchor || endAnchor !== route.endAnchor) {
+      connectionMutationRouteIds.add(route.id)
+      if (startAnchor !== route.startAnchor && startAnchor.kind === 'corridorPoint') {
+        connectionMutationRouteIds.add(startAnchor.corridorId)
+      }
+      if (endAnchor !== route.endAnchor && endAnchor.kind === 'corridorPoint') {
+        connectionMutationRouteIds.add(endAnchor.corridorId)
+      }
       const nextRoutes = [...workingRoutes]
-      nextRoutes[routeIndex] = { ...route, path: result.path }
+      nextRoutes[routeIndex] = { ...route, startAnchor, endAnchor }
       workingRoutes = nextRoutes
     }
+  }
+  if (connectionMutationRouteIds.size > 0) {
+    const connectionMutationRoutes = candidateDeck.routes.filter(route =>
+      connectionMutationRouteIds.has(route.id)
+    )
+    const connectionLockFailure = routeLockFailure(
+      originalDocument,
+      candidateDeck,
+      connectionMutationRoutes,
+      new Set(['connections']),
+    )
+    if (connectionLockFailure !== undefined) return connectionLockFailure
   }
   return {
     ok: true,

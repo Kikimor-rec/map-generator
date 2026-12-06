@@ -7,12 +7,24 @@ import {
   type GenerationWorkerResponse,
 } from './generationProtocol'
 import { createGenerationRuntime } from './generationRuntime'
+import { generateMapAsync } from '../generators/generator'
+import { createCandidateAcceptanceSession } from '../persistence/generatedMapV2Acceptance'
+import { createWorkerProductionGenerationDependencies } from '../generation/productionGenerationDependencies'
 
 const workerScope = self as unknown as DedicatedWorkerGlobalScope
 const postMessage = (message: GenerationWorkerResponse): void => {
   workerScope.postMessage(message)
 }
-const runtime = createGenerationRuntime(postMessage)
+const runtime = createGenerationRuntime(postMessage, generateMapAsync, () => {
+  const session = createCandidateAcceptanceSession()
+  return {
+    dependencies: createWorkerProductionGenerationDependencies(
+      session,
+      () => new Date().toISOString(),
+    ),
+    resolve: session.resolve,
+  }
+})
 
 workerScope.onmessage = (event: MessageEvent<unknown>): void => {
   try {

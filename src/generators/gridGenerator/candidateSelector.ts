@@ -2,18 +2,19 @@
  * Deterministic best-of-N selection for the active grid generator.
  *
  * Structural and playability failures are hard gates. Candidates that pass
- * them are compared on three independent objectives and assigned Pareto
- * fronts. A balanced score is deliberately only a tie-break inside a front.
+ * them first retain as much of their room program as possible, then compare
+ * three independent objectives using Pareto fronts. A balanced score is
+ * deliberately only a tie-break inside a front.
  */
 
 import type {
   Archetype,
   CandidateSelectionObjectives,
   CandidateSelectionSummary,
-  LayoutConnectorEndpointAnchor,
-  MapJSON,
   SizeTier,
 } from '../types'
+import type { MapJSONV2, MapJSONV2RoomPortAnchor } from '../mapJsonV2'
+import type { ProductionGenerationDependencies } from '../productionGenerationDependencies'
 import { getPlayabilityThresholds } from './playabilityValidator'
 import { generateGridMapV2 } from './occupancyGenerator'
 import type { GridGeneratorOptions, GridGeneratorResult } from './index'
@@ -21,7 +22,7 @@ import type { GridGeneratorOptions, GridGeneratorResult } from './index'
 export type GridCandidateHardIssue =
   | 'GENERATION_FAILED'
   | 'MISSING_QUALITY_METRICS'
-  | 'PLAYABILITY_ERROR'
+  | 'V2_ACCEPTANCE_FAILED'
   | 'ROOMS_DISCONNECTED'
   | 'CRITICAL_ROOM_UNREACHABLE'
   | 'ISOLATED_ROOMS'
@@ -39,19 +40,21 @@ export type GridCandidateHardIssue =
 export interface GridCandidateInput {
   index: number
   seed: string
-  map?: MapJSON
+  map?: Readonly<MapJSONV2>
+  plannedRoomIds?: readonly string[]
   error?: string
 }
 
 export interface GridCandidateEvaluation {
   index: number
   seed: string
-  map?: MapJSON
+  map?: Readonly<MapJSONV2>
   hardPass: boolean
   hardIssues: GridCandidateHardIssue[]
   warnings: string[]
   objectives: CandidateSelectionObjectives
   balancedScore: number
+  roomProgramCoverage: number
   paretoRank: number
 }
 
@@ -115,11 +118,12 @@ export function evaluateGridCandidate(
   const hardIssues: GridCandidateHardIssue[] = []
 
   if (!input.map) {
-    hardIssues.push('GENERATION_FAILED')
+    hardIssues.push(input.error?.startsWith('V2_ACCEPTANCE_FAILED:')
+      ? 'V2_ACCEPTANCE_FAILED'
+      : 'GENERATION_FAILED')
   } else if (!hasRequiredMetrics(metrics)) {
     hardIssues.push('MISSING_QUALITY_METRICS')
   } else {
-    if (metrics.playabilityStatus === 'error') hardIssues.push('PLAYABILITY_ERROR')
     if ((metrics.connectedRoomPercent ?? 0) !== 100) hardIssues.push('ROOMS_DISCONNECTED')
     if ((metrics.criticalReachability ?? 0) !== 100) hardIssues.push('CRITICAL_ROOM_UNREACHABLE')
     if ((metrics.isolatedRooms ?? 1) !== 0) hardIssues.push('ISOLATED_ROOMS')
@@ -160,8 +164,15 @@ export function evaluateGridCandidate(
   if (Object.values(objectives).some(value => !Number.isFinite(value))) {
     hardIssues.push('NON_FINITE_OBJECTIVE')
   }
+  const placedIds = new Set(input.map?.decks.flatMap(deck => deck.rooms.map(room => room.id)))
+  const plannedIds = new Set(input.plannedRoomIds)
+  // Legacy callers without a program retain the original Pareto policy. The
+  // production generator always supplies its actual IDs, including on fallback.
+  const roomProgramCoverage = plannedIds.size === 0 ? 1
+    : [...plannedIds].filter(id => placedIds.has(id)).length / plannedIds.size
   const warnings = input.map
     ? uniqueSorted([
+        ...(roomProgramCoverage < 1 ? ['INCOMPLETE_ROOM_PROGRAM'] : []),
         ...(metrics?.playabilityViolationCodes ?? []),
         ...(metrics?.aestheticViolationCodes ?? []),
         ...(metrics?.facilityStructureViolationCodes ?? []),
@@ -169,7 +180,7 @@ export function evaluateGridCandidate(
       ])
     : uniqueSorted([input.error ?? 'GENERATION_FAILED'])
 
-  return {
+  return deepFreeze({
     index: input.index,
     seed: input.seed,
     map: input.map,
@@ -178,8 +189,9 @@ export function evaluateGridCandidate(
     warnings,
     objectives,
     balancedScore: calculateBalancedScore(objectives),
+    roomProgramCoverage,
     paretoRank: Number.MAX_SAFE_INTEGER,
-  }
+  }, new Set(), objectSet(input.map))
 }
 
 export function rankGridCandidates(
@@ -190,28 +202,33 @@ export function rankGridCandidates(
   const pass = assignParetoRanks(evaluated.filter(candidate => candidate.hardPass))
   const rejected = assignParetoRanks(evaluated.filter(candidate => !candidate.hardPass))
 
-  return [...pass, ...rejected].sort(compareCandidates)
+  const ranked = [...pass, ...rejected].sort(compareCandidates)
+  Object.freeze(ranked)
+  return ranked
 }
 
 export function generateBestGridMap(
-  options: GridGeneratorOptions = {},
-  candidateCount = getDefaultGridCandidateCount(options.sizeTier)
+  options: GridGeneratorOptions,
+  candidateCount: number,
+  dependencies: ProductionGenerationDependencies,
 ): BestGridMapResult {
   const safeCount = clampInteger(candidateCount, 1, 12)
   const masterSeed = String(options.seed ?? Date.now())
   const attempts: CandidateAttempt[] = []
 
   for (let index = 0; index < safeCount; index++) {
-    attempts.push(generateAttempt(options, masterSeed, safeCount, index))
+    const attempt = generateAttempt(options, masterSeed, safeCount, index, dependencies)
+    if (attempt !== null) attempts.push(attempt)
   }
 
-  return finalizeAttempts(options, masterSeed, safeCount, attempts)
+  return finalizeAttempts(options, masterSeed, safeCount, attempts, dependencies)
 }
 
 export async function generateBestGridMapAsync(
-  options: GridGeneratorOptions = {},
-  candidateCount = getDefaultGridCandidateCount(options.sizeTier),
-  hooks: CandidateGenerationHooks = {}
+  options: GridGeneratorOptions,
+  candidateCount: number,
+  hooks: CandidateGenerationHooks,
+  dependencies: ProductionGenerationDependencies,
 ): Promise<BestGridMapResult> {
   const safeCount = clampInteger(candidateCount, 1, 12)
   const masterSeed = String(options.seed ?? Date.now())
@@ -221,7 +238,16 @@ export async function generateBestGridMapAsync(
     if (hooks.signal?.aborted) {
       return cancelledResult(masterSeed, safeCount, attempts)
     }
-    attempts.push(generateAttempt(options, masterSeed, safeCount, index))
+    const attempt = generateAttempt(
+      options,
+      masterSeed,
+      safeCount,
+      index,
+      dependencies,
+      hooks.signal,
+    )
+    if (attempt === null) return cancelledResult(masterSeed, safeCount, attempts)
+    attempts.push(attempt)
     hooks.onCandidate?.(index + 1, safeCount)
     await yieldToEventLoop()
   }
@@ -229,7 +255,7 @@ export async function generateBestGridMapAsync(
   if (hooks.signal?.aborted) {
     return cancelledResult(masterSeed, safeCount, attempts)
   }
-  return finalizeAttempts(options, masterSeed, safeCount, attempts)
+  return finalizeAttempts(options, masterSeed, safeCount, attempts, dependencies, hooks.signal)
 }
 
 interface CandidateAttempt {
@@ -242,18 +268,32 @@ function generateAttempt(
   options: GridGeneratorOptions,
   masterSeed: string,
   count: number,
-  index: number
-): CandidateAttempt {
+  index: number,
+  dependencies: ProductionGenerationDependencies,
+  signal?: AbortSignal,
+): CandidateAttempt | null {
   const seed = count === 1
     ? masterSeed
     : deriveGridCandidateSeed(masterSeed, index)
+  const result = generateGridMapV2({
+    ...options,
+    seed,
+  }, dependencies)
+  if (signal?.aborted) return null
+  if (!result.success || !result.map) return { index, seed, result }
+  const accepted = dependencies.candidateAcceptance(result.map)
+  if (signal?.aborted) return null
   return {
     index,
     seed,
-    result: generateGridMapV2({
-      ...options,
-      seed,
-    }),
+    result: accepted.success
+      ? { ...result, map: accepted.payload }
+      : {
+          ...result,
+          success: false,
+          map: undefined,
+          error: `V2_ACCEPTANCE_FAILED: ${accepted.diagnostics.join('; ')}`,
+        },
   }
 }
 
@@ -261,13 +301,16 @@ function finalizeAttempts(
   options: GridGeneratorOptions,
   masterSeed: string,
   requestedCandidates: number,
-  attempts: CandidateAttempt[]
+  attempts: CandidateAttempt[],
+  dependencies: ProductionGenerationDependencies,
+  signal?: AbortSignal,
 ): BestGridMapResult {
   const rankedCandidates = rankGridCandidates(
     attempts.map(attempt => ({
       index: attempt.index,
       seed: attempt.seed,
       map: attempt.result.map,
+      plannedRoomIds: attempt.result.plannedRoomIds,
       error: attempt.result.error,
     })),
     {
@@ -281,22 +324,41 @@ function finalizeAttempts(
   const selectedAttempt = attempts.find(attempt => attempt.index === selected?.index)
 
   if (!selected || !selected.hardPass || !selectedAttempt || !selectedAttempt.result.map) {
-    return {
+    return freezeBestGridMapResult({
       success: false,
       error: `NO_VALID_CANDIDATE: ${summarizeRejections(rankedCandidates)}`,
       timing: sumTimings(attempts.map(attempt => attempt.result)),
-      selection: { summary, rankedCandidates },
-    }
+      selection: freezeSelection(summary, rankedCandidates),
+    })
   }
 
   const timing = sumTimings(attempts.map(attempt => attempt.result))
-  selectedAttempt.result.map.meta.candidateSelection = summary
-
-  return {
-    ...selectedAttempt.result,
-    timing,
-    selection: { summary, rankedCandidates },
+  if (signal?.aborted) return cancelledResult(masterSeed, requestedCandidates, attempts)
+  const finalizedSource: MapJSONV2 = {
+    ...selectedAttempt.result.map,
+    meta: {
+      ...selectedAttempt.result.map.meta,
+      candidateSelection: structuredClone(summary),
+    },
   }
+  const finalized = dependencies.candidateAcceptance(finalizedSource)
+  if (signal?.aborted) return cancelledResult(masterSeed, requestedCandidates, attempts)
+  if (!finalized.success) {
+    return freezeBestGridMapResult({
+      success: false,
+      error: `V2_ACCEPTANCE_FAILED: ${finalized.diagnostics.join('; ')}`,
+      timing,
+      selection: freezeSelection(summary, rankedCandidates),
+    })
+  }
+
+  const { map: _candidateMap, ...selectedEvidence } = selectedAttempt.result
+  return freezeBestGridMapResult({
+    ...structuredClone(selectedEvidence),
+    map: finalized.payload,
+    timing,
+    selection: freezeSelection(summary, rankedCandidates),
+  })
 }
 
 function cancelledResult(
@@ -308,25 +370,25 @@ function cancelledResult(
     index: attempt.index,
     seed: attempt.seed,
     map: attempt.result.map,
+    plannedRoomIds: attempt.result.plannedRoomIds,
     error: attempt.result.error,
   })))
-  return {
+  return freezeBestGridMapResult({
     success: false,
     error: 'CANCELLED',
     timing: sumTimings(attempts.map(attempt => attempt.result)),
-    selection: {
-      summary: buildSelectionSummary(masterSeed, requestedCandidates, rankedCandidates),
+    selection: freezeSelection(
+      buildSelectionSummary(masterSeed, requestedCandidates, rankedCandidates),
       rankedCandidates,
-    },
-  }
+    ),
+  })
 }
 
 function hasRequiredMetrics(
-  metrics: MapJSON['meta']['ttrpgMetrics'] | undefined
-): metrics is MapJSON['meta']['ttrpgMetrics'] {
+  metrics: MapJSONV2['meta']['ttrpgMetrics'] | undefined
+): metrics is MapJSONV2['meta']['ttrpgMetrics'] {
   return Boolean(
     metrics &&
-    metrics.playabilityStatus &&
     metrics.connectedRoomPercent !== undefined &&
     metrics.criticalReachability !== undefined &&
     metrics.isolatedRooms !== undefined &&
@@ -344,7 +406,7 @@ function hasRequiredMetrics(
 }
 
 function calculateObjectives(
-  metrics: MapJSON['meta']['ttrpgMetrics'],
+  metrics: MapJSONV2['meta']['ttrpgMetrics'],
   archetype: Archetype,
   sizeTier: SizeTier,
   loopiness = 0.5
@@ -397,16 +459,19 @@ function calculateBalancedScore(objectives: CandidateSelectionObjectives): numbe
 
 function assignParetoRanks(candidates: GridCandidateEvaluation[]): GridCandidateEvaluation[] {
   const remaining = [...candidates]
+  const ranked = new Map<GridCandidateEvaluation, GridCandidateEvaluation>()
   let rank = 0
   while (remaining.length > 0) {
     const front = remaining.filter(candidate =>
       !remaining.some(other => other !== candidate && dominates(other, candidate))
     )
-    for (const candidate of front) candidate.paretoRank = rank
+    for (const candidate of front) {
+      ranked.set(candidate, Object.freeze({ ...candidate, paretoRank: rank }))
+    }
     for (const candidate of front) remaining.splice(remaining.indexOf(candidate), 1)
     rank++
   }
-  return candidates
+  return candidates.map(candidate => ranked.get(candidate)!)
 }
 
 function dominates(a: GridCandidateEvaluation, b: GridCandidateEvaluation): boolean {
@@ -421,6 +486,9 @@ function compareCandidates(a: GridCandidateEvaluation, b: GridCandidateEvaluatio
   if (!a.hardPass && a.hardIssues.length !== b.hardIssues.length) {
     return a.hardIssues.length - b.hardIssues.length
   }
+  if (a.hardPass && a.roomProgramCoverage !== b.roomProgramCoverage) {
+    return b.roomProgramCoverage - a.roomProgramCoverage
+  }
   if (a.paretoRank !== b.paretoRank) return a.paretoRank - b.paretoRank
   if (a.balancedScore !== b.balancedScore) return b.balancedScore - a.balancedScore
   return a.index - b.index
@@ -433,7 +501,7 @@ function buildSelectionSummary(
 ): CandidateSelectionSummary {
   const selected = rankedCandidates[0]
   const passedCandidates = rankedCandidates.filter(candidate => candidate.hardPass).length
-  return {
+  return deepFreeze({
     schemaVersion: 2,
     evaluatorVersion: 'grid-candidate-v2',
     masterSeed,
@@ -445,7 +513,7 @@ function buildSelectionSummary(
     selectedIndex: selected?.index ?? -1,
     paretoRank: selected?.paretoRank ?? 0,
     balancedScore: selected?.balancedScore ?? 0,
-    objectives: selected?.objectives ?? zeroObjectives(),
+    objectives: selected ? { ...selected.objectives } : zeroObjectives(),
     reasonCodes: selected
       ? uniqueSorted([
           selected.hardPass ? 'HARD_GATES_PASSED' : 'NO_VALID_CANDIDATE',
@@ -453,22 +521,48 @@ function buildSelectionSummary(
           ...selected.warnings,
         ])
       : ['NO_VALID_CANDIDATE'],
-  }
+  })
 }
 
-function validateConnectorStructure(map: MapJSON): GridCandidateHardIssue[] {
+function freezeSelection(
+  summary: CandidateSelectionSummary,
+  rankedCandidates: GridCandidateEvaluation[],
+): BestGridMapResult['selection'] {
+  const selection = {
+    summary: structuredClone(summary),
+    rankedCandidates: rankedCandidates.map(candidate => ({
+      ...candidate,
+      hardIssues: [...candidate.hardIssues],
+      warnings: [...candidate.warnings],
+      objectives: { ...candidate.objectives },
+    })),
+  }
+  return deepFreeze(selection, new Set(), objectSet(
+    ...selection.rankedCandidates.map(candidate => candidate.map),
+  ))
+}
+
+function freezeBestGridMapResult(result: BestGridMapResult): BestGridMapResult {
+  return deepFreeze(result, new Set(), objectSet(
+    result.map,
+    ...result.selection.rankedCandidates.map(candidate => candidate.map),
+  ))
+}
+
+function validateConnectorStructure(map: Readonly<MapJSONV2>): GridCandidateHardIssue[] {
   let invalidGeometry = false
   let brokenAnchor = false
   for (const deck of map.decks) {
     const rooms = new Map(deck.rooms.map(room => [room.id, room]))
-    for (const connector of deck.connectors) {
+    for (const connector of deck.routes) {
       if (
-        connector.path.length < 2 ||
-        connector.path.some(point => !Number.isFinite(point.x) || !Number.isFinite(point.y))
+        connector.path.points.length < 2 ||
+        connector.path.points.some(point =>
+          !Number.isFinite(point.position.x) || !Number.isFinite(point.position.y))
       ) invalidGeometry = true
-      for (let index = 1; index < connector.path.length; index++) {
-        const previous = connector.path[index - 1]
-        const current = connector.path[index]
+      for (let index = 1; index < connector.path.points.length; index++) {
+        const previous = connector.path.points[index - 1].position
+        const current = connector.path.points[index].position
         if (previous.x !== current.x && previous.y !== current.y) invalidGeometry = true
       }
       for (const anchor of [connector.startAnchor, connector.endAnchor]) {
@@ -483,17 +577,14 @@ function validateConnectorStructure(map: MapJSON): GridCandidateHardIssue[] {
 }
 
 function roomPortAnchorExists(
-  anchor: Extract<LayoutConnectorEndpointAnchor, { kind: 'roomPort' }>,
-  rooms: Map<string, MapJSON['decks'][number]['rooms'][number]>
+  anchor: MapJSONV2RoomPortAnchor,
+  rooms: Map<string, MapJSONV2['decks'][number]['rooms'][number]>
 ): boolean {
   const room = rooms.get(anchor.roomId)
   const port = room?.ports.find(candidate => candidate.id === anchor.portId)
   return Boolean(
     port &&
-    Number.isFinite(anchor.position.x) &&
-    Number.isFinite(anchor.position.y) &&
-    port.x === anchor.position.x &&
-    port.y === anchor.position.y
+    port.routeIds.length > 0
   )
 }
 
@@ -574,4 +665,21 @@ function round(value: number): number {
 
 function yieldToEventLoop(): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, 0))
+}
+
+function deepFreeze<T>(
+  value: T,
+  seen = new Set<object>(),
+  excluded = new Set<object>(),
+): T {
+  if (value && typeof value === 'object' && !excluded.has(value) && !seen.has(value)) {
+    seen.add(value)
+    for (const child of Object.values(value)) deepFreeze(child, seen, excluded)
+    Object.freeze(value)
+  }
+  return value
+}
+
+function objectSet(...values: unknown[]): Set<object> {
+  return new Set(values.filter(value => value && typeof value === 'object') as object[])
 }

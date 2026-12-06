@@ -1,3 +1,4 @@
+import { polygonPortPosition, type PolygonWallBoundary } from './roomPortGeometry'
 import type { IntPoint, MultiPolygon, Polygon, Ring } from '../geometry/types'
 import {
   geometryUnits,
@@ -96,6 +97,8 @@ export interface RoomPort {
   readonly mode: PortMode
   readonly routeIds: readonly StableId[]
   readonly doorId?: StableId
+  /** Editor envelope v5: the actual polygon wall; offset follows its vertex order. */
+  readonly boundary?: PolygonWallBoundary
 }
 
 export interface Room {
@@ -459,6 +462,20 @@ function normalizeRoomGeometry(value: RoomGeometry): RoomGeometry {
   }
 }
 
+function normalizeRoomGeometryWithPorts(room: RoomContent): RoomGeometry {
+  const geometry = normalizeRoomGeometry(room.geometry)
+  if (room.geometry.kind === 'polygon' && geometry.kind === 'polygon' && room.ports.some(port => port.boundary !== undefined)) {
+    const edges = room.geometry.geometry.polygons.reduce((sum,p)=>sum+p.outer.length+(p.holes ?? []).reduce((n,ring)=>n+ring.length,0),0)
+    if (edges > 2048 || edges * room.ports.length > 262144) throw new RangeError('Polygon wall anchors exceed the interactive geometry budget')
+    if (room.ports.some(port=>port.boundary === undefined)) throw new TypeError('Polygon walls cannot mix explicit and legacy ports')
+    for (let i=0;i<room.geometry.geometry.polygons.length;i++) {
+      const source=room.geometry.geometry.polygons[i], target=geometry.geometry.polygons[i]
+      if (source.outer.length !== target.outer.length || (source.holes ?? []).some((ring,index)=>ring.length !== target.holes![index].length)) throw new TypeError('Explicit wall anchors require canonical open rings without duplicate vertices')
+    }
+  }
+  return geometry
+}
+
 function normalizeDeck(content: MapDeckContent, archetype: MapArchetype): MapDeck {
   if (content.facilityEnvelope.archetype !== archetype) {
     throw new TypeError('Envelope archetype does not match document archetype')
@@ -468,12 +485,13 @@ function normalizeDeck(content: MapDeckContent, archetype: MapArchetype): MapDec
     id: stableId(room.id),
     type: semantic(room.type, 'Room type'),
     name: semantic(room.name, 'Room name'),
-    geometry: normalizeRoomGeometry(room.geometry),
+    geometry: normalizeRoomGeometryWithPorts(room),
     ports: room.ports.map(port => ({
       id: stableId(port.id),
       side: port.side,
       offset: normalizedOffset(port.offset, 'Port offset'),
       mode: port.mode,
+      ...(port.boundary === undefined ? {} : { boundary: { polygonIndex: port.boundary.polygonIndex, edgeIndex: port.boundary.edgeIndex, ...(port.boundary.holeIndex === undefined ? {} : { holeIndex: port.boundary.holeIndex }) } }),
       routeIds: ids(port.routeIds, 'Port route ids'),
       ...(port.doorId === undefined ? {} : { doorId: stableId(port.doorId) }),
     })),
@@ -685,6 +703,7 @@ function validateDeck(deck: MapDeck): void {
       throw new TypeError(`Room ${room.id} has a dangling zone reference`)
     }
     for (const port of room.ports) {
+      if (port.boundary !== undefined) getRoomPortPosition(room.geometry, port)
       if (port.doorId !== undefined) {
         const door = doors.get(port.doorId)
         if (!door || door.roomId !== room.id || door.portId !== port.id) {
@@ -708,7 +727,7 @@ function validateDeck(deck: MapDeck): void {
     }
     for (const routeId of door.routeIds) {
       const route = routes.get(routeId)
-      if (!route || !routeUsesDoor(route, door.roomId, door.id)) {
+      if (!route || !routeUsesPort(route, door.roomId, door.portId, door.id)) {
         throw new TypeError(`Door ${door.id} has a non-reciprocal route link`)
       }
     }
@@ -801,12 +820,6 @@ function routeUsesPort(
   )
 }
 
-function routeUsesDoor(route: Route, roomId: StableId, doorId: StableId): boolean {
-  return [route.startAnchor, route.endAnchor].some(
-    anchor => anchor.kind === 'door' && anchor.roomId === roomId && anchor.doorId === doorId
-  )
-}
-
 function routeUsesJunction(route: Route, junctionId: StableId): boolean {
   return [route.startAnchor, route.endAnchor].some(
     anchor => anchor.kind === 'junction' && anchor.junctionId === junctionId
@@ -840,7 +853,7 @@ function validateAnchor(
     if (!room || !port || !includesId(port.routeIds, owner.id)) {
       throw new TypeError(`Route ${owner.id} has a dangling or non-reciprocal roomPort anchor`)
     }
-    if (room.geometry.kind === 'rect') {
+    if (room.geometry.kind === 'rect' || port.boundary !== undefined) {
       assertAnchorPosition(owner, endpoint, getRoomPortPosition(room.geometry, port))
     }
     return
@@ -858,7 +871,7 @@ function validateAnchor(
       throw new TypeError(`Route ${owner.id} has a dangling or non-reciprocal door anchor`)
     }
     const room = rooms.get(anchor.roomId)!
-    if (room.geometry.kind === 'rect') {
+    if (room.geometry.kind === 'rect' || port.boundary !== undefined) {
       assertAnchorPosition(owner, endpoint, getRoomPortPosition(room.geometry, port))
     }
     return
@@ -891,9 +904,11 @@ function validateAnchor(
 }
 
 export function getRoomPortPosition(
-  geometry: RectRoomGeometry,
+  geometry: RoomGeometry,
   port: RoomPort
 ): IntPoint {
+  if (geometry.kind === 'polygon') return polygonPortPosition(geometry, port)
+  if (port.boundary !== undefined) throw new TypeError('Rectangular ports cannot contain a polygon boundary')
   switch (port.side) {
     case 'north':
       return { x: geometry.x + geometry.width * port.offset, y: geometry.y }

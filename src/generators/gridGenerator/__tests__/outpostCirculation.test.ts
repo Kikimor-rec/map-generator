@@ -70,6 +70,28 @@ function corridorReachable(canvas: GridCanvas, start: { x: number; y: number }):
   return visited
 }
 
+function directionChanges(points: readonly { x: number; y: number }[]): number {
+  let turns = 0
+  for (let index = 2; index < points.length; index += 1) {
+    const [a, b, c] = points.slice(index - 2, index + 1)
+    if (b.x - a.x !== c.x - b.x || b.y - a.y !== c.y - b.y) turns++
+  }
+  return turns
+}
+
+function sideAdjacentPointCount(
+  left: readonly { x: number; y: number }[],
+  right: readonly { x: number; y: number }[],
+): number {
+  const rightPoints = new Set(right.map(point => `${point.x},${point.y}`))
+  return left.reduce((count, point) => count + [
+    `${point.x - 1},${point.y}`,
+    `${point.x + 1},${point.y}`,
+    `${point.x},${point.y - 1}`,
+    `${point.x},${point.y + 1}`,
+  ].filter(key => rightPoints.has(key)).length, 0)
+}
+
 describe('clustered outpost hull metadata', () => {
   it('returns stable module and link metadata without changing the default hull', () => {
     const first = createClusteredHull()
@@ -136,6 +158,33 @@ describe('carveOutpostCirculation', () => {
         `${module.id} is disconnected from ${hub.id}`
       ).toBe(true)
     }
+  })
+
+  it('keeps primary bridges to one bend and loop bridges to two', () => {
+    const { canvas, layout } = createClusteredHull(1)
+    const runs = carveOutpostCirculation(canvas, layout)
+    for (const run of runs) {
+      expect(directionChanges(run.points), run.id).toBeLessThanOrEqual(
+        run.kind === 'loop' ? 2 : 1,
+      )
+    }
+  })
+
+  it('routes the MD research loop around an adjacent primary stripe', () => {
+    const canvas = createCanvasCustom(40, 32, 'outpost', 'md')
+    const layout = carveHull(
+      canvas,
+      getDefaultHullConfig('outpost', 'research'),
+      createRNG('PROTOTYPE-OUTPOST-20260927::17nd7x3'),
+      { loopiness: 0.5 },
+    )!
+    const runs = carveOutpostCirculation(canvas, layout)
+    const primary = runs.find(run => run.id === 'outpost-primary-0-4')!
+    const loop = runs.find(run => run.id === 'outpost-loop-4-5')!
+
+    expect(directionChanges(primary.points)).toBeLessThanOrEqual(1)
+    expect(directionChanges(loop.points)).toBeLessThanOrEqual(2)
+    expect(sideAdjacentPointCount(loop.points, primary.points)).toBeLessThan(3)
   })
 
   it('rejects a link through VOID before mutating the canvas', () => {

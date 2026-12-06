@@ -134,7 +134,12 @@ function cloneLock(lock: MapLock): LockContent {
 }
 
 export function migrateMapDocumentV2ToV3(document: MapDocumentV2): MapDocumentV3 {
+  const vertical = (document as MapDocumentV2 & {verticalConnections?:unknown}).verticalConnections
+  if (vertical !== undefined && (!Array.isArray(vertical) || vertical.length)) throw new TypeError('Editor vertical connections cannot migrate to the legacy V3 contract')
   const decks = document.decks
+  if (decks.some(deck => deck.rooms.some(room => room.ports.some(port => port.boundary !== undefined)))) {
+    throw new TypeError('Editor polygon wall ports cannot migrate to the legacy V3 wall contract')
+  }
   if (decks.length > FACILITY_VALIDATOR_V1.maxDecks) {
     throw new TypeError(
       `facility-validator-cardinality-budget: document has more than ${FACILITY_VALIDATOR_V1.maxDecks} decks`,

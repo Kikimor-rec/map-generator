@@ -1,6 +1,6 @@
 
 import { generateMap } from '../src/generators/generator';
-import { GenerationRequest } from '../src/generators/types';
+import { createStrictTestProductionGenerationDependencies } from '../src/testing/productionGenerationDependencies';
 
 const variants = [
     { type: 'freighter', loops: 0.8 },
@@ -22,15 +22,15 @@ variants.forEach(v => {
 
     try {
         const startTime = Date.now();
-        const result = generateMap(request);
+        const result = generateMap(request, createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z'));
         const endTime = Date.now();
 
         console.log(`Generation took ${endTime - startTime}ms`);
-        if (result.success) {
+        if (result.success && result.map) {
             const deck = result.map.decks[0];
-            console.log(`Success! Rooms: ${deck.rooms.length}, Connectors: ${deck.connectors.length}`);
+            console.log(`Success! Rooms: ${deck.rooms.length}, Routes: ${deck.routes.length}`);
             // Count room types to verify valid program
-            const types = deck.rooms.map(r => r.roomType);
+            const types = deck.rooms.map(r => r.type);
             console.log(`Types: ${types.slice(0, 5).join(', ')}...`);
         } else {
             console.error("Failed:", result.issues);

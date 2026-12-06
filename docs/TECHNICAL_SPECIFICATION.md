@@ -4,6 +4,84 @@
 
 Создать удобный интерактивный инструмент, позволяющий ГМам и дизайнерам быстро генерировать и редактировать планы космических кораблей, станций и баз с реалистичной планировкой, поддерживающий богатую библиотеку sci-fi объектов, кастомизацию и экспорт для различных нужд.
 
+Текущее canonical редактирование: поддержан смешанный выбор комнат, коридоров,
+дверей, развилок, мебели и текстовых меток. Комнаты, коридоры, развилки и метки
+перемещаются одной атомарной операцией; связанные двери/коридоры следуют за комнатами.
+Самостоятельные коридоры и развилки перемещаются мышью или стрелками.
+При переносе коридора свободные концы следуют за путём, а подключения к комнатам,
+дверям и неподвижным развилкам сохраняются: подходы перестраиваются и могут
+получать изгибы. Перенос развилки обновляет подключённые концы один раз;
+зависимые привязки к коридорам обновляются транзитивно. Locks, полная ширина/
+зазоры, корпус и шахты проверяются до применения. Циклы концов и прямой перенос
+целого цикла внутренних привязок поддержаны; деформация последнего требует
+ручной правки пути и отклоняется без изменения проекта.
+Выбор не сохраняется в JSON и не
+создаёт Undo-записей. Duplicate копирует прямоугольные комнаты и polygon-комнаты с точными wall anchors и дверями, с привязанными метками,
+заметками и внутренними связями; отдельные коридоры и метки копируются независимо.
+Кнопка и Ctrl/Cmd+D ищут свободное место; доступно явное смещение в клетках.
+Копия получает новые ID, сохраняет приватность и слои; locks и Undo/Redo атомарны.
+Canonical буфер обмена реализован: Ctrl/Cmd+C/X/V и Copy/Cut/Paste используют
+системный clipboard с переносимым JSON-фрагментом. Вставка — щелчок по сетке,
+отмена Escape, одна операция Undo; сохраняются мебель, порты, группы, подписи и
+заметки ГМ. Вырезание происходит после успешного копирования и не допускает
+каскадного удаления объектов вне фрагмента. При смене карты/палубы/выбора во время
+записи источник не удаляется. Polygon-комнаты с точными wall anchors переносятся с формой,
+отверстиями и дверями; отдельные pressure-переборки по-прежнему требуют правки
+топологии; [приёмка буфера](qa/prototype/clipboard/README.md).
+Удаление камеры-шлюза теперь удаляет её полный interlock и все люки, включая
+люки соседнего владельца. Соседние комнаты сохраняются; подходящие коридоры
+получают свободные концы в прежних координатах, сохраняя путь/ID/ветки.
+Удаляются привязанное содержимое и только затронутые неиспользуемые pressure
+отсеки; outside, общие и используемые отсеки сохраняются. Properties объясняет
+объём операции; от люка можно перейти к камере. Delete и кнопка используют одну
+атомарную команду, все locks и Undo/Redo/Save/Open/reload проверены.
+Cut полной сборки удаляет захваченные внутренние коридоры, сохраняя внешние.
+При люках соседнего владельца Cut требует явно выбрать всех копируемых владельцев;
+он не вырезает соседние комнаты автоматически. Вставка в сохранённый коридор
+отклоняется как пересечение; pressure-подключение/магнитная стыковка остаются открытыми.
+[Приёмка удаления шлюзов](qa/prototype/airlock-deletion/README.md).
+Именованные постоянные группы реализованы: выбор/переключение всей группы,
+Group/Ungroup, переименование, отдельная правка участников, полное копирование с
+новыми ID, удаление с очисткой ссылок, история и Save/Open/autosave в envelope v4.
+Группы не заменяют механическую топологию и не снимают locks. Вложенные группы
+не поддержаны. Смешанные группы с polygon-комнатами и точными wall anchors перемещаются и
+копируются атомарно: сохраняются отверстия, мебель и заметки. Проверяются точные
+пересечения, корпус, шахты и затронутые коридоры. Привязки к диагональным стенам, поворот и
+масштабирование связей остаются открытыми.
+[Приёмка переноса связей](qa/prototype/connection-moves/README.md).
+[Приёмка сложных комнат](qa/prototype/polygon-rooms/README.md); [приёмка групп](qa/prototype/groups/README.md),
+[выделение](qa/prototype/selection/README.md), [дублирование](qa/prototype/duplication/README.md).
+
+Контуры комнат редактируются через Room shape в Properties: выбор края/компонента/
+двора, перенос углов и краёв мышью или стрелками, координаты, split/remove corner,
+выступ, создание и удаление внутреннего двора. Прямоугольная комната становится
+polygon после правки контура; неизменённые координаты не меняют тип и историю.
+Мебель и подписи остаются на мировых координатах; локальные room pins пересчитываются
+при смене начала bounds. Невалидная форма, пересечение комнат/шахт, выход за корпус,
+вырезание мебели, locks и невозможный reroute отклоняют всю операцию. Бюджет учитывает
+исходный/новый контуры и точки всех маршрутов до интерактивного сканирования.
+Комнаты с дверями и коридорами теперь поддерживают правку формы: порт получает
+точную привязку к компоненту/двору/краю, сторона проверяется по наружной нормали.
+Перенос дверной стены сохраняет долю вдоль края и перестраивает коридор; split
+другой стены сохраняет мировое положение двери и меняет индекс. Удалённая стена,
+дверь на углу, недостаточная длина проёма, locks или невозможный reroute отклоняют
+всю операцию. Door tool выбирает реальный край, включая выемки и дворы; Properties
+показывает эти края. Copy/Paste, Duplicate, пресеты и shared export сохраняют двери.
+Новые привязки сохраняются только в строгом editor envelope v5; raw V2/старые
+конверты и миграция в текущий V3 отклоняют их без потери данных. Старые polygon
+порты без описания края и двери на диагональных стенах остаются защищены.
+[Приёмка polygon-дверей](qa/prototype/polygon-doors/README.md).
+[Приёмка формы](qa/prototype/room-outline/README.md),
+[исследование контракта портов](research/polygon-room-wall-ports.md).
+
+Контур корпуса редактируется инструментом Hull (B): выбор края, движение края и
+углов, координаты, разделение/удаление угла и выступ наружу. Содержимое остаётся
+на месте; комнаты, ширина/зазоры коридоров, отверстия и наружные люки проверяются
+до применения. Поддержаны диагональные и составные внешние контуры; отверстия
+сохраняются, но отдельного инструмента их создания пока нет. Планировочные зоны
+сохраняют геометрию и могут оказаться за суженным корпусом. Атомарные locks,
+Undo/Redo и сохранение проверены; [приёмка корпуса](qa/prototype/hull/README.md).
+
 ---
 
 ## 1. Соединение комнат коридорами
@@ -120,6 +198,47 @@
 - Привязка к сетке
 - Совместимость стыковочных узлов
 
+Текущее состояние: комнаты и группы сохраняются в My presets (IndexedDB),
+ищутся по имени и вставляются щелчком по сетке или по координатам. Строгий
+JSON-пресет v1 переносит мебель, подписи, приватные заметки, группы, порты и
+внутренние связи с новыми ID. Порты внешних связей сохраняются, сами связи
+отсоединяются; ссылки заметок на комнаты вне пресета заменяются названием.
+Приватность, настройки слоёв и защита участников сохраняются; вставка,
+Undo/Redo и Save/Open/reload атомарны. Импорт добавляет отдельный пресет,
+JSON доступен как файл и текст. Есть шесть готовых модулей с мебелью:
+шлюз5×5 (внутренний interlock), генераторная, мостик, столовая, каюта и турболифт
+на две палубы с дверями и связанными площадками.
+Polygon-пресеты без портов сохраняют точную форму, отверстия и привязки.
+Выбор площадки вертикального перехода захватывает всю шахту и её содержимое.
+Copy/Paste, Duplicate и My presets сохраняют все этажи, группы, приватность,
+слои и межэтажные ссылки заметок. Строгий preset v2 задаёт anchorDeckId; v1
+сохраняет совместимость. Активный этаж соответствует скопированной точке привязки,
+остальные физические уровни сохраняют относительное смещение. Единственный этаж
+с нужным уровнем переиспользуется; недостающие наследуют корпус/шахты целевого.
+Все проверки и создание этажей входят в одну операцию Undo. Блокировка или
+препятствие на любом этаже отклоняет всю вставку. Многоэтажный Cut захватывает
+всю шахту с содержимым и удаляет её одной Undo-операцией после успешной записи
+в clipboard. Внешние подходы отсоединяются на прежних координатах и сохраняют
+геометрию/ID; внутренние освобождённые junction удаляются с проверкой locks.
+Любая блокировка на затронутом этаже отклоняет Cut до записи; изменение карты
+или selection во время записи сохраняет источник. Палубы остаются на месте.
+Скрытые/locked автоматические подписи переносятся в отдельные custom label-слои
+с room membership и не меняют старые подписи целевой карты. Такие memberships
+задают подписи комнаты независимо от геометрии; прежний стандартный Labels
+сохраняет общее поведение для комнат без scoped membership. Переназначение
+структурного слоя комнаты не удаляет её scoped подписи.
+Магнитная стыковка выбирает ближайшие противоположно направленные свободные
+видимые порты в радиусе16px. Вставка вместе с двухклеточным соединителем — одна
+Undo-операция. Свободный конец существующего коридора подключается без изменения
+пути, ID и веток; невалидный сохранённый путь отклоняет вставку. Предпросмотр
+показывает контур, порты и результат общей проверки всех этажей. Checkbox и Alt
+отключают автоподключение; обычная сетка1024U, стыковка допускает512U.
+Pressure/interlock/exterior-порты требуют отдельного явного подключения;
+автоповорот и создание новых портов остаются открытыми.
+[Стыковка](qa/prototype/preset-docking/README.md), [Приёмка](qa/prototype/presets/README.md),
+[многопалубные конструкции](qa/prototype/multi-deck-assemblies/README.md),
+[многоэтажный Cut](qa/prototype/whole-shaft-cut/README.md).
+
 ---
 
 ## 4. Кастомизация цветов и тем оформления
@@ -232,6 +351,30 @@
 
 ## 7. Генерация интерьера (авто-обстановка)
 
+Canonical status — 2026-10-02: ручная обстановка реализована. Object (O) предлагает
+17 существующих схем мебели/оборудования; доступны размещение, drag/стрелки,
+координаты центра, размеры, поворот 0–359°, имя, привязка к комнате, GM/player
+visibility и locks. Привязанные объекты перемещаются/копируются/удаляются вместе
+с комнатой; препятствия, границы и подходы к дверям проверяются атомарно.
+Canvas и SVG/PNG/PDF используют общие векторные символы и порядок слоёв.
+Данные редактора сохраняются в editor-project envelope v3; строгий генераторный
+MapDocumentV2 и прежние файлы без объектов сохраняют свой контракт.
+Автоматическое заполнение реализовано для поддерживаемой геометрии: тип и площадь
+комнаты, три seeded-варианта, мебель у стен и кресла рядом с рабочими местами,
+связные проходы между дверными подходами и доступ к каждому предмету. Fill и
+Regenerate работают с выбранными комнатами или палубой. Ручные правки сохраняются;
+заменяются только нетронутые generated Props. Locks отклоняют операцию атомарно,
+недостаток места оставляет прежнее содержимое. Session-only opt-in заполняет новые
+комнаты и применяемые карты; Open не меняет загруженную обстановку. Генерация вместе
+с созданием комнаты/карты занимает одну запись истории.
+
+Точная форма подхода к двери polygon-room отсутствует в V2: такие комнаты
+консервативно не принимают Props при наличии порта. Circulation grid ограничена
+4096 клетками; общий бюджет работы и лимиты объектов ограничивают сложные карты.
+Библиотека пока не содержит все примеры категорий ниже. Полное ТЗ остаётся открытым.
+[Ручная обстановка](qa/prototype/props/README.md),
+[автоматическая обстановка и ограничения](qa/prototype/interiors/README.md).
+
 ### 7.1 Категории объектов
 | Категория | Примеры | Привязка к типам |
 |-----------|---------|------------------|
@@ -255,7 +398,7 @@
 - Возможность перегенерации
 
 ### 7.4 Опции
-- [ ] Автоматически заполнять новые комнаты
+- [x] Автоматически заполнять новые комнаты (опция текущей сессии)
 - Ручной триггер генерации интерьера
 - Отдельный слой для объектов интерьера
 
@@ -310,10 +453,55 @@
 - Связь через лифты/лестницы
 - Синхронизация между палубами
 
+Canonical управление палубами реализовано: Add deck создаёт пустую палубу с
+корпусом и шахтами исходной, новыми ID и стандартными слоями. Deck settings меняет
+имя, физический целый уровень и отдельный порядок вкладок. Удаление содержимого
+атомарно и поддерживает Undo/Redo; locks защищают палубу, последний этаж удалить
+нельзя. Save/Open/autosave сохраняют все этажи без новой версии схемы; выделение и
+hover не переходят на совпавшие ID другой палубы. Новое создание ограничено 16
+палубами и различными уровнями; старые файлы не ограничиваются задним числом.
+[Приёмка управления палубами](qa/prototype/decks/README.md).
+
+Вертикальные переходы реализованы для прямоугольных площадок: лифт, лестница и
+сервисная шахта, 2–16 остановок на разных физических уровнях. Можно использовать
+существующую комнату или создать две площадки через + Transition, затем добавить
+этажи и перейти к нужной остановке. Геометрия шахты совпадает на всех этажах;
+перенос/изменение размера синхронно перестраивает подходы коридоров. Locks,
+препятствия и мебель на любом затронутом этаже защищают всю операцию. Удаление
+связи оставляет комнаты; удаление комнаты/палубы убирает только её остановки.
+Символы находятся на основном слое, текст — на Labels. Restricted отмечает
+ограниченный доступ; GM-only скрывает символ из player export, но не площадку.
+Project envelope v6 сохраняет связи; предыдущие envelopes и raw V2 не менялись.
+Частичное низкоуровневое копирование площадки защищено от потери связи; публичные
+Copy/Paste, Duplicate и пресеты переносят шахту целиком. Генератор поддерживает
+Decks Auto/1–16: общий room program распределяется по назначению, корпус и
+площадки лифта/сервисной шахты согласованы на всех этажах. Каждый этаж проходит
+физическую проверку связности; требуется настоящий внешний вход. Предпросмотр
+и галерея позволяют осмотреть все палубы доApply. Save/Open/reload сохраняют
+вертикальные связи; обычная однопалубная генерация сохраняет совместимость.
+Многоэтажный Cut реализован отдельным этапом с сохранением внешних подходов.
+[Приёмка генерации](qa/prototype/automatic-multi-deck/README.md).
+[Приёмка переходов](qa/prototype/vertical-connections/README.md).
+
 ### 9.3 Управление слоями
 - Переключение видимости
 - Блокировка слоя
 - Выбор слоёв при экспорте
+
+Canonical layer management (2026-10-02): New/Generate create Background, Corridors,
+Rooms, Props/Icons, Labels, GM Notes, Networks and Overlays. Existing Open/autosave
+preserves exact memberships; explicit Organize layers is atomic and undoable.
+Custom Vector/Label/Overlay layers support naming, ordering, visibility, opacity,
+locking, solo and moving selected entities. Nonempty layers cannot be deleted.
+Layer controls and object edits respect explicit document/deck/layer locks;
+settings cannot override a style lock. Hidden/opacity-zero geometry does not take
+canvas hits. Labels independently control automatic room labels, including when
+Rooms is hidden. SVG/PNG/PDF share effective layer state and order; GM audience
+filtering is independent of ownership. DOM annotations order among themselves,
+but remain above Pixi geometry; full interleaving remains open. Furniture/equipment
+now paint in the Pixi compositor and follow the same order in exports. Networks
+records alone do not implement engineering-network authoring.
+[Layer acceptance](qa/prototype/layers/README.md).
 
 ---
 
@@ -519,12 +707,58 @@ src/
   canonical facility semantics без inference, synthesis, repair или unit
   conversion; `map-json-v1` и `legacy-map-json-v1` делегируют существующему
   `importGeneratedMap`, после чего результат проходит pure V2-to-V3 migration.
-- Production producer/worker/preview/gallery cutover на `map-json-v2` относится
-  к slice 1B и ещё не реализован. Production продолжает выдавать `map-json-v1`.
-  Editor/store/persistence runtime cutover на V3 относится к slice 1C; текущий
-  editor runtime остаётся `MapDocumentV2`. Также не реализованы production
+- Production producer/worker/preview/gallery cutover на `map-json-v2` (slice
+  1B) реализован: writer и каждый candidate/final payload проходят strict
+  acceptance; worker/gallery используют named dependency factories; preview
+  хранит frozen accepted triple; общий run epoch блокирует stale commits; Apply
+  использует reversible projection в одну retained-V2 transaction. Три corpus
+  invariants и production import-graph boundary активны. V1 остаётся только в
+  detached compatibility/corpus paths.
+- Editor/store/persistence runtime cutover на V3 относится к slice 1C; текущий
+  геометрический runtime остаётся `MapDocumentV2`. `EditorDocument` добавляет
+  optional annotations, roomNotes и notebook в тот же immutable snapshot, не меняя
+  generator transport или строгие V2/V3 schemas. Annotated-only файлы используют
+  strict `sci-fi-map-editor-project` v1, расширенные notes — v2; reader принимает
+  обе версии и legacy V2. Без metadata Save сохраняет прежние V2 bytes.
+  Полный snapshot участвует в Undo/Redo/autosave. Room Notes удаляются с комнатой;
+  rich-text room references остаются missing-room markers до Undo/ручной правки.
+  Визуальная rich-text схема ограничена heading 1–3, paragraph, списками,
+  bold/italic, hardBreak, roomReference/noteIcon. HTML/URL attrs не принимаются.
+  Player SVG/PNG исключают GM annotations вместе с bounds; player Markdown/PDF
+  получают только player notebook и явно видимые roomNotes до построения документа.
+  PDF заметок содержит vector text и embedded Cyrillic fonts; отсутствующие glyphs
+  показываются как [U+XXXX]. PDF карты использует общую SVG/PDF сцену, включая audience filtering (§13.1).
+  Limits и проверенные версии: [research](research/notes-editor.md).
+  [Аннотации](qa/prototype/annotations/README.md), [расширенные notes](qa/prototype/notes/README.md).
+  Также не реализованы production
   generation из section graph, freighter facility generation, facility commands,
   projection, canvas rendering и UI interactions.
+
+#### 12.3.2 MapJSON V2 production evidence (2026-08-12)
+
+- Whole-range review `a60ff18..2d8c546` covered 88 changed files and all named
+  slice-1B requirements. It fixed one Important lifecycle issue in `2d8c546`:
+  a malformed current worker response now atomically fails/deactivates the run
+  and terminates the worker. The deferred projection-test Minor now explicitly
+  proves that only the frozen canonical units singleton is shared; all other
+  projected object identities remain detached. No Critical/Important finding is
+  open.
+- Final `npm run check`: 54 Vitest files / 1,252 tests passed; ESLint reported
+  0 errors / 115 warnings; application typecheck and the exact six-script
+  typecheck passed; the two-root production boundary passed; Vite transformed
+  649 modules and built successfully. `git diff --check` and the independent
+  boundary mutation suite (12/12) also passed.
+- Corpus pins remained selected indexes ship `2`, station `1`, outpost `2`.
+  Transport/imported-V3/semantic hashes are respectively
+  `3985dfbc`/`280593d2`/`c9b8273c`,
+  `a5583ab0`/`d1e2fe6f`/`30aee4ac`, and
+  `d59c8c03`/`b33c4ddd`/`80a68516`. The selected indexes did not change;
+  outpost route count is 44 because strict V2 omits three zero-area closed
+  backtracks.
+- Production generation remains exactly one envelope-authored deck. This is
+  evidence for slice 1B transport cutover only, not facility generation/UI or
+  editor/store/persistence V3 adoption; those remain pending slice 1C and later
+  facility slices.
 
 ### 12.4 Производительность
 - WebGL рендеринг (PixiJS)
@@ -547,15 +781,19 @@ src/
 |--------|----------|--------|
 | PNG | Разные DPI для печати/экрана | ✅ Implemented |
 | JSON save/load | Собственный формат проекта (localStorage) | ✅ Implemented |
-| PDF | Векторные элементы | ⏳ Planned |
+| PDF | Vector geometry/text, overview/tiled print, A4/A3/Letter, physical cell size | ✅ Implemented; [QA](qa/prototype/map-pdf/README.md) |
 | Universal VTT | UVTT 0.0.1 | ⏳ Planned |
-| SVG | Векторный экспорт | ⏳ Planned |
+| SVG | Общая renderer-neutral canonical scene, room key и GM/player audience | ✅ Implemented |
 
 ### 13.2 Опции экспорта
 - Выбор слоёв
 - Включение/исключение легенды
 - Выбор темы оформления
 - Масштаб
+
+PDF settings include layers, grid, room key, print/blueprint theme, millimetre margins
+and overlap. Vector PDF uses physical points, independent of DPI and viewport.
+Visual page-boundary preview, cm/in input and raster DPI controls remain open.
 
 ### 13.3 Импорт
 - Собственный формат JSON
@@ -649,6 +887,17 @@ src/
 - Модульность кода
 - API для внешних интеграций
 - Документация интерфейсов
+
+### Post-handoff slice 1B closure (2026-08-15)
+
+- Strict TDD reproduced the remaining mutable-record boundary in direct
+  `rankGridCandidates()` results. Each detached `assignParetoRanks()`
+  replacement record is now frozen; input candidates stay detached, unfrozen,
+  and unchanged. Independent scoped review passed with no findings.
+- Focused selector verification passed 20/20 tests. `npm run check` passed 54
+  Vitest files / 1,256 tests, ESLint with 0 errors / 115 pre-existing warnings,
+  both typechecks, both production boundary roots, and the 649-module Vite
+  build. `git diff --check` passed.
 
 ---
 

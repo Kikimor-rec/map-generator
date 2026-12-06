@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { convertToEditorFormat } from '../generator'
+import { convertToEditorFormat } from '../compatibility'
 import { normalizeConnectorRepresentation } from '../connectorRepresentation'
 import type {
   LayoutConnector,

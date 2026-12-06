@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import type { DeckGeometry } from '@core/types'
 import { GEOMETRY_UNITS_PER_CELL } from '../../../domain/geometryUnits'
-import { convertToEditorFormat } from '../../../generators/generator'
-import { generateGridMap } from '../../../generators/gridGenerator'
+import { generateGridMap as generateGridMapProduction } from '../../../generators/gridGenerator'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
+import { acceptGeneratedMapV2 } from '../../../persistence/generatedMapV2Acceptance'
+import { projectEnvelopeAuthoredV3ToV2 } from '../../../domain/mapDocumentProjection'
+import { projectCanonicalDocumentForCanvas } from '../canonicalCanvasProjection'
 import {
   buildBlueprintSectionLines,
   buildDeckGeometryRenderPaths,
 } from '../deckGeometry'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 const square = (left: number, top: number, right: number, bottom: number) => ({
   polygons: [{
@@ -112,7 +119,16 @@ describe('buildDeckGeometryRenderPaths', () => {
     })
 
     expect(result.success).toBe(true)
-    const editorData = convertToEditorFormat(result.map!)
-    expect(editorData.geometry).toEqual(result.map!.decks[0].geometry)
+    const accepted = acceptGeneratedMapV2(result.map)
+    if (!accepted.success) throw new Error(JSON.stringify(accepted.diagnostics))
+    const canonicalDocument = projectEnvelopeAuthoredV3ToV2(accepted.accepted.document)
+    const editorData = projectCanonicalDocumentForCanvas(
+      canonicalDocument,
+    ).decks[0]
+    expect(editorData.geometry?.unitsPerCell).toBe(1024)
+    expect(editorData.geometry?.facilityEnvelope)
+      .toEqual(canonicalDocument.decks[0].facilityEnvelope.geometry)
+    expect(editorData.geometry?.structuralVoids)
+      .toEqual(canonicalDocument.decks[0].structuralVoids.map(value => value.geometry))
   })
 })

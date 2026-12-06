@@ -4,6 +4,245 @@
 > `docs/EXECUTION_ROADMAP.md` is authoritative for execution order; conflicts resolve
 > in favor of the roadmap and accepted ADRs.
 
+Автоматическая многопалубная генерация (2026-10-03): Decks Auto/1–16, общий
+бюджет≤100 комнат с сохранением primary, распределение по функциям, общий корпус
+и согласованные площадки. Каждый этаж проверяет физическую связность и pressure;
+общий facility требует внешнего входа. Вертикальные связи проходят validated tags
+projection в EditorDocument; v6 Save/Open/reload, Undo/Redo сохраняют все этажи.
+Preview/выбранный gallery-вариант показывают каждую палубу. Однопалубный default
+и explicit1 совместимы. [Приёмка](qa/prototype/automatic-multi-deck/README.md).
+Безопасный многоэтажный Cut и базовая магнитная стыковка реализованы следующими
+этапами; pressure docking, networks и прочие требования открыты.
+
+## Текущая работа к выпуску — 2026-10-03
+
+- Удаление шлюзовой сборки: камера, все interlock-люки (включая соседнего
+  владельца), привязанное содержимое и неиспользуемые pressure отсеки удаляются
+  одной Undo-операцией. Соседи и геометрия/ID/ветки внешних коридоров сохраняются;
+  концы освобождаются на прежних координатах. Delete/Properties и Cut используют
+  общий контракт; Cut явно удаляет захваченные внутренние связи. Частичные
+  pressure-удаления и неявное вырезание соседних владельцев защищены.
+  Полный gate101files/1754tests, lint0errors/115existingwarnings, оба typecheck,
+  boundary/build1031modules. Native: внутренний/внешний шлюз, соседний владелец,
+  Delete/Cut/Paste, точная история/файлы/reload, скрытый lock до clipboard write.
+  Исходный проект и clipboard восстановлены точно, console errors0.
+  [Приёмка](qa/prototype/airlock-deletion/README.md). Pressure-подключение,
+  создание/правка границ давления и объединение отсеков остаются открытыми.
+- Магнитная стыковка: ghost/порты/коннектор и preflight всех этажей; ближайший
+  видимый свободный противоположный порт, короткий коридор либо подключение
+  свободного endpoint. Существующий путь/ID/ветки сохраняются точно. Один Undo;
+  checkbox/Alt оставляют свободную вставку. Лифт допускает половину клетки.
+  Targeted18/18, полный gate100files/1737tests, lint без ошибок, typechecks,
+  boundary/build1030modules; native preview/placement, hidden-floor refusal,
+  exact history/file/reload, движение с перестройкой подхода прошли приёмку.
+  Исходная карта и clipboard восстановлены; console errors0. Автоповорот,
+  pressure/interlock/exterior-подключение и создание портов пока открыты.
+  [Приёмка](qa/prototype/preset-docking/README.md).
+- Многоэтажный Cut: полная шахта с мебелью, метками, группами и заметками
+  переносится через clipboard; все этажи удаляются одной Undo-операцией.
+  Внешние коридоры сохраняют ID/путь и получают свободные endpoints; внутренние
+  освобождённые junction удаляются безопасно. Проверки всех этажей и locks
+  выполняются до записи; clipboard failure и stale source сохраняют карту.
+  Регрессии включают общий junction, corridorPoint и повторяющиеся ID палуб.
+  Gate98files/1719tests, lint0errors/115existingwarnings, app/scriptsTS,
+  boundary/build1027modules. Native:3-floor Cut/Paste, точный Undo/Redo/reload,
+  Ctrl+X/Ctrl+V с6props/3GMметками/3groups/3notes, межэтажные ссылки, отказ
+  скрытого lock до записи. Исходная карта восстановлена точно, исходный пустой
+  clipboard снова пуст; console errors отсутствуют.
+  [Приёмка](qa/prototype/whole-shaft-cut/README.md). Целостное удаление шлюзов
+  реализовано следующим этапом выше; полный продукт остаётся открыт.
+
+- Многопалубные конструкции: Copy/Paste, Duplicate, My presets и строгий preset v2
+  с anchorDeckId сохраняют всю шахту, содержимое и межэтажные ссылки. Относительные
+  уровни, общий XY, новые ID; существующие этажи переиспользуются, недостающие
+  создаются с целевым корпусом. Вставка и все этажи — одна Undo-операция; скрытые
+  препятствия/locks отклоняют всё. Добавлен двухэтажный турболифт с мебелью.
+  Review закрыл раскрытие скрытых подписей/утечку caption-lock на старые комнаты
+  и обход structural fallback lock. Caption membership не теряется при AssignToLayer
+  и повторном копировании; v1 и legacy Labels совместимы. Gate94files/1670tests,
+  lint0errors/115existingwarnings, app/scriptsTS/boundary/build1023modules.
+  Native: 3 этажа, повторная вставка/Duplicate, точная история/Open/reload, JSON
+  обмен/IndexedDB, турболифт, отказ скрытого препятствия/lock, изоляция подписей и
+  защита Cut. Исходная карта, библиотека и clipboard восстановлены точно.
+  [Приёмка](qa/prototype/multi-deck-assemblies/README.md).
+  Автоматическая многопалубная генерация и многоэтажный Cut реализованы выше.
+
+- Вертикальные переходы: лифт/лестница/сервисная шахта, существующие или новые
+  площадки, расширение на третий и последующие этажи, переход к остановке,
+  restricted и GM-only символы. Общий XY/размер, атомарное перемещение/resize и
+  перестроение горизонтальных коридоров; locks, препятствия и мебель проверяются
+  на всех затронутых этажах. Unlink и удаление остановок сохраняют другие комнаты.
+  Строгий editor envelope v6; raw V2/V3 и старые envelopes не теряют данные.
+  Исправлено найденное review нарушение слоя Labels. Gate93files/1657tests,
+  lint0errors/115existingwarnings, app/scriptsTS/boundary/build. Native: две/три
+  палубы, перенос/resize, точные история/Open/reload, отказ скрытого препятствия/
+  lock и частичного копирования, очистка остановок. Исходная карта и clipboard
+  восстановлены точно. CUA не передаёт загрузку SVG: готовые ссылки проверены,
+  содержимое экспорта/GM privacy проверено unit suite; native download acceptance
+  остаётся открытой. [Приёмка](qa/prototype/vertical-connections/README.md).
+  Многопалубное копирование/пресеты реализованы следующим этапом выше;
+  автоматическая генерация нескольких палуб реализована выше.
+
+- Ручное управление canonical палубами: новая пустая палуба с исходным корпусом/
+  шахтами и новыми ID, имя/физический уровень, отдельный порядок вкладок, атомарное
+  удаление с защитой locks и последнего этажа. Метаданные других палуб сохраняются;
+  notebook ссылки становятся Missing room и восстанавливаются на Undo. Исправлена
+  привязка selection/hover к активному этажу при одинаковых imported ID; смена
+  этажа отменяет preview. Gate92files/1640tests, lint0errors/115existingwarnings,
+  app/scriptsTS/boundary/build. Native: создание/рисование/настройки/порядок/
+  удаление, точные Undo/Redo/Open/reload, отказ locked deck, восстановление
+  исходной карты и clipboard. [Приёмка](qa/prototype/decks/README.md).
+  Вертикальные переходы добавлены следующим этапом выше; многопалубная генерация
+  ещё не реализована.
+
+- Двери и подключения на реальных polygon-стенах: component/courtyard/edge anchor,
+  нормаль с учётом winding, позиции в целых canonical units, безопасный remap при
+  локальной правке/разделении стены. Перенос, группы, Duplicate, пресеты/clipboard,
+  свойства двери, reconnect и shared export поддержаны. Router освобождает только
+  выбранную стену; другие плечи/дворы остаются препятствиями для полной ширины.
+  Строгий editor envelope v5; старые raw/envelopes и V3 migration не теряют данные.
+  Critical review: закрыт обход connections-lock коридора через правку стены;
+  regression + native отказ сохраняют точные bytes. Gate91files/1625tests,
+  lint0errors/115existingwarnings, app/scriptsTS/boundary/build1019modules.
+  Native: дверь→drag стены→Undo/Redo, отказ удаления, позиция/тип двери, room drag,
+  Duplicate/Copy/Paste/file cycles, Г-контур с дверью в выемке и отказ bbox-щелчка,
+  locked route rejection. Исходная карта восстановлена точно. Диагональные двери
+  и legacy polygon ports без anchors защищены; полное ТЗ ещё не закрыто.
+  [Приёмка](qa/prototype/polygon-doors/README.md).
+
+- Контуры комнат: прямые ручки углов/краёв и стрелки, координаты, split/remove
+  corner, выступ, добавление/редактирование/удаление двора. Прямоугольник становится
+  polygon после правки; Apply без изменений сохраняет rect и историю. Мебель и
+  подписи сохраняют мировые позиции, заметки/группы не теряются. Проверяются форма,
+  корпус/шахты/пересечения, мебель, locks, маршруты и общий бюджет сканирования.
+  Gate90files/1598tests, lint0errors/115existingwarnings, TS/scriptsTS/boundary/build.
+  Native: drag/arrow/split/bay/courtyard, отказ выхода за корпус, точные Undo/Redo/
+  Save/Open/reload; исходник восстановлен точно. [Приёмка](qa/prototype/room-outline/README.md).
+  Форма комнат с портами пока защищена: текущие V2 и V3 не задают стену polygon-порта.
+  Этот необходимый контракт реализован следующим этапом polygon-дверей выше.
+
+- Самостоятельный перенос коридоров и развилок: мышь/стрелки, смешанные группы,
+  сохранение подключений и перестроение подходов. Свободные концы следуют за
+  путём; фиксированные порты остаются на владельцах. Транзитивные привязки и
+  циклы концов не зависят от ID; locks, корпус, шахты и зазоры проверяются атомарно.
+  Gate89files/1576tests, lint0errors/115existingwarnings, app/scripts TS/boundary/build.
+  Native: свободный/подключённый коридор, развилка drag/arrow, смешанная группа
+  из6объектов, точные Undo/Redo/Save/Open/reload; исходник и clipboard сохранены.
+  Деформируемые циклы внутренних привязок безопасно отклоняются; прямой перенос
+  целого цикла поддержан. Поворот/масштабирование связей и полное ТЗ остаются открытыми.
+  [Приёмка](qa/prototype/connection-moves/README.md).
+
+- Точные polygon-комнаты без портов: контуры/отверстия на холсте, выбор по заполненной
+  области, смешанный перенос групп, Duplicate/пресеты/clipboard, безопасные подписи
+  и shared export. Точные пересечения/касания, корпус, шахты, locks и маршруты;
+  фиксированные лимиты работы и перепроверка найденного review зависания подписи.
+  Gate88files/1553tests, lint0errors/115existingwarnings, TS/scriptsTS/boundary/build.
+  Native: L+rect группа с chair/GM label/notes→drag→Copy/Paste→5rooms/2groups,
+  точный Undo/Redo/Save/Open/reload; исходник восстановлен. Polygon-порты остаются
+  открытыми; вершины и перенос связей добавлены следующими этапами выше.
+  [Приёмка](qa/prototype/polygon-rooms/README.md).
+
+- Canonical системный clipboard: Ctrl/Cmd+C/X/V и кнопки Copy/Cut/Paste,
+  перенос между картами, размещение по сетке, новые ID, группа/мебель/порты/
+  подписи/GM notes, атомарная история. Cut защищён от отказа clipboard, смены
+  источника и удаления внешних связей; исправлен обход с одинаковыми ID на
+  разных палубах. Gate87files/1538tests, lint0errors/115existingwarnings,
+  TS/scriptsTS/boundary/build. Native:2rooms/12Props→другая карта→4rooms/24Props,
+  Ctrl+X/Cut→точный Undo/Redo; две метки и notes→новая карта→Cut/Undo/reload.
+  Исходник восстановлен точно, clipboard возвращён в пустое исходное состояние.
+  [Приёмка](qa/prototype/clipboard/README.md). Polygon transfer без портов закрыт следующим этапом; junction/pressure
+  deletion, полноценные преобразования связей и остальная часть ТЗ открыты.
+
+- Переносимые пресеты комнат/групп: IndexedDB, поиск, пять готовых модулей,
+  вставка щелчком/координатами, JSON обмен, удаление с Restore. Мебель, подписи,
+  приватные заметки, порты, внутренняя топология и группы переносятся с новыми ID.
+  Исправлены потеря внешних портов и захват внешнего коридорного каркаса.
+  Полный gate86files/1527tests, lint0errors/115existingwarnings, TS/boundary/build.
+  Native:2rooms/12Props→группа→пресет→другая карта→Undo/Redo→JSON→reload;
+  отдельная комната с2подписями/2портами/GM notes→Open/reload, исходник восстановлен
+  точно. [Приёмка](qa/prototype/presets/README.md). Турболифт на две палубы,
+  магнитная стыковка, polygon-порты и остальная часть полного ТЗ открыты.
+
+- Постоянные именованные группы: выбор всей группы, Group/Ungroup, rename/focus,
+  Ctrl/Cmd+G /Shift+Ctrl/Cmd+G, индивидуальный режим, полное копирование с новыми
+  ID, очистка ссылок при удалении и история. Строгий editor envelope v4;
+  прежние raw/v1/v2/v3 файлы сохраняют совместимость. Полный gate85files/1512tests,
+  lint0errors/115existingwarnings, TS/boundary/build. Native: группировка двух комнат
+  с16Props→перенос→копия4rooms/32Props→индивидуальная правка→Delete/Undo→file cycle;
+  клавиатурный фокус группы терминалов проверен. Исходник восстановлен точно.
+  [Приёмка](qa/prototype/groups/README.md). Clipboard, nested groups и
+  polygon-порты/правка вершин и независимые connection transforms остаются открытыми.
+
+- Автоматическая обстановка §7.2–7.4: тип/площадь, три seeded-варианта,
+  проходы и дверные зоны, Fill/Regenerate для выбранных комнат/палубы. Ручные
+  изменения защищены от reroll; locks атомарны. Session opt-in для новых комнат
+  и применяемых карт; Open не меняет содержимое. Полный gate84files/1501tests,
+  lint0errors/115existingwarnings, TS/boundary/build. Native: fill→manual edit→
+  locked rejection→selective reroll→Undo/Redo→Save/Open/reload→new-room opt-in;
+  исходная карта восстановлена точно. [Приёмка](qa/prototype/interiors/README.md).
+  Polygon-room ports, полная библиотека и полное ТЗ
+  остаются незавершёнными.
+
+- Ручная мебель и оборудование: Object (O), 17 схем, размещение/перенос,
+  поворот/размеры/имя, room pins, GM/player visibility, object/layer locks,
+  копирование и удаление вместе с комнатой. Общие символы canvas/export;
+  Save/Open/autosave v3 с совместимостью прежних файлов. Полный gate:
+  82 файла/1484 теста, lint0errors/115existingwarnings, TS/boundary/build;
+  финальная правка счётчика Open: 4 targeted tests, lint и build прошли.
+  Native: drag/locks/room move/copy/mixed move/delete/Undo/Redo/file cycle;
+  исходный проект восстановлен точно. [Приёмка](qa/prototype/props/README.md).
+  Автоматическая обстановка добавлена следующим этапом выше.
+
+- Контур корпуса: Hull (B), прямые ручки края/углов, координаты,
+  split/remove corner и outward bay. Содержимое, отверстия и pressure сохраняются;
+  проверяются комнаты, полная ширина маршрутов и контакт наружных люков с корпусом.
+  Native: выступ → новая комната → копия, точные Undo/Redo/Save/Open/reload;
+  полный gate78files/1461tests, lint0errors/115existingwarnings. [Приёмка](qa/prototype/hull/README.md).
+  Создание отверстий, V3 sections остаются отдельными этапами; постоянные группы добавлены выше.
+
+
+Порядок и критерии приёмки: [план генератора-редактора](superpowers/plans/2026-09-27-generator-editor-release.md).
+
+- Исправлено попадание мыши по подписи и рисунку двери комнаты: декоративные Pixi-объекты пропускают события к room body; resize handles остаются интерактивными.
+- Добавлена canonical-команда `UpdateRoomDetails` и отдельный инспектор имени/типа. Apply/Enter создаёт одну транзакцию, Escape/Cancel отменяет черновик; геометрия, порты и маршруты сохраняются. Content/layer locks соблюдаются.
+- Старые строки «готово» ниже описывают также legacy UI и не означают доступность соответствующих canonical-инструментов.
+- Реализованы создание/удаление прямоугольных комнат, координаты и размеры, создание маршрутов, ширина/изгибы, обычные двери, New/Open/Save и whole-map SVG/PNG export. Команды атомарны и поддерживают Undo/Redo. Добавлены изображения предпросмотра и галереи, список помещений и номера на общем плане.
+- Добавлены прямые ручки внутренних сегментов (мышь/стрелки), отмена жеста, переподключение конца через комнату/стену с атомарным созданием двери и безопасное сохранение развилок. На общем плане ручки коротких сегментов скрываются до приближения.
+- Генератор учитывает площадь и размеры из программы помещений, допускает поворот, резервирует наружные входы и пробует следующее место при недоступном коридоре. Сравнение до/после: [композиция](qa/prototype/composition/README.md); плотность корпуса и избыток развилок остаются отдельными задачами.
+- Браузерные результаты и точные ограничения: [проверка прототипа](qa/prototype/README.md). Сложные связи маршрутов проверяются отдельно; финальная визуальная композиция остаётся в плане. Авто-обстановка проверена в отдельном этапе выше. Ручная мебель, PDF карты и расширенные заметки реализованы и проверены отдельно.
+
+- Продолжение: корпуса ship/station масштабируются по программе с безопасным fallback;
+  у аванпостов переходы теперь ортогональные, при выборе варианта полнота программы
+  важнее дополнительных обходов. Контрольные S/M/L теперь: 11/11, 21/21, 24/24 комнаты;
+  тесные пары развилок: 2/11/4. Меньший S — другая полная программа кандидата.
+- Подписи переносятся по словам; в тесных комнатах остаётся номер. Полные имена
+  доступны в списке/инспекторе и numbered key SVG/PNG. Fit использует только карту.
+- Исправлен resize комнаты у внутреннего двора: совпадающая стена допустима,
+  пересечение пустоты отклоняется. Native resize/Undo/Redo/reload подтверждены.
+  [Результаты и ограничения](qa/prototype/readability/README.md).
+- Open теперь показывает preview файла или вставленного JSON до замены карты;
+  ошибки/отмена сохраняют документ и историю. Save оставляет ссылку повторной
+  загрузки и копируемый JSON. Browser Save→New→Paste→Open→Save восстановил
+  21 комнату / 46 маршрутов с совпадением JSON. Native получение скачанного файла
+  остаётся отдельной приёмкой. [Файловый цикл](qa/prototype/files/README.md).
+- Добавлены отдельные текстовые заметки: Annotate, drag/стрелки, инспектор,
+  комнатная привязка, GM/player visibility, атомарные Undo/Redo и удаление вместе
+  с комнатой. Save/Open/autosave сохраняют заметки в editor-project envelope v1;
+  карты без заметок сохраняют прежние V2 bytes. UI export по умолчанию Players,
+  приватные заметки не попадают в SVG/PNG или bounds этой версии.
+  Проверено 68 файлов /1347 тестов и production UI; [приёмка заметок](qa/prototype/annotations/README.md).
+  Rich-text/Markdown/PDF и структурированные room notes остаются следующим этапом.
+
+- Реализован смешанный/multiple выбор реальных canonical объектов, рамка, Ctrl/Cmd
+  и Shift-диапазон, общий Focus и единый перенос комнат/меток с перепрокладкой
+  связей. Привязанная метка двигается один раз; locks и атомарные Undo/Redo
+  сохранены. Финальный gate74files/1407tests; [приёмка](qa/prototype/selection/README.md).
+  Реализовано canonical дублирование: Ctrl/Cmd+D, кнопка, smart offset и ручное
+  смещение. Копируются внутренние связи/двери/подписи/заметки и полные шлюзовые
+  сборки; ID новые, внешние соединения отсоединяются, locks и история атомарны.
+  [Приёмка](qa/prototype/duplication/README.md). Постоянные группы и unported polygon copy добавлены выше; polygon ports
+  и перенос отдельных развилок остаются в плане.
+
 ## Легенда статусов
 - ✅ Готово
 - 🔄 В процессе
@@ -82,7 +321,7 @@
 | Перемещение комнат (drag) | ⚠️ | Eligible canonical rectangular rooms preview/commit exact direct and internal locked-point span reroutes atomically; generated ship/station/outpost and desktop/mobile evidence passed, broader dependent contents, locks and topology remain incomplete |
 | Изменение размеров (resize handles) | ⚠️ | 8 маркеров есть; dependent geometry и collision contract не реализованы |
 | Удаление комнат (Delete key) | ✅ | Работает |
-| Множественное выделение | ⚠️ | Same-type selection есть; mixed/group drag и Shift-marquee неполны |
+| Множественное выделение | ✅ | Canonical mixed selection, Ctrl toggle, Shift range/marquee; атомарный перенос комнат/меток |
 
 ### 2.4 Коридоры
 | Задача | Статус | Примечания |
@@ -112,7 +351,7 @@
 | Locked waypoints при reroute | ⚠️ | Internal locked point record/order и collinear preservation подтверждены end-to-end; shared budget 4 096 expansions, exact failed-span rollback; displaced locked endpoints reject, locked segments, waypoint UI и `corridorPoint` reconciliation не реализованы |
 | Atomic undo, Esc rollback и pointer capture | ⚠️ | Production room move/resize использует canonical preview/commit, Esc, pointercancel, blur и visibility rollback; corridor gestures впереди |
 | Orthogonal model invariant | ⚠️ | Canonical schema validator и generated/imported H/V paths готовы; production segment-drag ещё legacy |
-| Facility envelope/hull/background composition epic | ⚠️ | Generated envelope есть; manual modular ship/station/base workflow отсутствует |
+| Facility envelope/hull/background composition epic | ⚠️ | Canonical внешние контуры: край/углы/координаты/bay, locks и containment готовы; создание отверстий и V3 modular sections впереди |
 
 ### Phase 4 direct-room rerouting evidence (2026-08-01)
 
@@ -230,7 +469,7 @@
 | Structural voids / keepout zones | ⚠️ | Enclosed negative space экспортируется и collision gate готов; генерация typed machinery/terrain keepouts впереди |
 | Архетипные circulation strategies | ⚠️ | Ship central longitudinal + 1/2 transverse; circular station closed ring + 4/6/8 spokes; habitat ring + 4 cardinal spokes; clustered outpost primary/optional loop network |
 | Overview + playable deck | ❌ | Связанные представления с общими connector ids |
-| Функциональные props по room role | ❌ | Помещение узнаваемо без подписи |
+| Функциональные props по room role | ⚠️ | Canonical авто-обстановка по типу/площади реализована; полная библиотека и визуальная приёмка всех архетипов впереди |
 | Lazarus-подобный render profile | ❌ | Ограниченная палитра, line weights, grid, legend |
 | Visual-regression fixtures архетипов | ❌ | Различимость по силуэту без подписей |
 
@@ -245,17 +484,38 @@
 | Strict parser dispatch and serialization | ✅ | `MAX_MAP_DOCUMENT_JSON_CHARACTERS = 16 * 1024 * 1024`; bounded untrusted APIs `parseMapDocumentV2Json`, `parseMapDocumentV3Json`, `parseMapDocumentJson`; materialized-data APIs `parseMapDocumentV2`, `parseMapDocumentV3`, `parseMapDocument`; generic dispatch creates one validation-neutral detached snapshot, then only the selected trusted V3 path runs section-graph preflight while V2 and unsupported dispatch do not; trusted snapshot construction is internal and absent from the `src/domain` barrel; V2/V3 serializers preserve normal two-space pretty JSON plus one newline, fall back to deterministic compact JSON plus one newline only when required by the same cap, and reject compact-over-cap output with `document-json-size-budget` |
 | Fingerprint and dependency APIs | ✅ | `normalizedDocumentJson`/`normalizedDocumentHash` accept V2/V3; `createFacilityDependencyIndex` exposes sorted `contentsOfSection` and `routesAffectedByConnection`, including routes wholly owned by one connection-only geometry; envelope-authored room section membership is rejected |
 | `MapJSONV2` contract + V3 import boundary (slice 1A) | ✅ | Independent strict `2.0.0` DTOs and `importGeneratedMapToV3`; direct V2 import preserves supplied canonical facility semantics without repair, while V1 compatibility delegates to the old importer plus pure migration |
-| `MapJSON v2` production producer/worker/preview/gallery cutover (slice 1B) | ❌ | Production still emits and transports `map-json-v1` |
+| `MapJSON v2` production producer/worker/preview/gallery cutover (slice 1B) | ✅ | Strict V2 writer/acceptance, named worker/gallery factories, frozen preview triple, shared run epoch, projected retained-V2 Apply, three pinned corpus invariants and active boundary policy |
 | V3 editor runtime cutover (slice 1C) | ❌ | Store, persistence controllers and production editor continue using `MapDocumentV2` |
 | V3 facility generation | ❌ | Freighter plan, generator population/use of implemented route profiles, and operational gates are follow-on work |
 | Facility commands | ❌ | Section/connection create, edit, delete and body-drag reconciliation are not implemented |
 | Facility canvas/UI | ❌ | Projection, rendering and desktop/mobile interaction are not implemented |
 
-This foundation is not evidence that production uses V3. It exposes detached
-domain, compiler, migration, parsing, fingerprint and dependency APIs plus the
-implemented but inactive strict `MapJSONV2` / `importGeneratedMapToV3` boundary.
-Production producer adoption is slice 1B; editor/store/persistence runtime
-adoption is slice 1C.
+Production generation now uses strict `MapJSONV2` and detached V3 acceptance.
+This does not constitute editor-runtime V3 adoption: preview/gallery use a
+canonical projection and Apply submits retained `MapDocumentV2` in one
+transaction. Editor/store/persistence runtime adoption remains slice 1C.
+
+### Slice 1B final evidence (2026-08-12)
+
+- Whole-range review of `a60ff18..2d8c546` covered 88 changed files. Review fix
+  `2d8c546` makes malformed current worker responses fail/deactivate atomically
+  and terminate the worker. It also closes the deferred projection-test Minor by
+  asserting the intentional frozen canonical-units singleton sharing while all
+  other projected objects remain identity-disjoint. No Critical/Important
+  finding remains.
+- Final `npm run check` passed 54 files / 1,252 tests, ESLint 0 errors / 115
+  warnings, application typecheck, the exact six maintained-script roots,
+  two production boundary roots, and a 649-module Vite build. `git diff --check`
+  and the 12/12 boundary mutation suite passed separately.
+- Corpus selected indexes stayed ship `2`, station `1`, outpost `2`; exact
+  transport/imported-V3/semantic pins are
+  `3985dfbc`/`280593d2`/`c9b8273c`,
+  `a5583ab0`/`d1e2fe6f`/`30aee4ac`, and
+  `d59c8c03`/`b33c4ddd`/`80a68516`. The outpost has 44 routes after strict V2
+  omission of three zero-area closed backtracks.
+- Active production scope is one envelope-authored deck. Slice 1B does not claim
+  section-graph/freighter facility generation, facility commands/rendering/UI,
+  or V3 editor/store/persistence; the runtime remains V2 pending slice 1C.
 
 Compiler-v1 remains synchronous because its source cardinality and aggregate
 work are explicitly bounded. Async or worker compilation requires a separate
@@ -347,7 +607,7 @@ design and does not imply production V3 transport or editor-runtime cutover.
 | Размещение дверей на стенах | ✅ | Автоопределение ближайшей стены |
 | Отрисовка дверей | ✅ | Цвет по типу |
 | Автоматические двери при генерации | ✅ | Все room ports получают standard/secure/bulkhead/airlock semantic; MapJSON/editor bridge готов |
-| Pressurization graph и полный двухстворчатый шлюз | ⚠️ | Static topology v1 готова: exterior hatch, chamber compartment, shared interlock group, editor glyph и hard gates; полный component solve/runtime states/ручное редактирование впереди |
+| Pressurization graph и полный двухстворчатый шлюз | ⚠️ | Static topology v1, glyph/hard gates и целостное удаление камеры/interlock с сохранением внешних коридоров готовы; component solve/runtime states, pressure connections и ручное авторство впереди |
 
 ### 6.2 Расширенная система коридоров
 | Задача | Статус | Примечания |
@@ -413,14 +673,14 @@ design and does not imply production V3 transport or editor-runtime cutover.
 | Задача | Статус | Примечания |
 |--------|--------|------------|
 | Определение слоёв (Layer type) | ✅ | В types.ts |
-| Architecture layer (комнаты/коридоры/стены) | ⚠️ | Неявно существует |
-| Props/Icons layer | ❌ | Отдельно от архитектуры |
-| Labels/Text layer | ❌ | Аннотации |
-| Overlays layer | ❌ | Fog, grid, debug |
-| UI переключения слоёв | ❌ | |
-| Скрытие/показ слоёв | ❌ | |
-| Блокировка слоёв | ❌ | |
-| Solo layer (показать только один) | ❌ | |
+| Architecture layer (комнаты/коридоры/стены) | ✅ | Canonical Background / Rooms / Corridors; legacy Architecture сохраняется при Open |
+| Props/Icons layer | ✅ | Отдельный canonical слой; размещение объектов ещё не реализовано |
+| Labels/Text layer | ✅ | Автоподписи комнат и annotations; отдельные GM Notes |
+| Overlays layer | ⚠️ | Сетка управляется слоем; fog остаётся открытым |
+| UI переключения слоёв | ✅ | Canonical Layers panel; custom CRUD, assignment, reorder |
+| Скрытие/показ слоёв | ✅ | Canvas/hit tests/SVG/PNG/PDF; exact save/autosave |
+| Блокировка слоёв | ✅ | Commands + hidden handles; explicit locks cannot be bypassed |
+| Solo layer (показать только один) | ✅ | Одна atomic undoable transaction |
 | Props layer не мешает архитектуре | ❌ | Отдельный selection/visibility |
 
 ### 7.2 Вентиляция и коммуникации
@@ -446,15 +706,15 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### 8.1 Пользовательские пресеты
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Сохранение комнаты как пресета | ❌ | |
-| Библиотека пресетов | ❌ | |
-| Вставка пресета на карту | ❌ | |
+| Сохранение комнаты как пресета | ✅ | Комнаты/группы, мебель, подписи, заметки и порты |
+| Библиотека пресетов | ✅ | My presets в IndexedDB, поиск, удаление/Restore |
+| Вставка пресета на карту | ✅ | Щелчок/координаты по сетке, fresh IDs, атомарные проверки/история |
 
 ### 8.2 Встроенные пресеты
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Стандартные модули (шлюз, мостик, etc.) | ❌ | |
-| Импорт/экспорт пресетов | ❌ | |
+| Стандартные модули (шлюз, мостик, etc.) | ◐ | Пять furnished-модулей; двухпалубный турболифт открыт |
+| Импорт/экспорт пресетов | ✅ | Строгий v1 JSON, файл/текст, additive import |
 
 ---
 
@@ -476,7 +736,7 @@ design and does not imply production V3 transport or editor-runtime cutover.
 |--------|--------|------------|
 | Export PNG | ✅ | С preserveDrawingBuffer |
 | Export WebP | ❌ | С настройками качества |
-| Export SVG | ❌ | Схемный режим |
+| Export SVG | ✅ | Canonical scene, room key, audience privacy; [QA](qa/prototype/map-pdf/README.md) |
 | pixels-per-cell настройка | ❌ | |
 | include grid опция | ❌ | |
 | include background опция | ❌ | |
@@ -486,15 +746,15 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### 9.3 Печать: Multi-page PDF (ОБЯЗАТЕЛЬНО Printer-Friendly)
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Export PDF | ❌ | |
-| Print Preview режим | ❌ | Границы страниц, поля, "склейка" |
-| Выбор paper size | ❌ | A4/A3/Letter |
-| Настройка margins | ❌ | мм/см/дюймы |
-| Настройка print DPI | ❌ | 72-600 DPI |
-| real-world cell size | ❌ | 1 inch / 25.4mm стандарт |
-| overlap для склейки | ❌ | |
-| Выбор слоёв для экспорта | ❌ | |
-| Высокий контраст / ч/б режим | ❌ | Printer-friendly mode |
+| Export PDF | ✅ | Vector map paths/text, overview + tiled multipage, embedded Cyrillic fonts |
+| Print Preview режим | ⚠️ | Live rows/columns/physical dimensions summary; visual page-boundary preview still pending |
+| Выбор paper size | ✅ | A4/A3/Letter, portrait/landscape |
+| Настройка margins | ⚠️ | Millimetres supported; cm/in UI conversion pending |
+| Настройка print DPI | ❌ | Raster export setting pending; vector PDF has physical units and no intrinsic DPI |
+| real-world cell size | ✅ | Default 25.4mm; actual PDF grid 72pt per cell verified |
+| overlap для склейки | ✅ | Millimetres, common grid phase, sheet coordinates and trim marks |
+| Выбор слоёв для экспорта | ✅ | PDF layer selection, visibility/opacity and privacy before bounds/pages |
+| Высокий контраст / ч/б режим | ✅ | Print palette plus blueprint; optional grid/key |
 
 ### 9.4 VTT-экспорт
 | Задача | Статус | Примечания |
@@ -549,9 +809,10 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### 10.3 Копирование
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Ctrl+C - Copy | ✅ | Комнаты и коридоры |
-| Ctrl+V - Paste | ✅ | Со смещением 40px |
-| Ctrl+D - Duplicate | ✅ | Комнаты |
+| Ctrl+C - Copy | ✅ | Canonical системный clipboard: переносимый bounded JSON, pins/Props/groups/notes/порты/внутренние связи; polygon впереди |
+| Ctrl+X - Cut | ⚠️ | Canonical atomic Cut, включая полную шахту и освобождённые junction; locks/stale source/collateral deletion блокируются; pressure deletion впереди |
+| Ctrl+V - Paste | ✅ | Canonical click-to-place по сетке, новые ID, одна Undo-запись, Escape; перенос между картами |
+| Ctrl+D - Duplicate | ✅ | Canonical: комнаты/внутренние связи/двери/метки/notes, smart/manual offset; постоянные группы сохраняются, polygon copy без портов поддержан; polygon ports впереди |
 
 ### 10.4 Другое
 | Задача | Статус | Примечания |
@@ -630,24 +891,24 @@ design and does not imply production V3 transport or editor-runtime cutover.
 |--------|--------|------------|
 | ЛКМ по объекту: выделить | ✅ | |
 | ЛКМ по пустому: снять выделение | ✅ | |
-| Shift + ЛКМ: toggle multi-select | ⚠️ | Same-type rooms/corridors; mixed selection впереди |
+| Shift + ЛКМ: toggle multi-select | ✅ | Canonical mixed: Shift на карте, Ctrl/Cmd toggle в списке, Shift range в списке |
 | Marquee selection (рамкой) | ✅ | Drag на пустом месте |
-| Shift + marquee: добавить к выделению | ❌ | Текущая реализация заменяет selection |
+| Shift + marquee: добавить к выделению | ✅ | Canonical visible mixed objects |
 | Alt + marquee: touch select | ❌ | |
 | Двойной клик: открыть inspector | ⚠️ | Для коридоров добавляет waypoint |
 
 ### 13.3 Слои и объекты (02_layers_objects_selection.md)
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Custom Layers: создание/имя/порядок | ❌ | |
-| Layer visibility/lock/opacity | ❌ | |
-| Solo layer кнопка | ❌ | |
-| Lock all but this | ❌ | |
-| Object panel: список по типам | ❌ | rooms/corridors/doors/junctions/icons/labels |
-| Object panel: поиск/фильтры | ❌ | по имени/тегу/типу |
-| Выбор из списка центрирует на карте | ❌ | Опционально |
-| Group/Ungroup | ❌ | |
-| Save group as preset | ❌ | |
+| Custom Layers: создание/имя/порядок | ✅ | Vector/Label/Overlay, drag/drop + Up/Down, empty deletion |
+| Layer visibility/lock/opacity | ✅ | Canonical snapshot; Undo/Redo and exact persistence |
+| Solo layer кнопка | ✅ | Layers panel |
+| Lock all but this | ✅ | Atomic layer update; explicit protected locks reject |
+| Object panel: список по типам | ◐ | Canonical rooms/corridors/doors/junctions/labels; icons await Props authoring |
+| Object panel: поиск/фильтры | ✅ | Name/tag/full text/type/layer; hidden + locked intersection |
+| Выбор из списка центрирует на карте | ✅ | Optional center keeps zoom; Focus fits; doors/junctions highlight |
+| Group/Ungroup | ✅ | Canonical persistent metadata, member mode/history/v4; geometry limits сохранены |
+| Save group as preset | ✅ | Внутренние связи/порты, мебель, группы, заметки сохраняются |
 | Find & Replace объектов | ❌ | |
 
 ---
@@ -666,11 +927,11 @@ design and does not imply production V3 transport or editor-runtime cutover.
 | T: text tool | ✅ | Добавлено |
 | Esc: cancel/exit/clear | ✅ | |
 | Delete: удалить выбранное | ✅ | |
-| Ctrl+D: duplicate | ✅ | |
-| Ctrl+G / Ctrl+Shift+G: group/ungroup | ❌ | |
+| Ctrl+D: duplicate | ✅ | Canonical smart/manual placement, fresh graph IDs, Undo/Redo; polygon copy без портов поддержан; polygon ports впереди |
+| Ctrl+G / Ctrl+Shift+G: group/ungroup | ✅ | Canonical, не переключают сетку |
 | Ctrl+K: command palette | ✅ | CommandPalette.tsx |
 | Ctrl+S: save | ❌ | |
-| Ctrl+C/V: copy/paste | ❌ | |
+| Ctrl+C/V: copy/paste | ✅ | Canonical системный clipboard, комнаты/группы/Props/подписи и новые ID |
 
 ### 14.2 Настраиваемые шорткаты (must-have)
 | Задача | Статус | Примечания |
@@ -720,12 +981,12 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### 15.3 Presets / Stamps / Modules
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Room preset | ❌ | Комната + иконки + подпись |
-| Corridor module | ❌ | Узел/развилка/шлюз |
-| Geomorph | ❌ | Блок + порты + правила соединения |
-| Создать пресет из выделения | ❌ | |
-| Snap по портам | ❌ | |
-| Версионирование пресетов | ❌ | |
+| Room preset | ✅ | Комната + мебель + подпись + notes |
+| Corridor module | ◐ | Routes/junctions/interlock переносятся; свободный endpoint стыкуется без изменения пути |
+| Geomorph | ◐ | Блок/порты и все этажи переносятся; базовая стыковка готова, поворот/pressure docking открыты |
+| Создать пресет из выделения | ✅ | Самодостаточный одноуровневый canonical-фрагмент |
+| Snap по портам | ◐ | Ближайшие видимые свободные противоположные порты; preflight, checkbox/Alt; pressure отдельно |
+| Версионирование пресетов | ✅ | Строгие v1/v2 с anchorDeckId; неизвестные версии отвергаются |
 
 ### 15.4 Style presets
 | Задача | Статус | Примечания |
@@ -795,24 +1056,24 @@ design and does not imply production V3 transport or editor-runtime cutover.
 |--------|--------|------------|
 | Авто-лейблы комнат | ✅ | Имя в центре |
 | Режимы: minimal/full | ❌ | |
-| Привязка к комнате (pin) | ❌ | |
+| Привязка к комнате (pin) | ✅ | Canonical текстовая заметка следует за Move/Resize; DeleteRoom + Undo атомарны |
 
 ### 17.2 Room Notes
 | Задача | Статус | Примечания |
 |--------|--------|------------|
 | Название комнаты | ✅ | |
-| Назначение | ❌ | |
-| Теги опасностей | ❌ | |
-| Loot/clue/encounter | ❌ | |
-| Player-visible флаг | ❌ | |
+| Назначение | ✅ | Canonical Room Notes, Apply/Cancel и общая история |
+| Теги опасностей | ✅ | Несколько тегов, сохранение raw draft до Apply |
+| Loot/clue/encounter | ✅ | Структурированные поля в project snapshot |
+| Player-visible флаг | ✅ | Default private; explicit flag включает все поля комнаты в player notes |
 
 ### 17.3 GM Notes Editor
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Rich-text редактор | ❌ | Заголовки/списки/иконки |
-| Автоссылки на комнаты (roomId) | ❌ | |
-| Экспорт в PDF/Markdown | ❌ | |
-| Player version нотов | ❌ | |
+| Rich-text редактор | ✅ | Визуальный Tiptap: heading 1–3, bold/italic, lists, icons; локальные Undo/Redo |
+| Автоссылки на комнаты (roomId) | ✅ | Stable refs, live names, missing-room marker; PDF/Markdown anchors |
+| Экспорт в PDF/Markdown | ✅ | Notes PDF: vector text, embedded Cyrillic fonts, pages; [приёмка](qa/prototype/notes/README.md) |
+| Player version нотов | ✅ | Отдельный player notebook; private fields отфильтрованы до builder |
 
 ---
 
@@ -988,7 +1249,7 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### 21.7 Клавиатурные сокращения (дополнительные)
 | Задача | Статус | Примечания |
 |--------|--------|------------|
-| Ctrl+C / Ctrl+V copy/paste | ✅ | |
+| Ctrl+C / Ctrl+V copy/paste | ✅ | Canonical и legacy; native Ctrl и кнопки проверены в IAB; Cmd обработчик общий, macOS отдельно не проверен |
 | Ctrl+A select all | ✅ | Активная палуба; учитывает текущий инструмент |
 | Reset View кнопка | ❌ | Центр/масштаб по умолчанию |
 
@@ -1045,7 +1306,7 @@ design and does not imply production V3 transport or editor-runtime cutover.
 | 5. Объекты и интерьер | 10% |
 | 6. Двери и соединения | 75% |
 | 7. Слои и аннотации | 5% |
-| 8. Пресеты | 0% |
+| 8. Пресеты | Частично: библиотека/обмен/вставка, турболифт и базовая стыковка готовы; поворот/pressure docking открыты |
 | 9. Экспорт | 30% |
 | 10. UX и полировка | 70% |
 | 11. Режим графа | 0% |
@@ -1095,7 +1356,7 @@ design and does not imply production V3 transport or editor-runtime cutover.
 ### Низкий приоритет:
 22. ❌ Объекты и интерьер
 23. ❌ Слои (вентиляция, коммуникации)
-24. ❌ Аннотации и GM Notes
+24. ✅ Аннотации, Room Notes и GM Notes (label minimal/full остаётся в 17.1)
 25. ❌ Пресеты и геоморфы
 26. ❌ Режим графа
 27. ❌ Isometric View
@@ -1222,7 +1483,7 @@ interface Command {
 ### B) Layers & Objects
 4. ❌ Custom layer создаётся/переупорядочивается/скрывается/лочится и сохраняется
 5. ❌ Object panel ищет и выбирает объекты, центрирует вид
-6. ❌ Group → Save as preset → вставка пресета сохраняет порты
+6. ✅ Group → Save as preset → вставка пресета сохраняет порты (magnetic docking открыт)
 
 ### C) Shortcuts
 7. ❌ Ребинд хоткеев сохраняется и работает после перезагрузки
@@ -1234,7 +1495,7 @@ interface Command {
 
 ### E) Export/Print/VTT
 11. ⚠️ Экспорт PNG/WebP отражает px-per-cell и имя файла по шаблону
-12. ❌ Multi-page PDF учитывает cell size и margins (PRINTER-FRIENDLY!)
+12. ✅ Vector Multi-page PDF учитывает cell size и margins; printer-friendly palette, overlap, GM/player filtering. Visual tile preview and margin-unit switch remain pending.
 13. ❌ Экспорт VTT данных различает doors и windows
 
 ---
@@ -1281,6 +1542,17 @@ interface Command {
   }
 }
 ```
+
+### Slice 1B post-handoff closure (2026-08-15)
+
+- Strict TDD closed the remaining direct-ranking immutability blocker:
+  `rankGridCandidates()` now returns frozen detached evaluation records without
+  freezing or mutating input candidates. Independent scoped review passed
+  without findings.
+- Focused selector tests passed 20/20. Full `npm run check` passed 54 files /
+  1,256 tests, 0 lint errors / 115 pre-existing warnings, application and
+  six-script typechecks, two production boundary roots, and a 649-module build.
+  `git diff --check` passed.
 
 ---
 

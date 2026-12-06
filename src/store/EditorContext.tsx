@@ -1,3 +1,4 @@
+import { CANONICAL_TOOLS } from '../core/canonicalTools'
 import React, { createContext, useContext, useReducer, useCallback, useEffect, type ReactNode } from 'react'
 import { v4 as uuid } from 'uuid'
 import {
@@ -17,8 +18,8 @@ import {
   MAP_THEMES,
   DEFAULT_LAYERS,
 } from '@core/types'
-import { serializeMapDocumentV2 } from '../persistence'
-import { stableId } from '../domain'
+import { serializeEditorProject } from '../persistence/editorProjectPersistence'
+import { stableId } from '../domain/mapDocumentV2'
 import { projectCanonicalDocumentForCanvas } from '../ui/canvas/canonicalCanvasProjection'
 import { CANONICAL_AUTOSAVE_KEY } from './editorDocumentController'
 import { useEditorStore } from './editorStore'
@@ -132,8 +133,8 @@ type EditorAction =
   | { type: 'SELECT'; selection: Selection }
   | { type: 'CLEAR_SELECTION' }
   | { type: 'SET_HOVERED'; id: string | null }
-  | { type: 'START_DRAWING'; point: Point }
-  | { type: 'UPDATE_DRAWING'; point: Point }
+  | { type: 'START_DRAWING'; point: Point; gridSize?: number }
+  | { type: 'UPDATE_DRAWING'; point: Point; gridSize?: number }
   | { type: 'FINISH_DRAWING' }
   | { type: 'CANCEL_DRAWING' }
   | { type: 'SET_VIEWPORT'; viewport: { x: number; y: number; zoom: number } }
@@ -473,10 +474,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
     }
 
     case 'START_DRAWING': {
+      const drawingGridSize = action.gridSize ?? state.gridSize
       const snappedPoint = state.snapToGrid
         ? {
-            x: Math.round(action.point.x / state.gridSize) * state.gridSize,
-            y: Math.round(action.point.y / state.gridSize) * state.gridSize,
+            x: Math.round(action.point.x / drawingGridSize) * drawingGridSize,
+            y: Math.round(action.point.y / drawingGridSize) * drawingGridSize,
           }
         : action.point
       return {
@@ -489,10 +491,11 @@ function editorReducer(state: EditorState, action: EditorAction): EditorState {
 
     case 'UPDATE_DRAWING': {
       if (!state.isDrawing) return state
+      const drawingGridSize = action.gridSize ?? state.gridSize
       const snappedPoint = state.snapToGrid
         ? {
-            x: Math.round(action.point.x / state.gridSize) * state.gridSize,
-            y: Math.round(action.point.y / state.gridSize) * state.gridSize,
+            x: Math.round(action.point.x / drawingGridSize) * drawingGridSize,
+            y: Math.round(action.point.y / drawingGridSize) * drawingGridSize,
           }
         : action.point
       return { ...state, drawCurrentPoint: snappedPoint }
@@ -763,6 +766,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const [state, reducerDispatch] = useReducer(editorReducer, loadedState)
+  const [autosaveError, setAutosaveError] = React.useState(false)
   const canonicalCommittedDocument = useEditorStore(value => value.document)
   const canonicalDocument = useEditorStore(value => value.preview?.candidate ?? value.document)
   const canonicalActiveDeckId = useEditorStore(value => value.activeDeckId)
@@ -778,6 +782,10 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   )
   const dispatch = React.useCallback<React.Dispatch<EditorAction>>(action => {
     if (canonicalCommittedDocument !== null) {
+      if (action.type === 'START_DRAWING' || action.type === 'UPDATE_DRAWING') {
+        reducerDispatch({ ...action, gridSize: projectedProject?.gridSize })
+        return
+      }
       if (action.type === 'UNDO') {
         useEditorStore.getState().undo()
         return
@@ -817,13 +825,12 @@ export function EditorProvider({ children }: { children: ReactNode }) {
       }
       if (
         action.type === 'SET_ACTIVE_TOOL' &&
-        action.tool !== EditorTool.Select &&
-        action.tool !== EditorTool.Pan
+        !CANONICAL_TOOLS.has(action.tool)
       ) return
       if (LEGACY_SEMANTIC_ACTIONS.has(action.type)) return
     }
     reducerDispatch(action)
-  }, [canonicalCommittedDocument])
+  }, [canonicalCommittedDocument, projectedProject?.gridSize])
 
   const publicState = React.useMemo<EditorState>(() => canonicalDocument && projectedProject
     ? {
@@ -832,7 +839,7 @@ export function EditorProvider({ children }: { children: ReactNode }) {
         project: projectedProject,
         activeDeckId: canonicalActiveDeckId ?? projectedProject.decks[0]?.id ?? null,
         isDirty: canonicalDirty,
-        activeTool: state.activeTool === EditorTool.Pan ? EditorTool.Pan : EditorTool.Select,
+        activeTool: CANONICAL_TOOLS.has(state.activeTool) ? state.activeTool : EditorTool.Select,
         selection: canonicalSelection
           ? { type: canonicalSelection.kind as Selection['type'], ids: [...canonicalSelection.ids] }
           : { type: null, ids: [] },
@@ -855,17 +862,24 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   // Auto-save to localStorage when project changes
   useEffect(() => {
     if (canonicalCommittedDocument) {
-      const timeoutId = setTimeout(() => {
+      const persist = () => {
         try {
           localStorage.setItem(
             CANONICAL_AUTOSAVE_KEY,
-            serializeMapDocumentV2(canonicalCommittedDocument)
+            serializeEditorProject(canonicalCommittedDocument)
           )
+          setAutosaveError(false)
         } catch (e) {
+          setAutosaveError(true)
           console.warn('Failed to auto-save canonical document:', e)
         }
-      }, AUTOSAVE_DELAY)
-      return () => clearTimeout(timeoutId)
+      }
+      const timeoutId = setTimeout(persist, AUTOSAVE_DELAY)
+      window.addEventListener('pagehide', persist)
+      return () => {
+        clearTimeout(timeoutId)
+        window.removeEventListener('pagehide', persist)
+      }
     }
     if (!state.project) return
 
@@ -920,6 +934,9 @@ export function EditorProvider({ children }: { children: ReactNode }) {
   return (
     <EditorContext.Provider value={value}>
       {children}
+      {autosaveError && <div role="alert" className="fixed bottom-8 left-20 z-50 rounded border border-amber-400 bg-space-900 p-3 text-sm text-amber-100">
+        Autosave is unavailable. Use Save to download a copy of your map.
+      </div>}
     </EditorContext.Provider>
   )
 }

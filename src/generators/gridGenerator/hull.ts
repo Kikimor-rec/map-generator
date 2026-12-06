@@ -477,7 +477,14 @@ function carveClusteredHull(
         id: `outpost-loop-${i}-${nextIdx}`,
         fromModuleId: m1.id,
         toModuleId: m2.id,
-        centerline: carveClusterLink(canvas, m1.center, m2.center, 1),
+        centerline: carveClusterLink(
+          canvas,
+          m1.center,
+          m2.center,
+          1,
+          center,
+          links.map(link => link.centerline),
+        ),
         kind: 'loop',
       })
     }
@@ -494,31 +501,146 @@ function carveClusterLink(
   canvas: GridCanvas,
   from: Point,
   to: Point,
-  width: number
+  width: number,
+  avoidHub?: Point,
+  existingCenterlines: readonly (readonly Point[])[] = [],
 ): Point[] {
-  const centerline: Point[] = []
-  let previousKey = ''
+  const xFirst = { x: to.x, y: from.y }
+  const yFirst = { x: from.x, y: to.y }
+  const distance = (point: Point, origin: Point) =>
+    Math.abs(point.x - origin.x) + Math.abs(point.y - origin.y)
+  // Satellite loops take the outside elbow; the inside elbow can collapse
+  // onto the primary spokes and remove the requested alternative route.
+  const outerCorner = avoidHub
+    ? distance(xFirst, avoidHub) >= distance(yFirst, avoidHub) ? xFirst : yFirst
+    : Math.abs(to.x - from.x) >= Math.abs(to.y - from.y) ? xFirst : yFirst
+  const innerCorner = outerCorner === xFirst ? yFirst : xFirst
+  const outerPath = orthogonalPath(from, [outerCorner, to])
+  const innerPath = orthogonalPath(from, [innerCorner, to])
+  let centerline = outerPath
 
-  for (let t = 0; t <= 1; t += 0.02) {
-    const point = {
-      x: Math.round(from.x + (to.x - from.x) * t),
-      y: Math.round(from.y + (to.y - from.y) * t),
+  if (avoidHub && existingCenterlines.length > 0) {
+    const existing = indexCenterlines(existingCenterlines)
+    const outerCandidate = { path: outerPath, conflict: centerlineConflict(outerPath, existing) }
+    const innerCandidate = { path: innerPath, conflict: centerlineConflict(innerPath, existing) }
+
+    // Keep the established outside elbow unless it itself creates a long
+    // parallel stripe. The alternate elbow may instead overlap a spoke, so
+    // score that conflict separately with the bounded doglegs.
+    if (hasLongSideBySide(outerCandidate.conflict)) {
+      const doglegs = boundedOutwardDoglegs(canvas, from, to)
+      const candidates = [
+        outerCandidate,
+        innerCandidate,
+        ...doglegs.map(path => ({ path, conflict: centerlineConflict(path, existing) })),
+      ]
+      centerline = candidates.sort(compareCenterlineConflicts)[0].path
     }
-    const key = `${point.x},${point.y}`
-    if (key !== previousKey) {
-      centerline.push(point)
-      previousKey = key
-    }
-    fillCircle(canvas, point.x, point.y, width, TileType.HULL)
   }
 
-  const last = centerline[centerline.length - 1]
-  if (!last || last.x !== to.x || last.y !== to.y) {
-    centerline.push({ ...to })
-    fillCircle(canvas, to.x, to.y, width, TileType.HULL)
-  }
-
+  for (const point of centerline) fillCircle(canvas, point.x, point.y, width, TileType.HULL)
   return centerline
+}
+
+function orthogonalPath(from: Point, targets: readonly Point[]): Point[] {
+  const centerline: Point[] = [{ ...from }]
+  let current = centerline[0]
+  for (const target of targets) {
+    while (current.x !== target.x || current.y !== target.y) {
+      current = {
+        x: current.x + Math.sign(target.x - current.x),
+        y: current.y + Math.sign(target.y - current.y),
+      }
+      centerline.push(current)
+    }
+  }
+  return centerline
+}
+
+function boundedOutwardDoglegs(canvas: GridCanvas, from: Point, to: Point): Point[][] {
+  const xOffsets = [Math.min(from.x, to.x) - 2, Math.max(from.x, to.x) + 2]
+  const yOffsets = [Math.min(from.y, to.y) - 2, Math.max(from.y, to.y) + 2]
+  return [
+    ...xOffsets.map(x => orthogonalPath(from, [{ x, y: from.y }, { x, y: to.y }, to])),
+    ...yOffsets.map(y => orthogonalPath(from, [{ x: from.x, y }, { x: to.x, y }, to])),
+  ].filter(path => path.every(point => isInBounds(canvas, point.x, point.y)))
+}
+
+interface CenterlineIndex {
+  readonly occupiedPoints: ReadonlySet<string>
+  readonly horizontalEdges: ReadonlySet<string>
+  readonly verticalEdges: ReadonlySet<string>
+}
+
+interface CenterlineConflict {
+  readonly overlap: number
+  readonly parallelEdges: number
+  readonly longestParallelRun: number
+}
+
+interface CenterlineCandidate {
+  readonly path: readonly Point[]
+  readonly conflict: CenterlineConflict
+}
+
+function indexCenterlines(existingCenterlines: readonly (readonly Point[])[]): CenterlineIndex {
+  const occupiedPoints = new Set<string>()
+  const horizontalEdges = new Set<string>()
+  const verticalEdges = new Set<string>()
+  for (const centerline of existingCenterlines) {
+    for (const point of centerline) occupiedPoints.add(`${point.x},${point.y}`)
+    for (let index = 1; index < centerline.length; index++) {
+      const from = centerline[index - 1]
+      const to = centerline[index]
+      if (from.y === to.y) {
+        horizontalEdges.add(`${Math.min(from.x, to.x)},${from.y}`)
+      } else {
+        verticalEdges.add(`${from.x},${Math.min(from.y, to.y)}`)
+      }
+    }
+  }
+  return { occupiedPoints, horizontalEdges, verticalEdges }
+}
+
+function hasLongSideBySide(conflict: CenterlineConflict): boolean {
+  return conflict.longestParallelRun >= 3
+}
+
+function compareCenterlineConflicts(left: CenterlineCandidate, right: CenterlineCandidate): number {
+  return left.conflict.overlap - right.conflict.overlap ||
+    left.conflict.parallelEdges - right.conflict.parallelEdges ||
+    left.path.length - right.path.length
+}
+
+function centerlineConflict(path: readonly Point[], existing: CenterlineIndex): CenterlineConflict {
+  let overlap = 0
+  let parallelEdges = 0
+  let longestParallelRun = 0
+  let currentParallelRun = 0
+  let previousOrientation: 'horizontal' | 'vertical' | undefined
+  for (const point of path.slice(1, -1)) {
+    if (existing.occupiedPoints.has(`${point.x},${point.y}`)) overlap++
+  }
+  for (let index = 1; index < path.length; index++) {
+    const from = path[index - 1]
+    const to = path[index]
+    const orientation = from.y === to.y ? 'horizontal' : 'vertical'
+    const hasParallelNeighbor = orientation === 'horizontal'
+      ? existing.horizontalEdges.has(`${Math.min(from.x, to.x)},${from.y - 1}`) ||
+        existing.horizontalEdges.has(`${Math.min(from.x, to.x)},${from.y + 1}`)
+      : existing.verticalEdges.has(`${from.x - 1},${Math.min(from.y, to.y)}`) ||
+        existing.verticalEdges.has(`${from.x + 1},${Math.min(from.y, to.y)}`)
+
+    if (hasParallelNeighbor) {
+      parallelEdges++
+      currentParallelRun = previousOrientation === orientation ? currentParallelRun + 1 : 1
+      longestParallelRun = Math.max(longestParallelRun, currentParallelRun)
+    } else {
+      currentParallelRun = 0
+    }
+    previousOrientation = orientation
+  }
+  return { overlap, parallelEdges, longestParallelRun }
 }
 
 interface AsymmetryProfile {

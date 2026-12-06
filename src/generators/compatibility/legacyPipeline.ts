@@ -17,7 +17,6 @@ import type {
   TopologyGraph,
   ValidationIssue,
 } from '../types'
-import type { GenerationResult } from '../generator'
 import { createRNG } from '../rng'
 import { generateRoomProgram, validateRoomProgram } from '../roomProgram'
 import { generateTopology, validateTopology } from '../topology'
@@ -34,6 +33,22 @@ export interface LegacyGeneratorOptions {
   skipValidation?: boolean
 }
 
+export interface LegacyGenerationResult {
+  success: boolean
+  map?: MapJSON
+  roomProgram?: RoomProgram
+  topology?: TopologyGraph
+  layouts?: DeckLayout[]
+  issues: ValidationIssue[]
+  timing: {
+    total: number
+    roomProgram: number
+    topology: number
+    layout: number
+    validation: number
+  }
+}
+
 const LEGACY_DEFAULT_OPTIONS: Required<LegacyGeneratorOptions> = {
   seed: Date.now().toString(),
   archetype: 'ship',
@@ -47,7 +62,7 @@ const LEGACY_DEFAULT_OPTIONS: Required<LegacyGeneratorOptions> = {
 
 export function generateLegacyMapForRegression(
   options: LegacyGeneratorOptions = {},
-): GenerationResult {
+): LegacyGenerationResult {
   const startTime = performance.now()
   const timing = {
     total: 0,

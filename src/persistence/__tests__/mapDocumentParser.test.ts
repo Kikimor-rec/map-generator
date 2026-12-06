@@ -19,6 +19,12 @@ import {
   serializeMapDocumentV2,
   serializeMapDocumentV3,
 } from '..'
+import {
+  MAX_MAP_DOCUMENT_JSON_CHARACTERS as DIRECT_MAX_MAP_DOCUMENT_JSON_CHARACTERS,
+  parseMapDocumentV2 as parseMapDocumentV2Direct,
+  parseMapDocumentV2Json as parseMapDocumentV2JsonDirect,
+  serializeMapDocumentV2 as serializeMapDocumentV2Direct,
+} from '../mapDocumentV2Persistence'
 
 const fixtureText = readFileSync(
   new URL('../fixtures/canonical-map-document-v2.json', import.meta.url),
@@ -390,6 +396,49 @@ function assertPreservedTreeIsIdentityDisjoint(source: unknown, target: unknown,
 }
 
 describe('MapDocumentV2 persistence boundary', () => {
+  it('keeps direct and compatibility V2 results identical', () => {
+    const valid = fixtureValue()
+    const invalid = { ...fixtureRecord(), schemaVersion: 3 }
+
+    expect(parseMapDocumentV2Direct(valid)).toEqual(parseMapDocumentV2(valid))
+    expect(parseMapDocumentV2Direct(invalid)).toEqual(parseMapDocumentV2(invalid))
+    expect(parseMapDocumentV2JsonDirect(fixtureText)).toEqual(parseMapDocumentV2Json(fixtureText))
+    expect(DIRECT_MAX_MAP_DOCUMENT_JSON_CHARACTERS).toBe(MAX_MAP_DOCUMENT_JSON_CHARACTERS)
+  })
+
+  it('keeps direct and compatibility V2 hostile and size-limit diagnostics identical', () => {
+    const hostile = () => Object.defineProperty({}, 'format', {
+      enumerable: true,
+      get() {
+        throw new Error('isolated hostile getter')
+      },
+    })
+    const oversized = ' '.repeat(MAX_MAP_DOCUMENT_JSON_CHARACTERS + 1)
+
+    expect(parseMapDocumentV2Direct(hostile())).toEqual(parseMapDocumentV2(hostile()))
+    expect(parseMapDocumentV2JsonDirect(oversized)).toEqual(parseMapDocumentV2Json(oversized))
+  })
+
+  it('keeps direct and compatibility V2 serialization bytes and reparsing identical', () => {
+    const parsed = parseMapDocumentV2(fixtureValue())
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.diagnostics))
+
+    const direct = serializeMapDocumentV2Direct(parsed.document)
+    const compatibility = serializeMapDocumentV2(parsed.document)
+    expect(direct).toBe(compatibility)
+    expect(parseMapDocumentV2JsonDirect(direct)).toEqual(parseMapDocumentV2Json(compatibility))
+  })
+
+  it('isolates V2 persistence ownership from generic, V3, migration, and barrel imports', () => {
+    const isolated = readFileSync(new URL('../mapDocumentV2Persistence.ts', import.meta.url), 'utf8')
+    const generic = readFileSync(new URL('../mapDocumentParser.ts', import.meta.url), 'utf8')
+
+    expect(/from ['"]\.\.\/domain\/mapDocumentV2['"]/.test(isolated)).toBe(true)
+    expect(isolated).toMatch(/const mapDocumentV2Schema/)
+    expect(isolated).not.toMatch(/from ['"]\.['"]|from ['"]\.\.\/domain['"]|mapDocumentParser|mapDocumentV3|MapDocumentV3|mapDocumentMigration/)
+    expect(generic).not.toMatch(/const mapDocumentV2Schema|const deckSchema =/)
+  })
+
   it('parses the complete fixture and returns the validated domain document', () => {
     const result = parseMapDocumentV2(fixtureValue())
     expect(result.ok).toBe(true)

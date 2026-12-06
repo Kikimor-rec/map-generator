@@ -1,14 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { convertToEditorFormat } from '../../generator'
+import { convertToEditorFormat } from '../../compatibility'
 import type { GenerationRequest, ProgrammedRoom, RoomCirculationRole, RoomProgram } from '../../types'
 import { createCanvasCustom, fillRect } from '../canvas'
-import { convertToDeckLayout, convertToMapJSON } from '../convert'
+import { convertToDeckLayout, convertToMapJSON } from '../mapJsonV1CompatibilityWriter'
 import type { DoorAccessMetadata } from '../doorClassifier'
 import { captureOriginalHullMask } from '../facilityValidator'
 import {
   buildDeckPressureTopology,
   findExteriorHatchFace,
 } from '../pressureTopology'
+import { captureGridGeometrySnapshot } from '../occupancyMaterialization'
+import { writeGridMapJsonV2 } from '../mapJsonV2Writer'
 import { validatePressureTopology } from '../pressureValidator'
 import {
   TileType,
@@ -182,6 +184,32 @@ describe('static pressure topology', () => {
       boundarySide: 'left',
       interlockGroupId: 'interlock:dock-alpha',
     })
+
+    const geometry = captureGridGeometrySnapshot({
+      request,
+      generatedAt: '2026-08-03T12:00:00.000Z',
+      canvas,
+      placements: [room],
+      authoredFreeTerminals: [],
+    })
+    const v2 = writeGridMapJsonV2({
+      geometry,
+      metrics: {
+        totalRooms: 1,
+        totalConnectors: 0,
+        estimatedCombatEncounters: 0,
+        estimatedExplorationMinutes: 4,
+        keyLocations: 1,
+        hiddenAreas: 0,
+      },
+    })
+    expect(v2.decks[0].pressure.exteriorHatchDoorIds).toEqual([hatch.id])
+    expect(v2.decks[0].pressure.interlockGroups).toEqual([{
+      id: 'interlock:dock-alpha',
+      chamberRoomId: 'dock-alpha',
+      innerDoorIds: ['door-port-dock-alpha-0'],
+      outerDoorId: hatch.id,
+    }])
   })
 
   it('does not open a hatch into an enclosed structural void', () => {

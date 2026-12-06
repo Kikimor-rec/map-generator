@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import type { GridGeneratorResult } from '../index'
 import type { RoomPlacement } from '../types'
 import { TileType, type GridCanvas } from '../types'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function requirePlacement(
   result: GridGeneratorResult,
@@ -53,6 +58,30 @@ function touchesHullBoundary(canvas: GridCanvas, room: RoomPlacement): boolean {
 }
 
 describe('active functional placement grammar', () => {
+  it('gives substantial outpost rooms more than a minimum-size fallback footprint', () => {
+    const result = generateGridMap({
+      seed: 'PROTOTYPE-OUTPOST-20260927::17ddm84',
+      archetype: 'outpost', subtype: 'research', sizeTier: 'sm',
+    })
+    expect(result.success, result.error).toBe(true)
+    const substantial = result.placements!.filter(room => room.program.estimatedTiles >= 8)
+    expect(substantial.length).toBeGreaterThanOrEqual(4)
+    const wellSized = substantial.filter(room => (
+      room.bounds.width * room.bounds.height >= room.program.estimatedTiles * 0.7
+    ))
+    expect(wellSized.length / substantial.length).toBeGreaterThanOrEqual(0.5)
+  })
+
+  it('reserves an exterior entry before filling a freighter with larger rooms', () => {
+    const result = generateGridMap({
+      seed: 'QWHJGV9K', archetype: 'ship', subtype: 'freighter', sizeTier: 'md',
+    })
+    expect(result.success, result.error).toBe(true)
+    const airlock = requirePlacement(result, 'airlock')
+    expect(touchesHullBoundary(result.canvas!, airlock)).toBe(true)
+    expect(result.map!.meta.ttrpgMetrics?.entryBasis).toBe('inferred')
+  })
+
   it('keeps a ship bridge toward the bow and machinery toward the stern', () => {
     const result = generateGridMap({
       seed: 'functional-ship-axis',

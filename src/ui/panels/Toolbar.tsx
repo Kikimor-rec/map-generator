@@ -1,6 +1,8 @@
+import { CANONICAL_TOOLS } from '../../core/canonicalTools'
 import { useEditor, actions } from '@store/EditorContext'
 import { EditorTool } from '@core/types'
 import { 
+  HullIcon,
   SelectIcon, 
   PanIcon, 
   RoomIcon, 
@@ -12,6 +14,7 @@ import {
 } from '@ui/components/Icons'
 
 const TOOLS = [
+  { id: EditorTool.Hull, Icon: HullIcon, label: 'Hull', shortcut: 'B' },
   { id: EditorTool.Select, Icon: SelectIcon, label: 'Select', shortcut: 'V' },
   { id: EditorTool.Pan, Icon: PanIcon, label: 'Pan', shortcut: 'H' },
   { id: EditorTool.Room, Icon: RoomIcon, label: 'Room', shortcut: 'R' },
@@ -44,18 +47,15 @@ export function Toolbar() {
   const { activeTool, showGrid, snapToGrid, preserveAttachments } = state
 
   return (
-    <div className="flex flex-col gap-2 p-2 bg-space-900 border-r border-space-700">
+    <div className="flex w-14 shrink-0 flex-col gap-2 p-2 bg-space-900 border-r border-space-700">
       {/* Tool buttons */}
       <div className="flex flex-col gap-1">
-        {TOOLS.map((tool) => (
+        {TOOLS.filter(tool => state.isCanonical ? CANONICAL_TOOLS.has(tool.id) : tool.id !== EditorTool.Hull).map((tool) => (
           <div key={tool.id} className="relative group">
             <button
               className={`tool-button ${activeTool === tool.id ? 'active' : ''}`}
               onClick={() => dispatch(actions.setActiveTool(tool.id))}
-              disabled={state.isCanonical && tool.id !== EditorTool.Select && tool.id !== EditorTool.Pan}
-              title={state.isCanonical && tool.id !== EditorTool.Select && tool.id !== EditorTool.Pan
-                ? `${tool.label} is not migrated to canonical commands yet`
-                : `${tool.label} (${tool.shortcut})`}
+              title={`${tool.label} (${tool.shortcut})`}
             >
               <tool.Icon size={20} />
             </button>
@@ -65,7 +65,7 @@ export function Toolbar() {
               <div className="bg-space-800 border border-space-600 rounded px-3 py-2 shadow-lg">
                 <div className="text-sm text-space-100 font-medium">{tool.label}</div>
                 <div className="text-xs text-space-400">Hotkey: {tool.shortcut}</div>
-                {tool.id === EditorTool.Corridor && (
+                {tool.id === EditorTool.Corridor && !state.isCanonical && (
                   <div className="text-xs text-space-400 mt-1 border-t border-space-600 pt-1">
                     <div>• Клик - добавить точку</div>
                     <div>• Enter / Двойной клик - завершить</div>
@@ -77,7 +77,7 @@ export function Toolbar() {
                     <div>• Зажать и тянуть для создания</div>
                   </div>
                 )}
-                {tool.id === EditorTool.Select && (
+                {tool.id === EditorTool.Select && !state.isCanonical && (
                   <div className="text-xs text-space-400 mt-1 border-t border-space-600 pt-1">
                     <div>• Двойной клик по коридору - добавить изгиб</div>
                     <div>• Ctrl/Cmd+клик - выбрать сегмент</div>
@@ -110,7 +110,7 @@ export function Toolbar() {
         <SnapIcon size={20} />
       </button>
 
-      <button
+      {!state.isCanonical && <button
         className={`tool-button text-[10px] font-semibold leading-none ${preserveAttachments ? 'active' : ''}`}
         onClick={() => dispatch(actions.togglePreserveAttachments())}
         title={`Preserve attachments: ${preserveAttachments ? 'on' : 'off'}. Alt temporarily inverts this mode.`}
@@ -118,16 +118,16 @@ export function Toolbar() {
         aria-label="Preserve attachments"
       >
         {preserveAttachments ? 'LINK' : 'FREE'}
-      </button>
+      </button>}
       
       {/* Active tool indicator */}
-      {activeTool === EditorTool.Corridor && (
-        <div className="mt-auto pt-2 border-t border-space-700">
+      {activeTool === EditorTool.Corridor && !state.isCanonical && (
+        <div className="mt-auto pt-2 border-t border-space-700 break-words">
           <div className="text-xs text-cyber-400 text-center">
             Режим коридора
           </div>
           <div className="text-xs text-space-400 text-center mt-1">
-            Кликните для точек
+            {state.isCanonical ? 'Выберите две комнаты' : 'Кликните для точек'}
           </div>
         </div>
       )}

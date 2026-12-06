@@ -105,14 +105,15 @@ describe('canonical canvas projection', () => {
     expect(canonical.decks[0].facilityEnvelope.geometry.polygons[0].outer[0].x).toBe(0)
   })
 
-  it('rejects polygon rooms rather than rendering a misleading bounding box', () => {
+  it('projects detached exact polygon footprints and their navigation bounds', () => {
     const base = document()
     const canonical = createMapDocumentV2({
       ...base,
       decks: [{
-        ...base.decks[0],
+        ...base.decks[0], doors: [], routes: [],
+        layers: base.decks[0].layers.map(layer=>({...layer,elements:layer.elements.filter(ref=>ref.kind==='room')})),
         rooms: [{
-          ...base.decks[0].rooms[0],
+          ...base.decks[0].rooms[0], ports: [],
           geometry: {
             kind: 'polygon',
             geometry: { polygons: [{ outer: [
@@ -123,7 +124,12 @@ describe('canonical canvas projection', () => {
       }],
     })
 
-    expect(() => projectCanonicalDocumentForCanvas(canonical)).toThrow(/polygon room room/)
+    const room=projectCanonicalDocumentForCanvas(canonical).decks[0].rooms[0]
+    expect(room.bounds).toEqual({x:0,y:0,width:40,height:40})
+    expect(room.footprint?.polygons[0].outer).toEqual([{x:0,y:0},{x:40,y:0},{x:0,y:40}])
+    room.footprint!.polygons[0].outer[0].x=999
+    const geometry=canonical.decks[0].rooms[0].geometry
+    expect(geometry.kind==='polygon' && geometry.geometry.polygons[0].outer[0].x).toBe(0)
   })
 
   it('scales presentation dimensions and rejects invalid grid sizes', () => {

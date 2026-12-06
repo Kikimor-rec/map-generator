@@ -12,12 +12,18 @@
     "test": "vitest run --maxWorkers=2",
     "test:watch": "vitest --exclude scripts/__tests__/**",
     "typecheck": "tsc -b --pretty false",
+    "typecheck:scripts": "node scripts/typecheck-maintained-scripts.mjs",
     "check:generator-boundary": "node scripts/verify-production-generation-boundary.mjs",
-    "check": "npm run test && npm run lint && npm run typecheck && npm run check:generator-boundary && npm run build"
+    "check": "npm run test && npm run lint && npm run typecheck && npm run typecheck:scripts && npm run check:generator-boundary && npm run build"
   },
   "dependencies": {
     "@pixi/react": "^7.1.2",
+    "@tiptap/core": "3.31.4",
+    "@tiptap/pm": "3.31.4",
+    "@tiptap/react": "3.31.4",
+    "@tiptap/starter-kit": "3.31.4",
     "immer": "^10.1.1",
+    "jspdf": "4.2.1",
     "pixi.js": "^7.4.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

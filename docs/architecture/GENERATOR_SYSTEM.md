@@ -80,9 +80,23 @@ seed directly and therefore is not candidate 0 of Standard or Polish.
 Candidates must pass semantic, structure, pressure, door, connector geometry,
 room-port anchor, and finite-objective gates. Passing candidates are ordered by:
 
-1. Pareto rank across `routeClarity`, `hullUseFit`, `ttrpgChoice`;
-2. min-aware balanced score;
-3. numeric candidate index.
+1. descending fraction of planned room IDs retained in the result;
+2. Pareto rank across `routeClarity`, `hullUseFit`, `ttrpgChoice`;
+3. min-aware balanced score;
+4. numeric candidate index.
+
+Program IDs are internal generation evidence; they are not persisted in MapJSON.
+Incomplete winners carry `INCOMPLETE_ROOM_PROGRAM` in the existing reason codes,
+and the preview explains that rooms can be added after applying the map.
+Callers without program evidence keep the original Pareto ordering.
+
+Clustered outpost bridges are carved as orthogonal paths in the hull and reused
+by circulation. Primary links keep one bend. Satellite loops prefer the elbow
+farther from the hub. If that path has at least three consecutive edges parallel
+to an adjacent existing link, bounded two-bend doglegs are compared by overlap,
+parallel-edge count and length. This avoids turning a pair of neighboring
+corridors into a strip of physical junctions. Graph extraction still reports
+actual intersections; it does not suppress junctions.
 
 If no candidate passes, the facade returns a stable `NO_VALID_CANDIDATE`
 failure. The selector never returns a rejected candidate as production output.

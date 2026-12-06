@@ -1,10 +1,12 @@
 import { useEditor, actions } from '@store/EditorContext'
+import { CanonicalDeckTabs } from './CanonicalDeckTabs'
 
 export function DeckTabs() {
   const { state, dispatch } = useEditor()
   const { project, activeDeckId } = state
 
   if (!project) return null
+  if (state.isCanonical) return <CanonicalDeckTabs />
 
   const handleAddDeck = () => {
     const name = prompt('Deck name:', `Deck ${project.decks.length + 1}`)
@@ -34,7 +36,7 @@ export function DeckTabs() {
         >
           <span>🔲</span>
           <span>{deck.name}</span>
-          {project.decks.length > 1 && (
+          {!state.isCanonical && project.decks.length > 1 && (
             <button
               onClick={(e) => handleRemoveDeck(deck.id, e)}
               className="opacity-0 group-hover:opacity-100 hover:text-cyber-pink ml-1 transition-opacity"
@@ -44,13 +46,13 @@ export function DeckTabs() {
           )}
         </div>
       ))}
-      <button
+      {!state.isCanonical && <button
         onClick={handleAddDeck}
         className="px-2 py-1 text-space-500 hover:text-cyber-green transition-colors"
         title="Add Deck"
       >
         ➕
-      </button>
+      </button>}
     </div>
   )
 }

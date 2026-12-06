@@ -1,4 +1,13 @@
-import { useEffect } from 'react'
+import { centerCanonicalSelection, deleteCanonicalSelection, duplicateCanonicalSelection, nudgeCanonicalSelection, groupCanonicalSelection, ungroupCanonicalSelection } from '../canvas/canonicalSelectionActions'
+import { lazy, Suspense, useEffect, useState } from 'react'
+import { buildNotesDocument, notesDocumentMarkdown, type NotesAudience } from '../export/notesDocument'
+import type { HullTarget } from '../canvas/hullEditing'
+import type { RoomOutlineTarget } from '../canvas/roomOutlineEditing'
+import { EditorPresetPlacementBanner } from '../canvas/EditorPresetPlacementBanner'
+import type { PresetPlacementFeedback } from '../canvas/EditorPresetPlacementBanner'
+import type { CanonicalPresetPlacementSession } from '../canvas/canonicalPresetPlacement'
+import { stableId } from '../../domain/mapDocumentV2'
+import { CanonicalClipboardControls } from '../panels/CanonicalClipboardControls'
 import { MapCanvas } from '@ui/canvas'
 import { Toolbar, TopBar, RightPanel, DeckTabs, StatusBar } from '@ui/panels'
 import { EditorDiagnosticBanner } from '@ui/panels/EditorDiagnosticBanner'
@@ -10,6 +19,8 @@ import {
 } from '@store/index'
 import { EditorTool, type Room, type Corridor } from '@core/types'
 
+const NotesEditor = lazy(() => import('../notes/CanonicalNotesEditor').then(module => ({ default: module.CanonicalNotesEditor })))
+
 // Clipboard for copy/paste (module-level to persist across renders)
 let clipboard: {
   type: 'room' | 'corridor' | null
@@ -17,23 +28,49 @@ let clipboard: {
 } = { type: null, items: [] }
 
 const TOOL_HINTS: Partial<Record<EditorTool, string>> = {
-  [EditorTool.Select]: 'Select: drag to move; Alt temporarily inverts attachment preservation',
+  [EditorTool.Hull]: 'Hull: choose an edge; drag its centre or corners; add a bay in Properties',
+  [EditorTool.Select]: 'Select: drag objects to move; use handles to resize or Properties to shape rooms',
   [EditorTool.Room]: 'Room: drag on the canvas to create a room',
   [EditorTool.Corridor]: 'Hallway: click points to draw, right-click or Escape to finish',
   [EditorTool.Door]: 'Door: click a room edge',
   [EditorTool.Text]: 'Label: click to place text',
   [EditorTool.Icon]: 'Marker: click to place a marker',
   [EditorTool.Pan]: 'Pan: drag the canvas',
+  [EditorTool.Annotate]: 'Annotate: click to place a note; select it to edit or move',
+  [EditorTool.Object]: 'Object: choose furniture or equipment in Properties, then click to place',
 }
 
 export function EditorLayout() {
   const { state, dispatch } = useEditor()
+  const [hullTarget, setHullTarget] = useState<HullTarget | null>(null)
+  const [roomOutlineTarget,setRoomOutlineTarget]=useState<RoomOutlineTarget|null>(null)
+  const canonicalSelection=useEditorStore(value=>value.selection)
+  const [propTemplateId, setPropTemplateId] = useState('chair')
+  const [presetPlacement,setPresetPlacement]=useState<CanonicalPresetPlacementSession|null>(null)
+  const [presetPlacementFeedback,setPresetPlacementFeedback]=useState<PresetPlacementFeedback|null>(null)
+  const canonicalDocument=useEditorStore(state=>state.document),canonicalDeckId=useEditorStore(state=>state.activeDeckId)
+  useEffect(()=>{setRoomOutlineTarget(current=>current&&(state.activeTool!==EditorTool.Select||current.deckId!==canonicalDeckId||canonicalSelection?.ids.length!==1||canonicalSelection.kind!=='room'||canonicalSelection.ids[0]!==current.roomId)?null:current)},[state.activeTool,canonicalDeckId,canonicalSelection])
+  useEffect(()=>{setPresetPlacement(current=>current && (current.document!==canonicalDocument || current.deckId!==canonicalDeckId)?null:current)},[canonicalDocument,canonicalDeckId])
+  useEffect(()=>{if(!presetPlacement)return;const cancel=(event:KeyboardEvent)=>{if(event.key==='Escape')setPresetPlacement(null)};window.addEventListener('keydown',cancel);return ()=>window.removeEventListener('keydown',cancel)},[presetPlacement])
+  const [showInspector, setShowInspector] = useState(true)
+  const [notesWorkspace, setNotesWorkspace] = useState<{ roomId?: string } | null>(null)
+  const exportNotes = async (format: 'markdown' | 'pdf', audience: NotesAudience) => {
+    const canonical = useEditorStore.getState().document
+    if (!canonical) throw new Error('Open a map before exporting notes')
+    const content = buildNotesDocument(canonical, audience, state.project?.name)
+    const text = format === 'markdown' ? notesDocumentMarkdown(content) : undefined
+    const blob = text !== undefined ? new Blob([text], { type: 'text/markdown;charset=utf-8' })
+      : await (await import('../export/notesPdf')).createNotesPdf(content)
+    const filename = `${content.title.replace(/[^\p{L}\p{N}_-]+/gu, '_').slice(0, 100) || 'map'}_${audience}_notes.${format === 'markdown' ? 'md' : 'pdf'}`
+    return { url: URL.createObjectURL(blob), filename, ...(text === undefined ? {} : { text }) }
+  }
 
   // Global keyboard shortcuts
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || (e.target instanceof Element && e.target.closest('[contenteditable=true], [role=dialog]'))) return
       // Don't trigger shortcuts when typing in inputs
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
         return
       }
 
@@ -46,7 +83,7 @@ export function EditorLayout() {
       // Delete/Backspace - delete selected objects
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault()
-        if (state.isCanonical) return
+        if (state.isCanonical) { if (state.activeTool !== EditorTool.Hull) deleteCanonicalSelection(); return }
         const selection = state.selection
         if (selection.ids.length > 0) {
           if (selection.type === 'room') {
@@ -63,7 +100,13 @@ export function EditorLayout() {
       // Arrow keys - nudge selected objects (Shift = 10x faster)
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key)) {
         e.preventDefault()
-        if (state.isCanonical) return
+        if (state.isCanonical) {
+          if (state.activeTool === EditorTool.Hull) return
+          const step = (state.snapToGrid ? 1024 : 128) * (e.shiftKey ? 10 : 1)
+          nudgeCanonicalSelection(e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0,
+            e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0)
+          return
+        }
         const selection = state.selection
         if (selection.ids.length > 0 && state.project) {
           const step = e.shiftKey ? 40 : 4 // Shift = 10x movement
@@ -190,10 +233,18 @@ export function EditorLayout() {
           else dispatch(actions.redo())
           return
         }
-        // Ctrl+D - Duplicate
-        if (e.key === 'd') {
+        if (state.isCanonical && e.key.toLowerCase() === 'g') {
           e.preventDefault()
-          if (state.isCanonical) return
+          if (e.shiftKey) ungroupCanonicalSelection(); else groupCanonicalSelection()
+          return
+        }
+        // Ctrl+D - Duplicate
+        if (e.key.toLowerCase() === 'd') {
+          e.preventDefault()
+          if (state.isCanonical) {
+            if (duplicateCanonicalSelection()?.status === 'ready') centerCanonicalSelection()
+            return
+          }
           const selection = state.selection
           if (selection.ids.length > 0 && selection.type === 'room' && state.project) {
             // Duplicate rooms with offset
@@ -227,6 +278,7 @@ export function EditorLayout() {
         }
         
         // Ctrl+C - Copy
+        if (state.isCanonical && ['c', 'x', 'v'].includes(e.key.toLowerCase())) return // Native ClipboardEvents carry the canonical fragment.
         if (e.key === 'c') {
           e.preventDefault()
           const selection = state.selection
@@ -309,6 +361,9 @@ export function EditorLayout() {
       // Tool shortcuts
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         switch (e.key.toLowerCase()) {
+          case 'b':
+            if (state.isCanonical) dispatch(actions.setActiveTool(EditorTool.Hull))
+            break
           case 'v':
             dispatch(actions.setActiveTool(EditorTool.Select))
             break
@@ -345,12 +400,12 @@ export function EditorLayout() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [dispatch, state.selection, state.project, state.activeDeckId, state.activeTool, state.isCanonical])
+  }, [dispatch, state.selection, state.project, state.activeDeckId, state.activeTool, state.isCanonical, state.snapToGrid])
 
   return (
     <div className="flex flex-col h-screen w-screen overflow-hidden bg-space-900">
       {/* Top bar */}
-      <TopBar />
+      <TopBar onOpenNotes={() => setNotesWorkspace({})} />
 
       {/* Main content area */}
       <div className="flex flex-1 overflow-hidden">
@@ -363,32 +418,38 @@ export function EditorLayout() {
           <DeckTabs />
 
           <div className="px-3 py-1.5 border-b border-space-700 bg-space-850 text-xs text-space-400 flex items-center justify-between">
-            <span>{TOOL_HINTS[state.activeTool] ?? 'Ready'}</span>
-            <span className="flex items-center gap-2">
+            <button className="btn btn-secondary mr-2 text-xs" aria-expanded={showInspector} onClick={() => setShowInspector(value => !value)}>Properties</button>
+            <span className="flex-1">{(state.isCanonical && state.activeTool === EditorTool.Corridor ? 'Corridor: choose two rooms to connect' : TOOL_HINTS[state.activeTool]) ?? 'Ready'}</span>
+            {state.isCanonical && <CanonicalClipboardControls enabled={state.activeTool !== EditorTool.Hull} onPaste={preset=>{const current=useEditorStore.getState();if(!current.document || !current.activeDeckId || current.preview)throw new Error('Finish or cancel the current edit before pasting');dispatch(actions.setActiveTool(EditorTool.Select));setPresetPlacement({preset,document:current.document,deckId:current.activeDeckId,idPrefix:stableId(crypto.randomUUID()),autoDocking:true});setPresetPlacementFeedback(null);useEditorStore.setState({diagnostics:[]})}} />}
+            {!state.isCanonical && <span className="flex items-center gap-2">
               <span
                 className={`h-2 w-2 rounded-full ${state.preserveAttachments ? 'bg-cyber-400' : 'bg-space-500'}`}
                 aria-hidden="true"
               />
               Attachments: {state.preserveAttachments ? 'preserve' : 'free'}
               <span className="text-space-500">Alt = invert</span>
-            </span>
+            </span>}
           </div>
 
           {/* Canvas */}
           <div className="flex-1 overflow-hidden relative">
-            <MapCanvas />
+            {presetPlacement && <EditorPresetPlacementBanner preset={presetPlacement.preset} autoDocking={presetPlacement.autoDocking} onAutoDockingChange={autoDocking=>{setPresetPlacement(current=>current?{...current,autoDocking}:current);setPresetPlacementFeedback(null)}} feedback={presetPlacementFeedback} onCancel={()=>{setPresetPlacement(null);setPresetPlacementFeedback(null)}} />}
+            <MapCanvas hullTarget={hullTarget} onHullTargetChange={setHullTarget} roomOutlineTarget={roomOutlineTarget} onRoomOutlineTargetChange={setRoomOutlineTarget} propTemplateId={propTemplateId} presetPlacement={presetPlacement} presetPlacementFeedback={presetPlacementFeedback} onPresetPlaced={()=>{setPresetPlacement(null);setPresetPlacementFeedback(null)}} onPresetPlacementFeedback={setPresetPlacementFeedback} />
             <EditorDiagnosticBanner />
           </div>
         </div>
 
         {/* Right panel */}
-        <div className="hidden md:flex">
-          <RightPanel />
+        <div className={showInspector ? "flex shrink-0" : "hidden"}>
+          <RightPanel hullTarget={hullTarget} onHullTargetChange={setHullTarget} roomOutlineTarget={roomOutlineTarget} onRoomOutlineTargetChange={setRoomOutlineTarget} propTemplateId={propTemplateId} onPropTemplateChange={setPropTemplateId} onPlacePreset={preset=>{const state=useEditorStore.getState();if(state.document && state.activeDeckId && !state.preview){dispatch(actions.setActiveTool(EditorTool.Select));setPresetPlacement({preset,document:state.document,deckId:state.activeDeckId,idPrefix:stableId(crypto.randomUUID()),autoDocking:true});setPresetPlacementFeedback(null)}}} onOpenNotes={roomId => setNotesWorkspace({ roomId })} />
         </div>
       </div>
 
       {/* Status bar */}
       <StatusBar />
+      {notesWorkspace && <Suspense fallback={<div role="status" className="fixed inset-0 z-50 flex items-center justify-center bg-space-900/90">Loading notes editor…</div>}>
+        <NotesEditor initialRoomId={notesWorkspace.roomId} onClose={() => setNotesWorkspace(null)} onExport={exportNotes} />
+      </Suspense>}
     </div>
   )
 }

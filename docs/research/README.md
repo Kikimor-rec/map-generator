@@ -18,6 +18,7 @@
 
 | File | Date | Topic | Impact |
 |------|------|-------|--------|
+| [generator-editor-audit-2026-09-27.md](generator-editor-audit-2026-09-27.md) | 2026-09-27 | Current generator/editor audit, live examples, references and renderer decision | Prioritize complete editing workflow; retain core and PixiJS |
 | `corridor_spine_architecture.md` | — | Spine-based corridor layout analysis | Generator architecture |
 | `facility_structure_research_2026-02-06.md` | 2026-02-06 | Real-world & sci-fi facility layouts, room hierarchies, adjacency rules, zone placement | Room configs, generation rules, validation |
 | `ttrpg_map_design_fundamentals-2026-02-06.md` | 2026-02-06 | TTRPG map design principles, spatial patterns, room sizing, pacing | Layout algorithm, room shapes, corridor width |

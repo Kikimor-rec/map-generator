@@ -3,7 +3,7 @@ import { createRNG } from './rng'
 import { ROOM_CONFIGS } from './roomConfigs'
 import { pickWeighted } from './features'
 import { generateObjectsForRoom } from './objectPlacer'
-import { mapRoomTypeId } from './generator'
+import { mapRoomTypeId } from './editorFormatCompatibility'
 import { RoomMetadata } from './types'
 
 /**

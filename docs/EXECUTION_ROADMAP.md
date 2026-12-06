@@ -1,11 +1,152 @@
 # Execution Roadmap: Semantic Sci-Fi Blueprint Studio
 
 **Status:** Authoritative implementation order
-**Updated:** 2026-07-30
+**Updated:** 2026-10-03
 **First usable milestone:** Canonical Blueprint Editor
+
+## Progress — 2026-10-03: complete airlock deletion
+
+DeleteAirlock removes the chamber, its owned contents and all interlock hatches,
+including neighbouring-owned hatches. Approaches keep their IDs/full paths and
+dependent branches; affected ends become free at the same coordinates. Neighbours,
+outside/shared/referenced compartments remain. Partial pressure deletion stays
+guarded. Properties explains scope and hatch inspection links to its chamber.
+Selection Delete and full Cut share the command; Cut explicitly removes captured
+internal routes/junctions. Cross-owned Cut still requires selecting copied owners.
+
+Full check101files/1754tests, lint0errors/115existingwarnings, app/scriptsTS,
+boundary/build1031modules. Critical review found and verified the internal-route
+Cut correction; no further confirmed findings. Native internal/exterior/cross-owned
+deletion, exact history/Open/reload, Cut/Paste and hidden-note lock refusal passed.
+Original project/clipboard restored exactly; console errors0.
+[Evidence](qa/prototype/airlock-deletion/README.md).
+Next: explicit pressure connections and authoring/bulkhead topology; remaining
+networks/transforms/composition and export/VTT requirements stay open. Pasting
+into a retained approach remains a collision until the pressure connection
+workflow exists. The complete product objective is unfinished.
+
+## Progress — 2026-10-03: magnetic preset docking
+
+Presets now show a ghost, ports/connector and debounced exact all-floor preflight.
+Nearest visible unused opposite-facing ports dock within16px: one insertion Undo
+creates a2-cell connector or attaches an existing free end. Free-end attachment
+preserves every manual path point/segment and protected corridor-point branch;
+exact portal clearance rejects concave-arm collisions. Alt/checkbox bypass,
+ordinary1024U placement and512U docked translation coexist.
+
+Targeted18/18; full check100files/1737tests, lint0errors, app/scriptsTS,
+boundary/build1030modules. Native bridge and2-floor lift, exact history/Open/reload,
+protected detour, hidden-floor refusal, Alt/checkbox, pressure refusal/free stamp
+and connected movement passed. Original map/clipboard restored; console errors0.
+[Evidence](qa/prototype/preset-docking/README.md).
+Next: complete pressure/interlock assembly editing, then remaining networks,
+transforms/composition and export/VTT acceptance. Automatic rotation and port
+creation are open. The full product goal remains active.
+
+## Progress — 2026-10-03: whole-shaft Cut
+
+Cut now uses the complete bounded assembly capture, retaining furniture, pinned
+annotations, groups, private room notes and cross-floor references. All source
+floors remain; outside corridor endpoints detach at their original coordinates
+before captured rooms/routes/empty junctions are deleted in one Undo operation.
+Per-deck removal checks prevent unrelated losses even with repeated IDs.
+All affected-floor locks are checked before clipboard overwrite; failed writes
+and stale sources retain the source. Connected junctions cannot be deleted.
+
+Check98files/1719tests, lint0errors/115existingwarnings, app/scriptsTS,
+boundary/build1027modules. Native generated3-floor Cut retains all61routes,
+exact Undo/Redo/reload; furnished Ctrl+X/Ctrl+V retains6props/3annotations/3groups/
+3notes and complete GM-only relation. Save/Open/reload and hidden-floor refusal
+passed; original map restored exactly, initially empty clipboard empty again.
+[Evidence](qa/prototype/whole-shaft-cut/README.md).
+Docking is implemented in the following stage above; remaining networks/transforms/composition and export/VTT
+acceptance. Pressure/interlock assembly deletion remains protected. The full
+product goal remains active.
+
+## Progress — 2026-10-03: automatic multi-deck generation
+
+Decks Auto/1–16 now distribute one global room program by function, with shared
+hull dimensions and aligned reserved main-lift/service landings. Each floor
+retains independent occupancy carving, required rooms, physical connectivity,
+geometry and pressure checks. The facility requires a real exterior entry.
+Versioned generated tags carry shafts through strict V2 transport and validated
+projection; preview/Apply/raw Open reify EditorDocument relations, persisted in
+the existing v6 envelope. Default/explicit1 remains compatible. Every floor of
+worker preview and a selected gallery variant can be inspected before Apply.
+
+Full check97files/1706tests, lint0errors/115existingwarnings, app/scriptsTS,
+boundary/build1027modules passed. Independent critical review found no confirmed
+defects and verified16-floor station acceptance. Native3-floor worker generation,
+whole-shaft movement, exact Apply/edit history/file cycles,2-floor gallery and
+cancellation passed; original map/clipboard restored exactly.
+[Evidence](qa/prototype/automatic-multi-deck/README.md).
+Safe multi-deck Cut and basic docking are implemented above; networks and other unfinished requirements
+remain open. The full product goal remains active.
+
+## Progress — 2026-10-03: multi-deck assemblies
+
+Whole-shaft Copy/Paste, Duplicate and My presets now retain contents, vertical
+connections and cross-floor room references. Strict preset v2 adds an anchor;
+v1 remains supported. Relative physical levels reuse existing floors or create
+missing ones from the target hull, in one validated Undo operation. Hidden-floor
+locks/collisions reject the entire insertion. Built-in two-floor turbolift added.
+Scoped automatic-caption layers preserve visibility/locks without affecting
+existing target captions; structural fallback locks remain enforced.
+
+Full check94files/1670tests, lint0errors/115existingwarnings, app/scriptsTS,
+generator boundary and build passed. Public-browser acceptance covers three
+floors, reuse/Duplicate, exact history/file cycles, local library/JSON exchange,
+built-in insertion, cross-floor rejection and caption isolation. Original map,
+library and clipboard restored exactly. [Evidence](qa/prototype/multi-deck-assemblies/README.md).
+Automatic multi-deck generation and safe multi-deck Cut are implemented above.
+The full product goal and other unfinished requirements remain active.
 
 `PRODUCT_VISION.md` preserves the full desired product. This document controls
 what is built next and why.
+
+## Release execution update — 2026-09-27
+
+The current user-approved release sequence is [Generator/editor release plan](superpowers/plans/2026-09-27-generator-editor-release.md). Start with usable selection and room properties, then room creation/deletion, routes/doors, reliable persistence/export and visual generation quality. The V3 runtime cutover remains pending; it is not a prerequisite for every basic editing improvement. Furniture follows the working generator/editor. Earlier completed architecture slices below do not imply product acceptance.
+
+2026-10-03: independent corridor/junction and mixed-group movement passed its
+command, routing and built-browser gate. Fixed connections survive path movement;
+approaches reroute under the user-approved contract. See
+[acceptance](qa/prototype/connection-moves/README.md). This closes translation only;
+polygon wall-port/vertex authoring, multi-deck topology, docking, networks and
+modular composition/regeneration remain outside this completed slice.
+
+Room contour/courtyard authoring also passed command, gesture and built-browser
+acceptance on 2026-10-03. The next polygon-room prerequisite is a versioned
+wall-anchor contract: existing V2/V3 room side/offset data cannot resolve an
+arbitrary polygon edge. See [contract investigation](research/polygon-room-wall-ports.md).
+Do not infer bounding-box ports or claim that a V3 runtime cutover alone supplies
+this missing geometry semantics.
+
+Polygon cardinal wall anchors passed their editor-envelope v5, routing, transforms
+and built-browser gate on 2026-10-03. Door-bearing contour edits and concave/hole
+walls now have real locations; raw generator V2 and legacy V3 migration remain
+strict. [Acceptance](qa/prototype/polygon-doors/README.md). This supersedes the
+ported-room authoring guard above for explicit anchors. Diagonal doors, unsupported
+legacy polygon ports, multi-deck authoring/topology, docking, networks, composition
+and regeneration remain in the active full goal.
+
+Manual canonical deck authoring passed its command, persistence/history and
+built-browser gate on 2026-10-03. Empty decks inherit hull/void footprints; names,
+physical levels and tab order are editable; protected cascaded deletion is
+atomic. [Acceptance](qa/prototype/decks/README.md). Next multi-deck requirements
+were usable lifts/stairs, synchronized vertical shafts and automatic generation;
+manual tabs did not establish those outcomes.
+
+Vertical connection authoring passed its command, persistence/history and
+built-browser editing gate on 2026-10-03: lift/stair/service stops, existing-room
+reuse, extension across three floors, synchronized geometry and route approaches,
+cross-floor lock/obstruction protection and non-destructive pruning. Strict editor
+envelope v6 preserves metadata without changing raw V2 or legacy V3. Room-layer
+symbols and Labels-layer text share export geometry; GM-only hides the symbol,
+not landing rooms. [Acceptance](qa/prototype/vertical-connections/README.md).
+SVG-ready links were exercised, but CUA did not deliver their downloads; native
+downloaded-file acceptance remains open. Next are complete multi-deck assembly
+copy/presets and automatic multi-deck generation. The full goal remains active.
 
 ## Strategy
 
@@ -358,20 +499,37 @@ part-library experiment forward. The accepted design is
   materialized envelope, existing tactical `Route` truth, and a versioned
   `MapJSON v2` generator/import bridge.
 
-**Foundation status (2026-08-03):** the repository contains the detached V3
+**Slice 1B status (2026-08-12):** the repository contains the detached V3
 domain, V2-to-V3 migration, strict parser dispatch, deterministic facility
 compiler, fingerprint support, facility dependency queries, the independent
 strict `MapJSONV2` contract, and `importGeneratedMapToV3`. Direct V2 import
-preserves supplied canonical facility semantics without repair; V1 compatibility
-uses the existing importer followed by pure migration. This annotation does not
-claim production producer or editor-runtime adoption.
+preserves supplied canonical facility semantics without repair. Production
+generator, worker, preview and gallery now transport only strict `map-json-v2`;
+candidate/final acceptance, shared run epoch, projected retained-V2 Apply,
+three corpus invariants and production boundaries are active. V1 compatibility
+is detached from production.
 
-The next planned dependency is slice 1B: production generator, worker, preview,
-and gallery cutover from `map-json-v1` to `map-json-v2`. Slice 1C then moves the
-editor/store/persistence runtime from `MapDocumentV2` to V3. Later slices remain
+The next exact dependency is slice 1C, which moves the editor/store/persistence
+runtime from `MapDocumentV2` to V3. Later slices remain
 freighter plan and validation; canonical commands; projection and rendering;
 then desktop/mobile interaction evidence. Each prerequisite must pass its
 focused and repository gate before the next slice depends on it.
+
+**Slice 1B final evidence (2026-08-12):** whole-range review
+`a60ff18..2d8c546` covered 88 changed files. Review fix `2d8c546` atomically
+fails/deactivates malformed current worker responses and terminates their worker;
+the deferred projection Minor now proves that the only shared identity is the
+frozen canonical units singleton. No Critical/Important finding remains. Final
+`npm run check` passed 54 files / 1,252 tests, ESLint 0 errors / 115 warnings,
+both typechecks (including exactly six maintained scripts), two production
+boundary roots, and a 649-module build; `git diff --check` and the 12/12 boundary
+mutation suite passed. Corpus selected indexes remained ship `2`, station `1`,
+outpost `2`; transport/imported-V3/semantic hashes are
+`3985dfbc`/`280593d2`/`c9b8273c`,
+`a5583ab0`/`d1e2fe6f`/`30aee4ac`, and
+`d59c8c03`/`b33c4ddd`/`80a68516`. Production scope remains one
+envelope-authored deck; this evidence makes no facility-generation/UI claim and
+does not advance the V2 editor/store/persistence runtime beyond pending slice 1C.
 
 ## Phase 5 — Canonical Blueprint Editor milestone
 
@@ -547,3 +705,11 @@ automated and browser visual gates.
 **Next:** Locked-span and corridor-point follow-ups, then endpoint-editing and
 door-editing slices.
 **First external testing target:** Phase 5 — Canonical Blueprint Editor.
+
+**Slice 1B post-handoff closure (2026-08-15):** a direct mutation RED proved
+that `rankGridCandidates()` replacement records were the remaining mutable
+boundary. The minimal fix freezes each detached Pareto-ranked record while
+leaving inputs unfrozen and unchanged. Focused tests passed 20/20, independent
+scoped review reported no findings, and `npm run check` passed 54 files / 1,256
+tests, 0 lint errors / 115 pre-existing warnings, both typechecks, both
+production boundary roots, and the 649-module build. `git diff --check` passed.

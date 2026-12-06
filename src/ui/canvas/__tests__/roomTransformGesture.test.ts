@@ -755,3 +755,74 @@ describe('room transform gesture adapter', () => {
     expect(store.getState().history).toHaveLength(1)
   })
 })
+
+
+describe('multiple-object room gestures', () => {
+  it('previews corridor movement without a room and commits one reversible history entry', () => {
+    const store = createEditorStore(); store.getState().loadDocumentBaseline(createDirectRerouteFixture())
+    const before = normalizedDocumentJson(store.getState().document!)
+    const gesture = createRoomTransformGestureAdapter(store)
+    expect(gesture.begin({ deckId: stableId('deck-main'), mode: 'move', moveCommand: {
+      type: 'MoveObjects', deckId: stableId('deck-main'), roomIds: [], annotationIds: [],
+      connections: [{ kind: 'route', id: stableId('route-unrelated') }], delta: { x: 0, y: 0 },
+    } })).not.toBe(null)
+    expect(gesture.updateMove({ x: 0, y: 512 })?.status).toBe('ready')
+    expect(gesture.updateMove({ x: 0, y: 1024 })?.status).toBe('ready')
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(before)
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().history).toHaveLength(1)
+    expect(store.getState().document!.decks[0].routes[1].path.points[0].position).toEqual({ x: 1024, y: 5632 })
+    store.getState().undo(); expect(normalizedDocumentJson(store.getState().document!)).toBe(before)
+  })
+  it('cancels a connection preview and rejects a stale connection gesture', () => {
+    const store = createEditorStore(); store.getState().loadDocumentBaseline(createDirectRerouteFixture())
+    const before = normalizedDocumentJson(store.getState().document!)
+    const gesture = createRoomTransformGestureAdapter(store)
+    const input = { deckId: stableId('deck-main'), mode: 'move' as const, moveCommand: {
+      type: 'MoveObjects' as const, deckId: stableId('deck-main'), roomIds: [], annotationIds: [],
+      connections: [{ kind: 'route' as const, id: stableId('route-unrelated') }], delta: { x: 0, y: 0 },
+    } }
+    gesture.begin(input); gesture.updateMove({ x: 0, y: 512 })
+    expect(gesture.cancel('escape')).toBe(true)
+    expect(store.getState().preview).toBe(null); expect(normalizedDocumentJson(store.getState().document!)).toBe(before)
+    gesture.begin(input)
+    store.getState().executeTransaction({ commands: [{ type: 'MoveRoom', deckId: stableId('deck-main'), roomId: stableId('room-left'), delta: { x: 0, y: 512 } }] })
+    expect(gesture.updateMove({ x: 0, y: 512 })).toMatchObject({ status: 'rejected', code: 'stale-preview' })
+    expect(gesture.commit()).toBe(null); expect(store.getState().history).toHaveLength(1)
+    expect(gesture.begin({ ...input, moveCommand: { ...input.moveCommand, connections: [{kind:'route',id:stableId('missing')}] } })).toBe(null)
+  })
+  it('captures the chosen objects once and commits joint movement with one Undo', () => {
+    const store = createEditorStore(); store.getState().loadDocumentBaseline(createDirectRerouteFixture())
+    const before = normalizedDocumentJson(store.getState().document!)
+    const gesture = createRoomTransformGestureAdapter(store)
+    const roomIds = [stableId('room-left'), stableId('room-right')]
+    gesture.begin({ deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move',
+      moveCommand: { type: 'MoveObjects', deckId: stableId('deck-main'), roomIds, annotationIds: [], delta: { x: 0, y: 0 } } })
+    roomIds.pop()
+    expect(gesture.updateMove({ x: 0, y: 512 })?.status).toBe('ready')
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(before)
+    expect(gesture.commit()?.status).toBe('ready')
+    expect(store.getState().document!.decks[0].rooms.map(room => room.geometry)).toEqual([
+      { kind: 'rect', x: 1024, y: 2048, width: 1024, height: 2048 },
+      { kind: 'rect', x: 6144, y: 2048, width: 1024, height: 2048 },
+    ])
+    expect(store.getState().history).toHaveLength(1)
+    store.getState().undo()
+    expect(normalizedDocumentJson(store.getState().document!)).toBe(before)
+  })
+  it('cancels a joint preview at the origin and preserves an unrelated newer preview', () => {
+    const store = createEditorStore(); store.getState().loadDocumentBaseline(createDirectRerouteFixture())
+    const gesture = createRoomTransformGestureAdapter(store)
+    const input = { deckId: stableId('deck-main'), roomId: stableId('room-left'), mode: 'move' as const,
+      moveCommand: { type: 'MoveObjects' as const, deckId: stableId('deck-main'), roomIds: [stableId('room-left'), stableId('room-right')], annotationIds: [], delta: { x: 0, y: 0 } } }
+    gesture.begin(input)
+    gesture.updateMove({ x: 0, y: 512 })
+    expect(gesture.updateMove({ x: 0, y: 0 })?.status).toBe('noop')
+    expect(store.getState().preview).toBe(null)
+    store.getState().beginPreview({ commands: [{ type: 'MoveRoom', deckId: input.deckId, roomId: input.roomId, delta: { x: 0, y: 512 } }] })
+    const external = store.getState().preview
+    expect(gesture.updateMove({ x: 0, y: 512 })?.status).toBe('rejected')
+    expect(store.getState().preview).toBe(external)
+    expect(gesture.commit()).toBe(null)
+  })
+})

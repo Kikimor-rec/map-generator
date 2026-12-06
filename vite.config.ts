@@ -20,6 +20,6 @@ export default defineConfig({
     open: true,
   },
   test: {
-    exclude: [...configDefaults.exclude, 'scripts/__tests__/**'],
+    exclude: [...configDefaults.exclude, '**/.worktrees/**', 'scripts/__tests__/**'],
   },
 })

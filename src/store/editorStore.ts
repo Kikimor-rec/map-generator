@@ -1,21 +1,22 @@
+import { selectionObjects, objectsSelection, expandGroupSelection } from './editorSelection'
+import { normalizeEditorDocument, type EditorDocument } from '../domain/editorDocument'
 import { applyPatches, enablePatches, produceWithPatches, type Patch } from 'immer'
 import { create, type StateCreator } from 'zustand'
 import { createStore } from 'zustand/vanilla'
+import { createMapDependencyIndex } from '../domain/mapDependencyIndex'
+import { normalizedDocumentHash, normalizedDocumentJson } from '../domain/documentFingerprint'
 import {
-  createMapDependencyIndex,
-  normalizeMapDocumentV2,
-  normalizedDocumentHash,
-  normalizedDocumentJson,
   prepareEditorTransaction,
   type EditorRejectionCode,
   type EditorRejectionContext,
   type EditorTransaction,
-  type MapDependencyIndex,
-  type MapDocumentV2,
   type PreparedEditorTransaction,
   type RejectedEditorTransaction,
+} from '../domain/editorCommands'
+import type { MapDependencyIndex } from '../domain/mapDependencyIndex'
+import {
   type StableId,
-} from '../domain'
+} from '../domain/mapDocumentV2'
 
 enablePatches()
 
@@ -49,7 +50,7 @@ export interface EditorPreview {
   readonly transaction: EditorTransaction
   readonly baseHash: string
   readonly baseJson: string
-  readonly candidate: MapDocumentV2
+  readonly candidate: EditorDocument
   readonly candidateHash: string
   readonly candidateJson: string
 }
@@ -76,7 +77,7 @@ interface StoreRejectedResultBase {
   readonly commandIndex: number
   readonly baseHash: string
   readonly nextHash: string
-  readonly candidate: MapDocumentV2 | null
+  readonly candidate: EditorDocument | null
 }
 
 export type StoreRejectedResult = StoreRejectedResultBase & (
@@ -90,13 +91,15 @@ export type StoreRejectedResult = StoreRejectedResultBase & (
 export type EditorStoreResult = PreparedEditorTransaction | StoreRejectedResult
 
 export interface EditorStoreState {
-  readonly document: MapDocumentV2 | null
+  readonly document: EditorDocument | null
   readonly dependencyIndex: MapDependencyIndex | null
   readonly savedDocumentJson: string | null
   readonly isDirty: boolean
   readonly history: readonly EditorHistoryEntry[]
   readonly redoHistory: readonly EditorHistoryEntry[]
 
+  readonly editGroupMembers: boolean
+  readonly autoFurnishNewRooms: boolean
   readonly activeDeckId: StableId | null
   readonly viewport: EditorViewport
   readonly selection: EditorSelection | null
@@ -107,13 +110,15 @@ export interface EditorStoreState {
 }
 
 export interface EditorStoreActions {
-  bootstrapDocument(document: MapDocumentV2): boolean
-  loadDocumentBaseline(document: MapDocumentV2): void
+  bootstrapDocument(document: EditorDocument): boolean
+  loadDocumentBaseline(document: EditorDocument): void
   markSaved(): void
   executeTransaction(transaction: EditorTransaction): EditorStoreResult
   undo(): boolean
   redo(): boolean
 
+  setEditGroupMembers(enabled: boolean): void
+  setAutoFurnishNewRooms(enabled: boolean): void
   setActiveDeckId(deckId: StableId | null): void
   setViewport(viewport: Partial<EditorViewport>): void
   setSelection(selection: EditorSelection | null): void
@@ -133,6 +138,8 @@ const initialState: EditorStoreState = {
   isDirty: false,
   history: [],
   redoHistory: [],
+  editGroupMembers: false,
+  autoFurnishNewRooms: false,
   activeDeckId: null,
   viewport: { x: 0, y: 0, zoom: 1 },
   selection: null,
@@ -155,7 +162,7 @@ function diagnosticFromResult(
 function rejectedResult(
   code: Exclude<StoreRejectedResult['code'], 'route-no-path'>,
   message: string,
-  document: MapDocumentV2 | null
+  document: EditorDocument | null
 ): StoreRejectedResult {
   const hash = document === null ? '' : normalizedDocumentHash(document)
   return {
@@ -169,13 +176,16 @@ function rejectedResult(
   }
 }
 
-function fingerprintsMatch(document: MapDocumentV2, hash: string, json: string): boolean {
+function fingerprintsMatch(document: EditorDocument, hash: string, json: string): boolean {
   return normalizedDocumentHash(document) === hash && normalizedDocumentJson(document) === json
 }
 
-function entityExists(document: MapDocumentV2, kind: string, id: StableId): boolean {
+function entityExists(document: EditorDocument, deckId: StableId | null, kind: string, id: StableId): boolean {
+  if (kind === 'prop') return document.props?.some(prop => prop.id === id && prop.deckId === deckId) ?? false
+  if (kind === 'annotation') return document.annotations?.some(note => note.id === id && note.deckId === deckId) ?? false
   if (kind === 'deck') return document.decks.some(deck => deck.id === id)
   for (const deck of document.decks) {
+    if (deck.id !== deckId) continue
     if (kind === 'envelope' && deck.facilityEnvelope.id === id) return true
     if (kind === 'structuralVoid' && deck.structuralVoids.some(value => value.id === id)) return true
     if (kind === 'zone' && deck.zonePolygons.some(value => value.id === id)) return true
@@ -193,17 +203,19 @@ function entityExists(document: MapDocumentV2, kind: string, id: StableId): bool
   return false
 }
 
-function reconciledViewState(state: EditorStore, document: MapDocumentV2) {
+function reconciledViewState(state: EditorStore, document: EditorDocument) {
   const activeDeckId = document.decks.some(deck => deck.id === state.activeDeckId)
     ? state.activeDeckId
     : (document.decks[0]?.id ?? null)
-  const selection =
-    state.selection !== null &&
-    state.selection.ids.every(id => entityExists(document, state.selection!.kind, id))
+  const retainedSelection = activeDeckId !== state.activeDeckId ? null : state.selection?.kind === 'mixed' && activeDeckId
+    ? objectsSelection(selectionObjects(document, activeDeckId, state.selection))
+    : state.selection !== null &&
+    state.selection.ids.every(id => entityExists(document, activeDeckId, state.selection!.kind, id))
       ? state.selection
       : null
+  const selection = !state.editGroupMembers && activeDeckId ? expandGroupSelection(document, activeDeckId, retainedSelection) : retainedSelection
   const hover =
-    state.hover !== null && entityExists(document, state.hover.kind, state.hover.id)
+    activeDeckId === state.activeDeckId && state.hover !== null && entityExists(document, activeDeckId, state.hover.kind, state.hover.id)
       ? state.hover
       : null
   return { activeDeckId, selection, hover }
@@ -223,7 +235,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
 
   bootstrapDocument: suppliedDocument => {
     if (get().document !== null) return false
-    const document = normalizeMapDocumentV2(suppliedDocument)
+    const document = normalizeEditorDocument(suppliedDocument)
     const savedDocumentJson = normalizedDocumentJson(document)
     set({
       document,
@@ -240,7 +252,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
   },
 
   loadDocumentBaseline: suppliedDocument => {
-    const document = normalizeMapDocumentV2(suppliedDocument)
+    const document = normalizeEditorDocument(suppliedDocument)
     const savedDocumentJson = normalizedDocumentJson(document)
     set({
       document,
@@ -253,6 +265,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
       preview: null,
       diagnostics: [],
       selection: null,
+      editGroupMembers: false,
       hover: null,
     })
   },
@@ -294,7 +307,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
       state.document,
       () => prepared.candidate
     )
-    const document = normalizeMapDocumentV2(patchedDocument)
+    const document = normalizeEditorDocument(patchedDocument)
     const afterJson = normalizedDocumentJson(document)
     if (
       prepared.baseHash !== normalizedDocumentHash(state.document) ||
@@ -347,7 +360,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
     }
 
     try {
-      const document = normalizeMapDocumentV2(applyPatches(state.document, entry.inversePatches))
+      const document = normalizeEditorDocument(applyPatches(state.document, entry.inversePatches))
       if (!fingerprintsMatch(document, entry.beforeHash, entry.beforeJson)) {
         set({
           diagnostics: historyFailure(
@@ -392,7 +405,7 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
     }
 
     try {
-      const document = normalizeMapDocumentV2(applyPatches(state.document, entry.patches))
+      const document = normalizeEditorDocument(applyPatches(state.document, entry.patches))
       if (!fingerprintsMatch(document, entry.afterHash, entry.afterJson)) {
         set({
           diagnostics: historyFailure(
@@ -422,9 +435,14 @@ const createEditorState: StateCreator<EditorStore> = (set, get) => ({
     }
   },
 
-  setActiveDeckId: activeDeckId => set({ activeDeckId }),
+  setAutoFurnishNewRooms: enabled => set({ autoFurnishNewRooms: enabled }),
+
+  setActiveDeckId: activeDeckId => set(state => state.activeDeckId === activeDeckId ? {} : { activeDeckId, selection: null, hover: null, preview: null }),
   setViewport: viewport => set(state => ({ viewport: { ...state.viewport, ...viewport } })),
-  setSelection: selection => set({ selection }),
+  setEditGroupMembers: editGroupMembers => set(state => ({ editGroupMembers,
+    ...(!editGroupMembers && state.document && state.activeDeckId ? { selection: expandGroupSelection(state.document, state.activeDeckId, state.selection) } : {}),
+  })),
+  setSelection: selection => set(state => ({ selection: !state.editGroupMembers && state.document && state.activeDeckId ? expandGroupSelection(state.document, state.activeDeckId, selection) : selection })),
   setHover: hover => set({ hover }),
 
   beginPreview: transaction => {

@@ -1,13 +1,11 @@
 # 11 — Выходной MapJSON контракт
 
-Этот раздел описывает текущий legacy-compatible `MapJSON`, который остаётся
-production transport bridge в формате `map-json-v1`. Phase 2 реализует
-`MapDocumentV2`, runtime parsing, legacy migration и `importGeneratedMap`; сам
-генератор по-прежнему выдаёт `MapJSON v1`, после чего persistence boundary
-создаёт canonical V2 document.
+Production generation transport is strict `MapJSONV2` version `2.0.0` in
+canonical fixed-point units (`1024` units per cell). V1 formats remain only for
+historical import and detached corpus/regression compatibility; production has
+no V1 writer, COMPLETE response, importer, preview adapter, or fallback.
 
-Facility V3 foundation и неактивная граница `MapJSONV2` реализованы отдельно и
-пока не включены в production transport. Они предоставляют строгий `MapDocumentV3`
+Facility V3 foundation и активная production-граница `MapJSONV2` предоставляют строгий `MapDocumentV3`
 (`schemaVersion: 3`) с `envelope-authored` / `section-graph`, route profile v1 и
 pressure topology v2 memberships; compiler v1 (`256` units, `4096` cells/axis,
 `4 194 304` mask cells, `32 MiB` live storage); pure
@@ -25,249 +23,122 @@ pretty text превышает cap, serializer детерминированно 
 `TypeError` с `document-json-size-budget`, а не возвращает документ, который
 невозможно открыть matching или generic JSON parser.
 
-Production producer/worker/preview/gallery cutover на `map-json-v2` (slice 1B),
-generated facility plans, production facility generation, editor/store runtime
-V3 cutover (slice 1C), facility commands и canvas/UI не реализованы.
-Следовательно, этот контракт не должен интерпретироваться как свидетельство
-использования V3 в production: worker всё ещё выдаёт `map-json-v1`, а editor
-runtime остаётся `MapDocumentV2`.
+Production producer/worker/preview/gallery cutover на `map-json-v2` (slice 1B)
+реализован. Strict acceptance возвращает matched frozen V2/V3 pair; preview и
+gallery используют canonical canvas projection, а Apply отправляет reversible
+`MapDocumentV2` projection одной транзакцией. Editor/store runtime остаётся V2
+до slice 1C. Generated facility plans, facility commands и facility UI остаются
+следующими slices.
 
-Существующие координаты rooms/connectors остаются в прежнем формате. Только
-optional `deck.geometry` использует canonical geometry units:
-`1 grid cell = 1024 geometry units`.
+## 11.1 Текущий production root
 
-## 11.1 Верхний уровень
-- `version`: exact string `"1.0.0"`
-- `meta`:
-  - `seed`, `archetype`, `subtype`, `styleProfile`, `sizeTier`
-  - `ttrpgMetrics` (реализованный компактный срез из 08.6)
-  - полный `issues` report пока не сериализуется; экспортируются
-    `playabilityStatus` и `playabilityViolationCodes`
-  - `generatedAt`
-- `grid`:
-  - `unit`, `bounds`, `origin`
-- `zones`: список зон
-- `decks`: массив палуб
+Production output is an exact `MapJSONV2` root:
 
-### 11.1.1 Реализованный `meta.ttrpgMetrics`
+- `version: "2.0.0"`;
+- `generatorVersion: "0.1.0"`;
+- deterministic `documentId`;
+- `units: { kind: "fixed-point-grid", unitsPerCell: 1024 }`;
+- `meta` with generation identity, compact quality metrics and optional finalized
+  `candidateSelection` evidence;
+- `decks: MapJSONV2Deck[]`.
 
-Помимо legacy summary fields, active grid generator экспортирует:
+All geometry-bearing fields use canonical safe-integer fixed-point units. Cell
+boundaries are multiples of `1024`; cell centres and exact half cells are
+multiples of `512`. Normalized port and corridor-point offsets remain finite
+dimensionless values in `[0, 1]`.
 
-* `playabilityStatus`;
-* `connectedRoomPercent`, `isolatedRooms`;
-* `deadEndRatio`, `corridorDeadEndCount`;
-* `junctionCount`, `maxJunctionDegree`;
-* `criticalReachability`, `reachableRoomPairPercent`;
-* `alternateRoutePairPercent`, `circulationCycleRank`;
-* `averageRoomRouteDistance`, `longestRoomRouteDistance`;
-* `criticalRoomPairPathDistance`, `averageEntryToCriticalDistance`;
-* `zoneTransitionCount`;
-* `playabilityViolationCodes`.
+## 11.2 Текущая production deck
 
-Nullable route-distance fields равны `null`, когда для метрики нет подходящей
-пары комнат. Полный отчёт с severity, room ids, actual/threshold и repair hint
-не дублируется в MapJSON и доступен через
-`validateTTRPGPlayability(canvas, placements, options)`.
+Each strict V2 deck contains explicit `id`, `name`, `level`,
+`facilityEnvelope`, `facilityAuthorship`, `structuralVoids`, `zonePolygons`,
+`rooms`, `doors`, `routes`, `junctions`, `pressure` and `layers`.
 
+The strict transport DTO can represent `envelope-authored` and `section-graph`
+authorship. Slice 1B production currently emits exactly one
+`envelope-authored` occupancy deck. It does not generate facility sections,
+facility connections, portals or freighter section graphs.
 
-## 11.2 Deck
-- `deckId`: string
-- `label`: string (например "Deck A")
-- `rooms`: Room[]
-- `connectors`: Connector[]
-- `junctions`: Junction[]
-- `layers`: Layer[]
-- `geometry` (опционально; отсутствует у legacy-проектов):
-  - `unitsPerCell`: `1024`
-  - `facilityEnvelope`: MultiPolygon
-  - `structuralVoids`: MultiPolygon[]
+`facilityEnvelope`, every structural void and every zone polygon use canonical
+`MultiPolygon` geometry: polygons contain an integer `outer` ring and optional
+integer hole rings. Production copies already-canonical envelope/void geometry
+without unit conversion.
 
-Текущий occupancy-first generator извлекает `facilityEnvelope` из non-VOID
-tile mask и сохраняет его через этот bridge. `structuralVoids` сейчас
-экспортируется как `[]`: поле и renderer поддержаны, но типы voids, их
-проходимость и правила размещения ещё не интегрированы в MapJSON.
+## 11.3 Rooms, ports and doors
 
-## 11.3 Room
-- `id`, `type`, `importance`, `zoneId`, `deckId`
-- `access`, `pressurized`, `tags`
-- `geometry`:
-  - `kind`: "rect"|"poly"
-  - `rect`: {x,y,w,h} или `poly`: [{x,y},...]
-- `ports`: Port[]
-- `props` (опционально): для схематического наполнения
-- `annotations` (опционально)
+Rooms carry stable IDs, semantic type/name/tags, canonical rectangular geometry,
+optional zone and pressure ownership, explicit exterior/circulation semantics,
+and an array of ports. The strict V2 DTO permits polygon rooms, but the current
+occupancy producer authors rectangular rooms only.
 
-## 11.4 Port
-- `id`
-- `side`: "N"|"E"|"S"|"W"|"custom"
-- `pos`: {x,y}
-- `door`: {doorType, lockLevel, isBulkhead}
-- `connectorId`: string|null
-- `pressureRole`: `"inner-hatch"|"outer-hatch"|"bulkhead"` (optional)
-- `pressureBoundary`: boolean (optional)
-- `interlockGroupId`: string (optional)
-- `fromCompartmentId`, `toCompartmentId`: string (optional)
-- `exterior`: boolean (optional)
-- exterior hatch ports use `connectorId: null`;
-- legacy room/corridor ports keep a string connector ID.
+Ports use `north | east | south | west`, normalized offset, `fixed | sliding`
+mode, reciprocal `routeIds` and optional `doorId`. Doors are independent deck
+entities with room/port ownership, semantic, reciprocal route IDs, pressure
+boundary fields and exterior state. Production does not infer doors or repair
+reciprocity during strict acceptance.
 
-## 11.5 Connector
-- `id`
-- `kind`
-- `from`: {roomId, portId}
-- `to`: {roomId, portId}
-- `path`: [{x,y}, ...] (polyline)
-- `widthClass`
-- `access`
-- `pressurizationBoundary`
-- `isSecret`
-- `layer`: "main"|"ventilation"|"service"|"cables"|"security"
+## 11.4 Routes and junctions
 
-### 11.5.1 Connector representation
+Routes replace V1 connectors. Every route contains:
 
-Every production `MapJSON` connector serializes:
+- stable route, path-point and segment IDs;
+- `kind`, canonical `width`, `clearance` and owning `layerId`;
+- explicit start/end anchors (`roomPort`, `door`, `junction`,
+  `corridorPoint` or explicitly authored `free`);
+- an orthogonal path with canonical points and lock flags;
+- reciprocal `linkedRouteIds`;
+- a required route profile v1.
 
-```ts
-representation:
-  | "physical-topology-edge-v1"
-  | "room-route-v1"
-```
+Route profile v1 carries `purpose`, `traversalMode`, `exposure`, optional
+`accessRole`, and explicit hazard/scenario role arrays. Current occupancy output
+authors `purpose === route.kind`, `walk`, `interior`, no access role and empty
+role arrays. Junctions carry stable ID, canonical position, kind and reciprocal
+route IDs.
 
-`physical-topology-edge-v1` identifies graph edges derived from occupancy
-tiles. `room-route-v1` identifies historical room-to-room paths. Fresh
-occupancy output always writes the former; the retained legacy regression
-writer writes the latter.
+## 11.5 Pressure topology v2
 
-The separately retained quality pipeline produces `MapJSONCompat` only for
-compatibility/regression use. Its connectors do not use this production
-discriminator unless and until that output is normalized, and that writer never
-enters the production UI or worker path.
+Every production deck has required `pressure.version: 2`. It records the outside
+compartment and environment, compartments with room and facility membership
+arrays, exterior hatch **door** IDs, and interlock groups with inner/outer door
+IDs. For current envelope-authored output, facility membership arrays are
+explicitly empty. Strict acceptance validates door, room, compartment and
+interlock reciprocity; it does not relabel V1 pressure data.
 
-The property remains optional in `LayoutConnector` only for old JSON that
-predates the discriminator. During import:
+## 11.6 Architecture layer
 
-1. an explicit value always wins;
-2. a missing value with historical `corridor-edge-*` ID falls back to physical
-   topology;
-3. every other missing value falls back to room route.
+Current production emits one complete `architecture` layer per deck. Its
+presentation fields are explicit and its elements reference the envelope and
+every authored void, zone, room, port, door, route and junction exactly once.
+Current layers contain no facility-section or facility-connection elements, and
+every route references the architecture layer ID.
 
-Normalization is per connector, so mixed decks retain both representations.
-Only room routes receive legacy coalescing and endpoint-door synthesis. The ID
-prefix is a historical fallback, not a naming requirement for new physical
-connectors.
+## 11.7 Quality and selection metadata
 
-## 11.6 Junction
-- `id`
-- `pos`: {x,y}
-- `kind`: "T"|"X"|"hub"|"airlockChamber"
-- `decor`: (опционально) подсказка рендеру
-- `checkpoint`: boolean
+`meta.ttrpgMetrics` contains compact generation quality evidence including
+connectivity/reachability, route-choice, facility/envelope, silhouette and
+pressure fields. Nullable route-distance values are `null` when no applicable
+room pair exists. The full structured validation report is not duplicated in
+transport metadata.
 
-## 11.7 Layer
-- `id`: "main"|"ventilation"|...
-- `elements`: ссылки на connectorIds/roomIds или собственные примитивы
+The selector writes finalized `meta.candidateSelection` schema v2 with master
+and selected seeds, candidate counts, selected index, Pareto rank, balanced
+score, three objectives and stable reason codes. Selector evidence and accepted
+payloads are detached and recursively frozen.
 
-## 11.7.1 Polygon geometry bridge
+## 11.8 Historical V1 compatibility only
 
-- `MultiPolygon`: `{ polygons: Polygon[] }`
-- `Polygon`: `{ outer: Ring, holes?: Ring[] }`
-- `Ring`: массив `{ x, y }` минимум из трёх целочисленных точек
+MapJSON V1 (`version: "1.0.0"`) used root `grid`/`zones`, deck
+`rooms`/`connectors`, the optional `deck.geometry` bridge, connector
+representations `physical-topology-edge-v1 | room-route-v1`, and optional static
+pressure topology v1 with port/hatch references. Those shapes are not current
+production output.
 
-Направления преобразования:
+V1 writers/import behavior remains only in detached compatibility, historical
+import and corpus/regression paths. Connector-prefix fallback, room-route
+endpoint synthesis, legacy coalescing and pressure-v1 interpretation therefore
+describe old-data handling only. Production UI/worker graphs cannot reach those
+modules and never emit `map-json-v1` COMPLETE.
 
-- canonical vector→mask: `src/geometry/rasterize.ts`;
-- текущий occupancy mask→envelope: `src/generators/gridGenerator/geometry.ts`;
-- geometry units→Pixi pixels: `src/ui/canvas/deckGeometry.ts`.
-
-Mask-to-polygon conversion keeps the current occupancy generator compatible
-with canonical vector geometry. Active grid maps export the archetype-specific
-post-`carveHull` mask rather than one bounding rectangle. Containment,
-silhouette and deterministic envelope behavior are covered by acceptance tests.
-The internal grammar is still incomplete: service loops, typed structural
-voids, polygon room editing and functional props remain future work.
-
-## 11.7.2 Static pressure topology v1
-
-Fresh grid decks may contain:
-
-```ts
-pressure: {
-  version: 1,
-  outsideCompartmentId: string,
-  externalEnvironment: "vacuum" | "unknown",
-  compartments: Array<{
-    id: string,
-    label: string,
-    kind: "exterior" | "pressurized" | "airlock",
-    nominalState: "vacuum" | "pressurized" | "cycling" | "unknown",
-    roomIds: string[]
-  }>,
-  exteriorHatches: Array<{
-    id: string,
-    roomId: string,
-    portId: string,
-    wall: "top" | "bottom" | "left" | "right",
-    position: {x: number, y: number},
-    pressureRole: "outer-hatch",
-    pressureBoundary: true,
-    interlockGroupId: string,
-    fromCompartmentId: string,
-    toCompartmentId: string
-  }>,
-  interlockGroups: Array<{
-    id: string,
-    chamberRoomId: string,
-    innerPortIds: string[],
-    outerHatchId?: string
-  }>
-}
-```
-
-The block is optional for legacy documents. V1 stores a coarse main facility
-compartment plus explicit airlock chambers and exterior environment.
-
-## 11.8 Требование стабильности ID
-ID должны быть стабильными для `seed`:
-- формат: `{shortType}-{hash(seed + localIndex + type)}`
-
-## 11.9 Debug/Trace (опционально)
-- `debug.graph`: adjacency list
-- `debug.steps`: список этапов с промежуточными метриками
-
-## 11.10 Quality metadata v2
-
-Свежие grid maps сохраняют в `meta.ttrpgMetrics` компактные optional metrics.
-
-Facility structure:
-
-- `facilityStructureStatus`, `facilityStructureViolationCodes`;
-- `hullComponentCount`;
-- `structuralVoidCount`, `structuralVoidCollisionCount`;
-- `hullAspectRatio`, `hullSymmetryPercent`, `silhouetteFitScore`.
-
-Pressure intent:
-
-- `pressureCompartmentCount`, `interlockGroupCount`;
-- `invalidInterlockGroupCount`;
-- `pressureStatus`, `pressureViolationCodes`;
-- `airlockRoomCount`, `validAirlockRoomCount`;
-- `exteriorAirlockRoomCount`, `internalAirlockRoomCount`;
-- `pressureBoundaryDoorCount`, `invalidPressureDoorCount`;
-- `exteriorHatchCount`, `unresolvedExteriorHatchCount`.
-
-Поля optional для legacy imports. Свежий selector требует их и записывает
-`candidateSelection.schemaVersion = 2`,
-`evaluatorVersion = "grid-candidate-v2"`.
-
-Salt дочернего seed намеренно остаётся `"grid-candidate-v1"`: изменение
-quality evaluation не должно менять само семейство generated candidates.
-
-Для свежей static topology `validAirlockRoomCount` учитывает chamber
-compartment, общий interlock и корректный внешний люк. Selector не принимает
-кандидат с `unresolvedExteriorHatchCount > 0`. Legacy-документ без
-`deck.pressure` сохраняет прежнюю room-side проверку и warning совместимости.
-
-## 11.11 Production profile and selection metadata
+## 11.9 Production profile and selection metadata
 
 `meta.candidateSelection` is written for maps returned by the production
 facade. Its `requestedCandidates` follows the exact Draft/Standard/Polish
@@ -275,27 +146,26 @@ profile table; it also records evaluated/passed/rejected counts, master and
 selected seeds, selected numeric index, Pareto rank, balanced score, three
 objectives, and stable reason codes.
 
-The production worker transports the same document only as:
+The production worker transports the same strictly accepted document only as:
 
 ```ts
-{ type: "COMPLETE", requestId, format: "map-json-v1", map }
+{ type: "COMPLETE", requestId, format: "map-json-v2", map }
 ```
 
 There is no alternate `bestCandidate` document shape.
 
-## 11.12 Canonical production import boundary
+## 11.10 Canonical production acceptance boundary
 
-`MapJSON` remains the generator transport bridge. Product persistence uses
-`MapDocumentV2` after the pure `importGeneratedMap` boundary in
-`src/persistence/generatedMapImporter.ts`.
+Every generated candidate and finalized winner passes the dedicated strict V2
+acceptance boundary. Worker and panel keep the matched payload/document pair;
+production does not call the generic or V1 generated-map importer.
 
-Active `{ format: "map-json-v1" }` input requires:
+Active `{ format: "map-json-v2" }` input requires:
 
-- exact bridge version `1.0.0`;
-- deck geometry and pressure topology;
-- explicit connector representation and endpoint anchors;
-- orthogonal paths whose anchor coordinates match their path endpoints and
-  referenced ports or junctions.
+- exact version `2.0.0` and canonical grid units;
+- envelope-authored one-deck geometry, rooms, ports, doors, routes and pressure v2;
+- strict orthogonal endpoint, reciprocal-reference and total-layer validation;
+- exact transport fields with no inference, synthesis or repair.
 
 Historical connector-prefix inference, room-route endpoint synthesis and
 diagonal-path orthogonalization are restricted to explicitly tagged
@@ -303,7 +173,7 @@ diagonal-path orthogonalization are restricted to explicitly tagged
 coordinates use fixed-point units, stable source entity IDs are preserved, and
 invalid input returns diagnostics without changing editor state.
 
-## 11.13 Implemented inactive `MapJSONV2` boundary
+## 11.11 Active `MapJSONV2` boundary
 
 `MapJSONV2` is an independent strict transport DTO with exact version `2.0.0`
 and fixed-point units (`1024` units per cell). Its complete nested facility,
@@ -326,6 +196,67 @@ V2 `meta.name`, `meta.tags`, `meta.ttrpgMetrics` and optional
 intentionally not persisted into `MapDocumentV3`; only metadata fields represented
 by the V3 document and import provenance contracts are mapped by this API.
 
-This is slice 1A only. No production generator, worker, preview, or gallery emits
-`map-json-v2` yet; that cutover is slice 1B. The editor/store/persistence runtime
-remains V2 until slice 1C.
+Slice 1B activates this boundary for production generator, worker, preview and
+gallery. Named factories provide generated time and acceptance sessions;
+request ID plus a shared run epoch prevent stale acceptance/commit. Three corpus
+pins cover normalized transport, strict-imported V3 and exact same-materialization
+V1/V2 semantic parity. The editor/store/persistence runtime remains V2 until the
+exact slice 1C removal gate.
+
+## 11.12 Slice 1B final evidence (2026-08-12)
+
+- Whole-range review `a60ff18..2d8c546` covered 88 changed files and all named
+  contract, trust, lifecycle, corpus, and architecture requirements. Fix
+  `2d8c546` atomically fails/deactivates malformed current worker responses and
+  terminates the worker. The prior projection-test Minor now proves intentional
+  sharing of only the frozen canonical units singleton; all other projected
+  object identities remain detached. No Critical/Important finding remains.
+- Final `npm run check`: 54 files / 1,252 tests passed; ESLint 0 errors / 115
+  warnings; application and exact six-script typechecks passed; two production
+  roots passed the active boundary; Vite transformed 649 modules and built.
+  `git diff --check` and the 12/12 independent boundary mutation suite passed.
+- Corpus selected indexes did not change: ship `2`, station `1`, outpost `2`.
+  Their transport/imported-V3/semantic hashes are
+  `3985dfbc`/`280593d2`/`c9b8273c`,
+  `a5583ab0`/`d1e2fe6f`/`30aee4ac`, and
+  `d59c8c03`/`b33c4ddd`/`80a68516`. Strict V2 emits 44 outpost routes after
+  omitting three zero-area closed backtracks.
+- The production contract currently authors exactly one envelope-authored deck.
+  These results do not evidence section-graph/freighter facility generation,
+  facility commands/rendering/UI, or V3 editor/store/persistence; those remain
+  pending slice 1C and later slices.
+- Final review fix wave: three selector mutation tests first failed on mutable
+  successful, rejected and cancelled results, then passed after detached
+  objectives/issues/warnings/summaries/selections were recursively frozen.
+  Accepted candidate and finalized-map payload identities remain exact, while
+  selection evidence is detached from finalized map metadata. The current
+  contract sections now describe strict V2; V1 is segregated as historical
+  compatibility only.
+- Post-fix gates: focused selector 19/19, application typecheck, two-root active
+  boundary, independent boundary mutations 12/12 and `git diff --check` passed.
+  Full `npm run check` passed 54 files / 1,255 tests, ESLint 0 errors / 115
+  warnings, application and six-script typechecks, active boundary and the
+  649-module Vite build.
+- Post-handoff closure (2026-08-15): strict TDD reproduced direct mutation of a
+  `rankGridCandidates()` record and the minimal fix now freezes every detached
+  Pareto-ranked replacement without freezing or mutating inputs. Focused tests
+  passed 20/20; independent scoped review found no issues. Full `npm run check`
+  passed 54 files / 1,256 tests, 0 lint errors / 115 pre-existing warnings,
+  both typechecks, two production roots, and the 649-module build.
+  `git diff --check` passed.
+
+
+## Generated vertical metadata v1 (2026-10-03)
+
+Multi-deck generation retains exact strict V2 fields. `meta.tags` declares
+`maptool:vertical:1`; each shaft landing carries
+`maptool:vertical:1:<lift|stairs|service>:<public|restricted>:<player|gm>:<shaftId>`.
+Shaft IDs contain1–80 ASCII alphanumeric/underscore/hyphen characters. Current
+metadata requires exactly one aligned rectangular stop on every generated deck,
+2–16 decks, and consistent kind/access/audience. The accepted editor projection
+validates the source mapping and constructs explicit verticalConnections with
+fresh stable IDs. Missing markers, unknown versions, partial shafts, contradictory
+metadata or identity collisions reject; ordinary tags preserve legacy behavior.
+Raw generated V2 Open uses the same reifier. Editor Save uses project envelope v6;
+core MapDocumentV2/V3 contracts still reject explicit editor extension fields.
+GM-only filters the shaft symbol; landing rooms retain their own visibility.

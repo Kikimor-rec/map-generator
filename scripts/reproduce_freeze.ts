@@ -1,6 +1,6 @@
 
 import { generateMap } from '../src/generators/generator';
-import { GenerationRequest } from '../src/generators/types';
+import { createStrictTestProductionGenerationDependencies } from '../src/testing/productionGenerationDependencies';
 
 console.log("Starting Reproduction Test (Ship/Freighter/MD)...");
 
@@ -15,15 +15,15 @@ const request: any = {
 };
 
 const startTime = Date.now();
-const result = generateMap(request);
+const result = generateMap(request, createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z'));
 const endTime = Date.now();
 
 console.log(`Generation took ${endTime - startTime}ms`);
 
 if (!result.success) {
     console.error("Generation Failed:", result.issues);
-} else {
+} else if (result.map) {
     console.log("Generation Success!");
     console.log(`Rooms: ${result.map.decks[0].rooms.length}`);
-    console.log(`Connectors: ${result.map.decks[0].connectors.length}`);
+    console.log(`Routes: ${result.map.decks[0].routes.length}`);
 }

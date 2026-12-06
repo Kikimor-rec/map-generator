@@ -5,8 +5,13 @@ import {
   validateFacilityStructure,
 } from '../facilityValidator'
 import { extractFacilityEnvelope, extractStructuralVoids } from '../geometry'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { TileType } from '../types'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 describe('facility structure validation', () => {
   it('detects occupancy that escapes the preserved hull mask', () => {
@@ -49,11 +54,17 @@ describe('facility structure validation', () => {
 
     expect(result.success, result.error).toBe(true)
     const report = validateFacilityStructure(result.canvas!)
-    const geometry = result.map!.decks[0].geometry!
+    const geometry = {
+      facilityEnvelope: result.map!.decks[0].facilityEnvelope.geometry,
+      structuralVoids: result.map!.decks[0].structuralVoids.map(value => value.geometry),
+    }
 
     expect(report.metrics.structuralVoidCount).toBeGreaterThan(0)
     expect(geometry.structuralVoids).toHaveLength(report.metrics.structuralVoidCount)
-    expect(geometry.structuralVoids).toEqual(extractStructuralVoids(result.canvas!))
+    const sortGeometry = (values: typeof geometry.structuralVoids) =>
+      [...values].sort((left, right) => JSON.stringify(left).localeCompare(JSON.stringify(right)))
+    expect(sortGeometry(geometry.structuralVoids))
+      .toEqual(sortGeometry(extractStructuralVoids(result.canvas!)))
     expect(geometry.facilityEnvelope).toEqual(extractFacilityEnvelope(result.canvas!))
   })
 

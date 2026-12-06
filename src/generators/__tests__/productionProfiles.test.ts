@@ -13,6 +13,7 @@ import {
   type GenerationQualityProfile,
 } from '../productionProfiles'
 import { generateLegacyMapForRegression } from '../compatibility'
+import type { LegacyGenerationResult } from '../compatibility'
 import * as compatibilityGenerators from '../compatibility'
 import * as productionGenerators from '../index'
 import * as qualityGenerators from '../quality'
@@ -130,6 +131,7 @@ describe('production generation profiles', () => {
 })
 
 describe('one occupancy production facade', () => {
+  const dependencies = undefined as never
   it.each([
     ['draft', 1],
     ['standard', 4],
@@ -147,7 +149,7 @@ describe('one occupancy production facade', () => {
       subtype: 'courier',
       sizeTier: 'xs',
       qualityProfile,
-    })
+    }, dependencies)
 
     expect(result.success).toBe(true)
     expect(selector).toHaveBeenCalledOnce()
@@ -156,7 +158,7 @@ describe('one occupancy production facade', () => {
       archetype: 'ship',
       subtype: 'courier',
       sizeTier: 'xs',
-    }), expectedCount)
+    }), expectedCount, dependencies)
   })
 
   it('defaults to the standard profile', () => {
@@ -168,9 +170,9 @@ describe('one occupancy production facade', () => {
       archetype: 'ship',
       subtype: 'courier',
       sizeTier: 'md',
-    })
+    }, dependencies)
 
-    expect(selector).toHaveBeenCalledWith(expect.any(Object), 3)
+    expect(selector).toHaveBeenCalledWith(expect.any(Object), 3, dependencies)
   })
 
   it('uses the same selector and profile count for async generation', async () => {
@@ -184,14 +186,14 @@ describe('one occupancy production facade', () => {
       subtype: 'research',
       sizeTier: 'lg',
       qualityProfile: 'polish',
-    }, hooks)
+    }, hooks, dependencies)
 
     expect(result.success).toBe(true)
     expect(selector).toHaveBeenCalledWith(expect.objectContaining({
       seed: 'facade-async',
       archetype: 'station',
       sizeTier: 'lg',
-    }), 4, hooks)
+    }), 4, hooks, dependencies)
   })
 
   it('does not expose obsolete engine, quality, or raw candidate-count request keys', () => {
@@ -212,17 +214,34 @@ describe('one occupancy production facade', () => {
       engine: 'legacy',
       useQuality: true,
       gridCandidateCount: 12,
-    } as GeneratorOptions)
+    } as GeneratorOptions, dependencies)
 
-    expect(selector).toHaveBeenCalledWith(expect.any(Object), 4)
+    expect(selector).toHaveBeenCalledWith(expect.any(Object), 4, dependencies)
   })
 })
 
 describe('legacy compatibility boundary', () => {
+  it('loads editor conversion without the production generator implementation', async () => {
+    vi.resetModules()
+    vi.doMock('../generator', () => ({}))
+
+    const compatibility = await import('../editorFormatCompatibility')
+
+    expect(compatibility.convertToEditorFormat(EMPTY_MAP)).toEqual({
+      rooms: [],
+      corridors: [],
+      doors: [],
+      junctions: [],
+      geometry: undefined,
+      pressure: undefined,
+    })
+    vi.doUnmock('../generator')
+  })
+
   it('keeps legacy regression generation available from compatibility only', () => {
     expect(generateLegacyMapForRegression).toBeTypeOf('function')
 
-    const result = generateLegacyMapForRegression({
+    const result: LegacyGenerationResult = generateLegacyMapForRegression({
       seed: 'legacy-regression-boundary',
       archetype: 'ship',
       subtype: 'courier',

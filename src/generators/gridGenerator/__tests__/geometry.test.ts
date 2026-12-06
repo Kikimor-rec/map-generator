@@ -4,9 +4,10 @@ import type { Ring } from '../../../geometry/types'
 import type { GenerationRequest, MapJSON, RoomProgram } from '../../types'
 import { ARCHETYPE_CONFIGS } from '../../roomConfigs'
 import { createCanvasCustom, setTileType } from '../canvas'
-import { convertToMapJSON } from '../convert'
+import { convertToMapJSON } from '../mapJsonV1CompatibilityWriter'
 import { extractFacilityEnvelope } from '../geometry'
 import { generateGridMap } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { TileType } from '../types'
 
 function signedArea(ring: Ring): number {
@@ -150,10 +151,10 @@ describe('habitat station integration', () => {
       archetype: 'station',
       subtype: 'habitat',
       sizeTier: 'md',
-    })
+    }, createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z'))
 
     expect(result.success).toBe(true)
-    const polygons = result.map!.decks[0].geometry!.facilityEnvelope.polygons
+    const polygons = result.map!.decks[0].facilityEnvelope.geometry.polygons
     expect(
       polygons.some(polygon => (polygon.holes?.length ?? 0) > 0)
     ).toBe(true)

@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import { createRNG } from '../../rng'
 import { createCanvas } from '../canvas'
 import { carveHull, getDefaultHullConfig } from '../hull'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { TileType, type GridCanvas } from '../types'
 
 const CASES = [
@@ -13,6 +14,9 @@ const CASES = [
 
 const SEED = 'archetype-hull-acceptance'
 const LOOPINESS = 0.5
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function tileTypes(canvas: GridCanvas): number[][] {
   return canvas.tiles.map(row => row.map(tile => tile.type))

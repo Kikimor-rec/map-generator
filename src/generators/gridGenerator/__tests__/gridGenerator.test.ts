@@ -1,8 +1,19 @@
 import { describe, it, expect } from 'vitest'
-import { generateGridMap, buildCorridorGraph, analyzeConnectivity, type GridGeneratorResult } from '../index'
+import { generateGridMap as generateGridMapProduction, buildCorridorGraph, analyzeConnectivity, type GridGeneratorResult } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { createCanvasCustom } from '../canvas'
 import { TileType } from '../types'
-import { convertToEditorFormat } from '../../generator'
+import { projectCanonicalDocumentForCanvas } from '../../../ui/canvas/canonicalCanvasProjection'
+import { acceptGeneratedMapV2 } from '../../../persistence/generatedMapV2Acceptance'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
+const projectGeneratedMap = (map: NonNullable<GridGeneratorResult['map']>) => {
+  const accepted = acceptGeneratedMapV2(map)
+  if (!accepted.success) throw new Error(JSON.stringify(accepted.diagnostics))
+  return projectCanonicalDocumentForCanvas(accepted.accepted.document).decks[0]
+}
 
 // ============================================================================
 // HELPERS
@@ -47,7 +58,7 @@ describe('generateGridMap', () => {
     it('should return success with default options', () => {
       const result = generateGridMap({ seed: 'basic-test' })
 
-      expect(result.success).toBe(true)
+      expect(result.success, result.error).toBe(true)
       expect(result.map).toBeDefined()
       expect(result.placements).toBeDefined()
       expect(result.placements!.length).toBeGreaterThan(0)
@@ -78,6 +89,8 @@ describe('generateGridMap', () => {
 
     it('should produce placements that each have tiles and bounds', () => {
       const result = generateGridMap({ seed: 'placement-test' })
+
+      expect(result.success, result.error).toBe(true)
 
       for (const placement of result.placements!) {
         expect(placement.roomId).toBeTruthy()
@@ -252,20 +265,20 @@ describe('generateGridMap', () => {
 
     it('should preserve real room endpoints when converting corridors', () => {
       const result = generateGridMap({ seed: 'endpoint-preserve', archetype: 'ship', sizeTier: 'sm' })
-      const connectors = result.map!.decks[0].connectors
+      const connectors = result.map!.decks[0].routes
 
       expect(connectors.length).toBeGreaterThan(0)
       for (const connector of connectors) {
-        expect(connector.fromRoomId).not.toBe('SPINE')
-        expect(connector.toRoomId).not.toBe('SPINE')
+        expect(connector.startAnchor.kind).not.toBe('free')
+        expect(connector.endAnchor.kind).not.toBe('free')
       }
     })
 
     it('should export short physical corridor edges instead of long room-to-room spaghetti paths', () => {
       const result = generateGridMap({ seed: 'physical-edges', archetype: 'ship', sizeTier: 'md', loopiness: 0.7 })
-      const connectors = result.map!.decks[0].connectors
-      const maxPathPoints = Math.max(...connectors.map(connector => connector.path.length))
-      const averagePathPoints = connectors.reduce((sum, connector) => sum + connector.path.length, 0) / connectors.length
+      const connectors = result.map!.decks[0].routes
+      const maxPathPoints = Math.max(...connectors.map(connector => connector.path.points.length))
+      const averagePathPoints = connectors.reduce((sum, connector) => sum + connector.path.points.length, 0) / connectors.length
 
       // A wall-aligned room port may add one short orthogonal endpoint elbow
       // while the connector still represents one physical graph edge.
@@ -275,14 +288,12 @@ describe('generateGridMap', () => {
 
     it('should keep grid graph corridors orthogonal and uncoalesced in editor format', () => {
       const result = generateGridMap({ seed: 'editor-graph-edges', archetype: 'ship', sizeTier: 'md', loopiness: 0.7 })
-      const editorData = convertToEditorFormat(result.map!)
+      const editorData = projectGeneratedMap(result.map!)
 
-      expect(editorData.corridors.length).toBe(result.map!.decks[0].connectors.length)
+      expect(editorData.corridors.length).toBe(result.map!.decks[0].routes.length)
       for (const corridor of editorData.corridors) {
-        expect(corridor.id.startsWith('corridor-edge-')).toBe(true)
-        expect(corridor.width).toBeLessThanOrEqual(28)
-        expect(corridor.startAttachment).toBeUndefined()
-        expect(corridor.endAttachment).toBeUndefined()
+        expect(corridor.id.startsWith('route-')).toBe(true)
+        expect(corridor.width).toBe(40)
 
         for (const segment of corridor.segments) {
           expect(
@@ -293,34 +304,17 @@ describe('generateGridMap', () => {
       }
     })
 
-    it('should normalize precomputed diagonal connector segments before editor import', () => {
+    it('should preserve strict V2 orthogonal route segments in canvas projection', () => {
       const result = generateGridMap({ seed: 'normalize-diagonal-segment', archetype: 'ship', sizeTier: 'sm' })
-      const connector = result.map!.decks[0].connectors[0] as {
-        id: string
-        segments?: Array<{
-          start: { x: number; y: number }
-          end: { x: number; y: number }
-        }>
-      }
-
-      connector.segments = [{
-        start: { x: 40, y: 80 },
-        end: { x: 160, y: 120 },
-      }]
-
-      const editorData = convertToEditorFormat(result.map!)
-      const converted = editorData.corridors.find(corridor => corridor.id === connector.id)
-
-      expect(converted?.segments).toEqual([
-        { start: { x: 40, y: 80 }, end: { x: 160, y: 80 } },
-        { start: { x: 160, y: 80 }, end: { x: 160, y: 120 } },
-      ])
+      const editorData = projectGeneratedMap(result.map!)
+      expect(editorData.corridors.flatMap(corridor => corridor.segments).every(segment =>
+        segment.start.x === segment.end.x || segment.start.y === segment.end.y)).toBe(true)
     })
 
     it('should give every room at least one door position (ship)', () => {
       const result = generateGridMap({ seed: 'connected-ship', archetype: 'ship', sizeTier: 'md' })
 
-      expect(result.success).toBe(true)
+      expect(result.success, result.error).toBe(true)
       for (const placement of result.placements!) {
         expect(
           placement.doorPositions.length,
@@ -344,7 +338,7 @@ describe('generateGridMap', () => {
     it('should give every room at least one door position (outpost)', () => {
       const result = generateGridMap({ seed: 'connected-outpost', archetype: 'outpost', sizeTier: 'md' })
 
-      expect(result.success).toBe(true)
+      expect(result.success, result.error).toBe(true)
       for (const placement of result.placements!) {
         expect(
           placement.doorPositions.length,

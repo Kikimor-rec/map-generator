@@ -1,3 +1,12 @@
+import { nearestCanonicalDoorWall } from './canonicalDoorEditing'
+import { createRNG } from '../../generators/rng'
+import { objectsSelection, selectionContains, selectionObjects, selectionMoveCommand, toggleObjectSelection, type SelectionKind } from '../../store/editorSelection'
+import { canonicalMarqueeObjects } from './canonicalObjects'
+import { createCanonicalPresetInsertionTransaction, insertCanonicalPreset } from './canonicalPresetActions'
+import { resolvePresetPlacement, presetPlacementIdentity, type CanonicalPresetPlacementSession, type PresetPlacementResolution } from './canonicalPresetPlacement'
+import { prepareEditorTransaction } from '../../domain/editorCommands'
+import { CanonicalPresetPlacementPreview } from './CanonicalPresetPlacementPreview'
+import type { PresetPlacementFeedback } from './EditorPresetPlacementBanner'
 import { useRef, useEffect, useCallback, useState } from 'react'
 import { Application, Graphics, Container, Text, TextStyle, Rectangle, Polygon } from 'pixi.js'
 import { useEditor, actions } from '@store/EditorContext'
@@ -28,10 +37,37 @@ import {
   buildDeckGeometryRenderPaths,
   type RenderPolygon,
 } from './deckGeometry'
+import { CanonicalRouteHandles } from './CanonicalRouteHandles'
+import { CanonicalHullHandles } from './CanonicalHullHandles'
+import { CanonicalRoomOutlineHandles } from './CanonicalRoomOutlineHandles'
+import type { RoomOutlineTarget } from './roomOutlineEditing'
+import type { HullTarget } from './hullEditing'
+import { CanonicalAnnotations } from './CanonicalAnnotations'
+import { CanonicalVerticalConnections } from './CanonicalVerticalConnections'
+import { CanonicalProps } from './CanonicalProps'
+import { propDrawing } from '../export/propSymbols'
+import { makeRoomDecorationPointerTransparent, roomContainsCanvasPoint } from './roomInteractionLayer'
+import { layoutRoomLabel } from './roomLabelLayout'
+import { fitCanonicalSceneBounds } from '../export/canonicalSceneExport'
+import { canonicalDeckFitBounds } from '../export/canonicalScene'
+import { getEntityLayerState, getOverlayLayerState, getRoomLabelLayerState, isEntityEditLocked } from '../../domain/editorLayers'
+import type { EditorDocument } from '../../domain/editorDocument'
+
+function selectCanonicalObject(kind: SelectionKind, id: string, toggle: boolean, preserve = false) {
+  const store = useEditorStore.getState()
+  if (!store.document || !store.activeDeckId || store.preview) return
+  const object = { kind, id: stableId(id) }
+  if (toggle) store.setSelection(toggleObjectSelection(store.document, store.activeDeckId, store.selection, object, store.editGroupMembers))
+  else if (!preserve || !selectionContains(store.selection, kind, id)) store.setSelection(objectsSelection([object]))
+}
 
 // Helper to convert hex string to number
 function hexToNumber(hex: string): number {
   return parseInt(hex.replace('#', ''), 16)
+}
+
+function destroyChildren(container: Container): void {
+  for (const child of container.removeChildren()) child.destroy({ children: true })
 }
 
 // Helper to find nearest wall of a room to a point
@@ -219,24 +255,25 @@ function drawCorridorPresentationSkin(
   corridors: Corridor[],
   wallColor: number,
   floorColor: number,
-  shadowColor: number
+  shadowColor: number,
+  canonical: boolean
 ) {
   for (const corridor of corridors) {
-    const width = Math.min(Math.max(corridor.width || 20, 14), 28)
+    const width = canonical ? corridor.width : Math.min(Math.max(corridor.width || 20, 14), 28)
     for (const points of getCorridorPathChains(corridor)) {
       strokePolyline(graphics, points, width + 12, shadowColor, 0.34, { x: 5, y: 7 })
     }
   }
 
   for (const corridor of corridors) {
-    const width = Math.min(Math.max(corridor.width || 20, 14), 28)
+    const width = canonical ? corridor.width : Math.min(Math.max(corridor.width || 20, 14), 28)
     for (const points of getCorridorPathChains(corridor)) {
       strokePolyline(graphics, points, width + 8, wallColor, 0.98)
     }
   }
 
   for (const corridor of corridors) {
-    const width = Math.min(Math.max(corridor.width || 20, 14), 28)
+    const width = canonical ? corridor.width : Math.min(Math.max(corridor.width || 20, 14), 28)
     for (const points of getCorridorPathChains(corridor)) {
       strokePolyline(graphics, points, width, floorColor, 0.92)
     }
@@ -354,11 +391,14 @@ function strokeRenderPolygon(graphics: Graphics, polygon: RenderPolygon): void {
   }
 }
 
-export function MapCanvas() {
+export function MapCanvas({ hullTarget = null, onHullTargetChange, roomOutlineTarget = null, onRoomOutlineTargetChange, propTemplateId = 'chair', presetPlacement, onPresetPlaced, onPresetPlacementFeedback, presetPlacementFeedback }: { readonly hullTarget?: HullTarget | null; readonly onHullTargetChange?: (target: HullTarget) => void; readonly roomOutlineTarget?:RoomOutlineTarget|null; readonly onRoomOutlineTargetChange?:(target:RoomOutlineTarget)=>void; readonly propTemplateId?: string; readonly presetPlacement?: CanonicalPresetPlacementSession|null; readonly onPresetPlaced?:()=>void; readonly onPresetPlacementFeedback?:(feedback:PresetPlacementFeedback|null)=>void; readonly presetPlacementFeedback?:PresetPlacementFeedback|null }) {
   const containerRef = useRef<HTMLDivElement>(null)
+  const fittedInitialDocument = useRef(false)
   const appRef = useRef<Application | null>(null)
   const gridRef = useRef<Graphics | null>(null)
   const geometryContainerRef = useRef<Container | null>(null)
+  const worldContainerRef = useRef<Container | null>(null)
+  const canonicalLayerContainersRef = useRef(new Map<string, Container>())
   const roomsContainerRef = useRef<Container | null>(null)
   const corridorsContainerRef = useRef<Container | null>(null)
   const junctionsContainerRef = useRef<Container | null>(null)
@@ -370,7 +410,10 @@ export function MapCanvas() {
     canonicalRoomGestureRef.current = createRoomTransformGestureAdapter(useEditorStore)
   }
   const canonicalRoomGesture = canonicalRoomGestureRef.current
+  const [connectionMove, setConnectionMove] = useState<{ start: Point; origin: Point } | null>(null)
   const [isReady, setIsReady] = useState(false)
+  const [connectionStartId, setConnectionStartId] = useState<string | null>(null)
+  const [presetResolution, setPresetResolution] = useState<PresetPlacementResolution | null>(null)
   
   // Space key for temporary pan mode
   const [isSpacePressed, setIsSpacePressed] = useState(false)
@@ -449,6 +492,8 @@ export function MapCanvas() {
   const [selectedSegment, setSelectedSegment] = useState<SegmentSelection | null>(null)
 
   const { state, dispatch, activeDeck, rooms, corridors, junctions, lineJumps } = useEditor()
+  const canonicalDocument = useEditorStore(value => value.preview?.candidate ?? value.document) as EditorDocument | null
+  const canonicalDeck = canonicalDocument?.decks.find(deck => deck.id === state.activeDeckId)
   const { 
     viewport, 
     activeTheme, 
@@ -464,6 +509,78 @@ export function MapCanvas() {
     preserveAttachments,
   } = state
   const showTopologyMarkers = selection.type === 'corridor' || selection.type === 'corridor-segment'
+  const visibleRooms = state.isCanonical && canonicalDeck
+    ? rooms.filter(room => getEntityLayerState(canonicalDeck, 'room', room.id).visible)
+    : rooms
+  const visibleCorridors = state.isCanonical && canonicalDeck
+    ? corridors.filter(corridor => {
+        const route = canonicalDeck.routes.find(value => value.id === corridor.id)
+        return getEntityLayerState(canonicalDeck, 'route', corridor.id, route?.layerId).visible
+      })
+    : corridors
+  const canonicalLayerStateKey = canonicalDeck?.layers.map(layer =>
+    `${layer.id}:${layer.visible}:${layer.locked}:${layer.opacity}:${layer.order}`).join('|') ?? ''
+
+  const presetDockRadius = Math.min(4096, 16 / viewport.zoom * 1024 / gridSize)
+  const resolvePlacement = useCallback((rawPosition: { x: number; y: number }, bypassDocking: boolean) =>
+    presetPlacement ? resolvePresetPlacement(presetPlacement, canonicalDeck, rawPosition, presetDockRadius, bypassDocking) : null,
+  [presetPlacement, canonicalDeck, presetDockRadius])
+
+  useEffect(() => {
+    setPresetResolution(null)
+    onPresetPlacementFeedback?.(null)
+  }, [presetPlacement?.document, presetPlacement?.deckId, presetPlacement?.preset, presetPlacement?.autoDocking, onPresetPlacementFeedback])
+
+  useEffect(() => {
+    if (!presetPlacement || !presetResolution) return
+    const store = useEditorStore.getState()
+    if (store.document !== presetPlacement.document || store.activeDeckId !== presetPlacement.deckId || store.preview) return
+    onPresetPlacementFeedback?.({ status: 'pending' })
+    const transaction = createCanonicalPresetInsertionTransaction(presetPlacement.preset, presetPlacement.deckId, presetResolution.position, presetPlacement.idPrefix, presetResolution.docking)
+    const timer = window.setTimeout(() => {
+      const current = useEditorStore.getState()
+      if (current.document !== presetPlacement.document || current.activeDeckId !== presetPlacement.deckId || current.preview) return
+      const prepared = prepareEditorTransaction(current.document, transaction)
+      onPresetPlacementFeedback?.(prepared.status === 'rejected'
+        ? { status: 'invalid', message: prepared.message }
+        : { status: 'valid', message: presetResolution.candidate ? `Dock to ${presetResolution.candidate.label}` : 'Placement ready' })
+    }, 130)
+    return () => window.clearTimeout(timer)
+  }, [presetPlacement, presetResolution, onPresetPlacementFeedback])
+
+  const canonicalLayerContainer = useCallback((kind: string, layer: { layerId?: string; order: number }) => {
+    const world = worldContainerRef.current
+    if (!world) return null
+    const key = `${kind}:${layer.layerId ?? 'legacy'}`
+    let container = canonicalLayerContainersRef.current.get(key)
+    if (!container) {
+      container = new Container()
+      container.name = `canonical-layer:${key}`
+      container.sortableChildren = true
+      canonicalLayerContainersRef.current.set(key, container)
+      world.addChild(container)
+    }
+    const ranks: Record<string, number> = { background: 0, routes: 1, rooms: 2, junctions: 3, doors: 4, props: 5, overlays: 6, labels: 7 }
+    const withinLayer = ranks[kind] ?? 0
+    container.zIndex = layer.order * 10 + withinLayer
+    return container
+  }, [])
+
+  const clearCanonicalLayerContainers = useCallback((kind: string) => {
+    for (const [key, container] of canonicalLayerContainersRef.current) {
+      if (key.startsWith(`${kind}:`)) destroyChildren(container)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isReady || !state.isCanonical || fittedInitialDocument.current || !containerRef.current) return
+    const store = useEditorStore.getState()
+    if (!store.document) return
+    fittedInitialDocument.current = true
+    const bounds = canonicalDeckFitBounds(store.document, store.activeDeckId ?? undefined)
+    const canvas = containerRef.current.getBoundingClientRect()
+    store.setViewport(fitCanonicalSceneBounds(bounds, canvas))
+  }, [isReady, state.isCanonical])
 
   // Clear segment selection when switching away from corridor selection
   useEffect(() => {
@@ -518,9 +635,11 @@ export function MapCanvas() {
         // Create main container with viewport transform
         const worldContainer = new Container()
         worldContainer.name = 'world'
+        worldContainer.sortableChildren = true
         worldContainer.interactive = true
         worldContainer.interactiveChildren = true
         app.stage.addChild(worldContainer)
+        worldContainerRef.current = worldContainer
 
         // Create grid graphics
         const grid = new Graphics()
@@ -571,13 +690,23 @@ export function MapCanvas() {
     }
 
     initApp()
+    const canonicalLayerContainers = canonicalLayerContainersRef.current
+    const resizeObserver = new ResizeObserver(() => {
+      if (!cancelled && appRef.current && container.clientWidth > 0 && container.clientHeight > 0) {
+        appRef.current.renderer.resize(container.clientWidth, container.clientHeight)
+      }
+    })
+    resizeObserver.observe(container)
 
     return () => {
+      resizeObserver.disconnect()
       cancelled = true
       if (appRef.current) {
         appRef.current.destroy(true, { children: true })
         appRef.current = null
       }
+      canonicalLayerContainers.clear()
+      worldContainerRef.current = null
       setIsReady(false)
     }
   }, [])
@@ -608,7 +737,11 @@ export function MapCanvas() {
     const grid = gridRef.current
     grid.clear()
 
-    if (!showGrid) return
+    const overlayLayer = state.isCanonical && canonicalDeck ? getOverlayLayerState(canonicalDeck) : { visible: true, opacity: 1, order: 0 }
+    const gridContainer = state.isCanonical ? canonicalLayerContainer('overlays', overlayLayer) : worldContainerRef.current
+    if (gridContainer && grid.parent !== gridContainer) gridContainer.addChild(grid)
+    grid.alpha = overlayLayer.opacity
+    if (!showGrid || !overlayLayer.visible) return
 
     const canvasWidth = appRef.current.screen.width
     const canvasHeight = appRef.current.screen.height
@@ -636,17 +769,21 @@ export function MapCanvas() {
 
     console.log('Grid drawn', { showGrid, startX, endX, startY, endY })
 
-  }, [showGrid, viewport, gridSize, activeTheme.gridColor, isReady])
+  }, [showGrid, viewport, gridSize, activeTheme.gridColor, isReady, state.isCanonical, canonicalDeck, canonicalLayerContainer])
 
   // Draw canonical facility envelope and structural voids.
   useEffect(() => {
     if (!geometryContainerRef.current || !isReady) return
 
     const container = geometryContainerRef.current
-    container.removeChildren()
+    destroyChildren(container)
+    clearCanonicalLayerContainers('background')
 
+    const hullLayer = state.isCanonical && canonicalDeck
+      ? getEntityLayerState(canonicalDeck, 'envelope', canonicalDeck.facilityEnvelope.id)
+      : { visible: true, opacity: 1, order: 0 }
     const paths = buildDeckGeometryRenderPaths(activeDeck?.geometry, gridSize)
-    if (paths.envelope.length === 0) return
+    if (paths.envelope.length === 0 && paths.structuralVoids.length === 0) return
 
     const wallColor = hexToNumber(activeTheme.wallColor)
     const backgroundColor = hexToNumber(activeTheme.backgroundColor)
@@ -655,68 +792,95 @@ export function MapCanvas() {
     const hullFieldColor = isLightTheme ? 0xe9eef2 : 0x0b2235
     const shadowColor = isLightTheme ? 0x64748b : 0x000000
 
-    const shadow = new Graphics()
-    shadow.position.set(7, 9)
-    shadow.beginFill(shadowColor, isLightTheme ? 0.16 : 0.48)
-    for (const polygon of paths.envelope) drawRenderPolygon(shadow, polygon)
-    shadow.endFill()
-
-    const hullField = new Graphics()
-    hullField.beginFill(hullFieldColor, isLightTheme ? 0.68 : 0.86)
-    for (const polygon of paths.envelope) drawRenderPolygon(hullField, polygon)
-    hullField.endFill()
-
-    const envelopeMask = new Graphics()
-    envelopeMask.beginFill(0xffffff)
-    for (const polygon of paths.envelope) drawRenderPolygon(envelopeMask, polygon)
-    envelopeMask.endFill()
-
-    const sectionLines = new Graphics()
-    for (const line of buildBlueprintSectionLines(paths, gridSize)) {
-      sectionLines.lineStyle(
-        line.major ? 2 : 1,
-        line.major ? accentColor : wallColor,
-        line.major ? 0.22 : 0.11
-      )
-      sectionLines.moveTo(line.start.x, line.start.y)
-      sectionLines.lineTo(line.end.x, line.end.y)
+    if (hullLayer.visible && paths.envelope.length) {
+      const hullContainer = state.isCanonical ? canonicalLayerContainer('background', hullLayer) : container
+      if (hullContainer) {
+        const shadow = new Graphics(); shadow.position.set(7, 9); shadow.beginFill(shadowColor, isLightTheme ? 0.16 : 0.48)
+        for (const polygon of paths.envelope) drawRenderPolygon(shadow, polygon); shadow.endFill()
+        const hullField = new Graphics(); hullField.beginFill(hullFieldColor, isLightTheme ? 0.68 : 0.86)
+        for (const polygon of paths.envelope) drawRenderPolygon(hullField, polygon); hullField.endFill()
+        const envelopeMask = new Graphics(); envelopeMask.beginFill(0xffffff)
+        for (const polygon of paths.envelope) drawRenderPolygon(envelopeMask, polygon); envelopeMask.endFill()
+        const sectionLines = new Graphics()
+        for (const line of buildBlueprintSectionLines(paths, gridSize)) {
+          sectionLines.lineStyle(line.major ? 2 : 1, line.major ? accentColor : wallColor, line.major ? 0.22 : 0.11)
+          sectionLines.moveTo(line.start.x, line.start.y); sectionLines.lineTo(line.end.x, line.end.y)
+        }
+        sectionLines.mask = envelopeMask
+        const outline = new Graphics(); outline.lineStyle(12, backgroundColor, isLightTheme ? 0.55 : 0.92)
+        for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
+        outline.lineStyle(6, wallColor, 0.96); for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
+        outline.lineStyle(1.5, accentColor, 0.86); for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
+        for (const graphic of [shadow, hullField, sectionLines, outline, envelopeMask]) graphic.alpha = hullLayer.opacity
+        hullContainer.addChild(shadow, hullField, sectionLines, outline, envelopeMask)
+      }
     }
-    sectionLines.mask = envelopeMask
-
-    const outline = new Graphics()
-    outline.lineStyle(12, backgroundColor, isLightTheme ? 0.55 : 0.92)
-    for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
-    outline.lineStyle(6, wallColor, 0.96)
-    for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
-    outline.lineStyle(1.5, accentColor, 0.86)
-    for (const polygon of paths.envelope) strokeRenderPolygon(outline, polygon)
-
-    const voids = new Graphics()
-    for (const structuralVoid of paths.structuralVoids) {
-      voids.lineStyle(5, backgroundColor, 0.9)
-      voids.beginFill(backgroundColor, 0.98)
-      drawRenderPolygon(voids, structuralVoid)
-      voids.endFill()
-      strokeRenderPolygon(voids, structuralVoid)
-      voids.lineStyle(1.5, accentColor, 0.78)
-      strokeRenderPolygon(voids, structuralVoid)
+    for (const [index, structuralVoid] of paths.structuralVoids.entries()) {
+      const source = canonicalDeck?.structuralVoids[index]
+      const voidLayer = state.isCanonical && canonicalDeck && source
+        ? getEntityLayerState(canonicalDeck, 'structuralVoid', source.id)
+        : hullLayer
+      if (!voidLayer.visible) continue
+      const voidContainer = state.isCanonical ? canonicalLayerContainer('background', voidLayer) : container
+      if (!voidContainer) continue
+      const graphic = new Graphics(); graphic.alpha = voidLayer.opacity
+      graphic.lineStyle(5, backgroundColor, 0.9); graphic.beginFill(backgroundColor, 0.98)
+      drawRenderPolygon(graphic, structuralVoid); graphic.endFill(); strokeRenderPolygon(graphic, structuralVoid)
+      graphic.lineStyle(1.5, accentColor, 0.78); strokeRenderPolygon(graphic, structuralVoid)
+      voidContainer.addChild(graphic)
     }
+  }, [activeDeck?.geometry, activeTheme, gridSize, isReady, state.isCanonical, canonicalDeck, canonicalLayerContainer, clearCanonicalLayerContainers])
 
-    container.addChild(shadow, hullField, sectionLines, outline, voids, envelopeMask)
-  }, [activeDeck?.geometry, activeTheme, gridSize, isReady])
+  // Shared world-space strokes participate in the actual layer compositor.
+  // SVG above Pixi supplies only selection outlines and pointer targets.
+  useEffect(() => {
+    if (!isReady) return
+    clearCanonicalLayerContainers('props')
+    if (!state.isCanonical || !canonicalDocument || !canonicalDeck) return
+    const scale = gridSize / 1024
+    for (const prop of canonicalDocument.props ?? []) {
+      if (prop.deckId !== canonicalDeck.id) continue
+      const layer = getEntityLayerState(canonicalDeck, 'prop', prop.id, prop.layerId)
+      if (!layer.visible) continue
+      const container = canonicalLayerContainer('props', layer)
+      if (!container) continue
+      const graphics = new Graphics()
+      graphics.eventMode = 'none'
+      graphics.alpha = layer.opacity
+      graphics.lineStyle(2, hexToNumber(activeTheme.wallColor), 1)
+      for (const stroke of propDrawing(canonicalDocument, prop)) {
+        const [start, ...points] = stroke.points
+        if (!start) continue
+        graphics.moveTo(start.x * scale, start.y * scale)
+        for (const point of points) graphics.lineTo(point.x * scale, point.y * scale)
+        if (stroke.closed) graphics.lineTo(start.x * scale, start.y * scale)
+      }
+      container.addChild(graphics)
+    }
+  }, [isReady, state.isCanonical, canonicalDocument, canonicalDeck, gridSize, activeTheme.wallColor, canonicalLayerContainer, clearCanonicalLayerContainers])
 
   // Draw rooms
   useEffect(() => {
     if (!roomsContainerRef.current || !isReady) return
 
     const container = roomsContainerRef.current
-    container.removeChildren()
+    destroyChildren(container)
+    clearCanonicalLayerContainers('rooms')
+    clearCanonicalLayerContainers('doors')
 
     if (!activeDeck) return
 
     for (const room of rooms) {
+      const roomLayer = state.isCanonical && canonicalDeck
+        ? getEntityLayerState(canonicalDeck, 'room', room.id)
+        : { visible: true, opacity: 1, locked: false, order: 0 }
+      const roomContainer = state.isCanonical ? canonicalLayerContainer('rooms', roomLayer) : container
+      if (!roomContainer) continue
+      const roomEditLocked = state.isCanonical && canonicalDocument && canonicalDeck
+        ? isEntityEditLocked(canonicalDocument, canonicalDeck, 'room', room.id)
+        : false
       const roomConfig = ROOM_TYPE_CONFIGS[room.type]
-      const isSelected = selection.type === 'room' && selection.ids.includes(room.id)
+      const isSelected = selectionContains(selection, 'room', room.id)
       const isHovered = hoveredId === room.id
 
       const graphics = new Graphics()
@@ -726,41 +890,39 @@ export function MapCanvas() {
       const borderColor = hexToNumber(room.borderColor || roomConfig.borderColor)
       const cornerRadius = Math.min(16, Math.max(5, Math.min(room.bounds.width, room.bounds.height) * 0.12))
       
+      const drawRoomShape = (offsetX = 0, offsetY = 0) => {
+        if (room.footprint) for (const polygon of room.footprint.polygons) {
+          const shift = (point: Point) => ({ x: point.x + offsetX, y: point.y + offsetY })
+          drawRenderPolygon(graphics, { outer: polygon.outer.map(shift), holes: (polygon.holes ?? []).map(ring => ring.map(shift)) })
+        } else graphics.drawRoundedRect(room.bounds.x + offsetX, room.bounds.y + offsetY, room.bounds.width, room.bounds.height, cornerRadius)
+      }
       graphics.beginFill(0x000000, activeTheme.backgroundColor === '#ffffff' ? 0.08 : 0.34)
-      graphics.drawRoundedRect(
-        room.bounds.x + 5,
-        room.bounds.y + 7,
-        room.bounds.width,
-        room.bounds.height,
-        cornerRadius
-      )
+      drawRoomShape(5, 7)
       graphics.endFill()
-
       graphics.beginFill(fillColor, activeTheme.backgroundColor === '#ffffff' ? 0.12 : 0.58)
-      graphics.lineStyle(
-        isSelected ? 4 : isHovered ? 3 : 2.5,
-        isSelected ? 0x00ff9f : isHovered ? 0x00d4ff : borderColor
-      )
-      graphics.drawRoundedRect(room.bounds.x, room.bounds.y, room.bounds.width, room.bounds.height, cornerRadius)
+      graphics.lineStyle(isSelected ? 4 : isHovered ? 3 : 2.5, isSelected ? 0x00ff9f : isHovered ? 0x00d4ff : borderColor)
+      drawRoomShape()
       graphics.endFill()
-
-      // Add selection glow effect
       if (isSelected) {
         graphics.lineStyle(6, 0x00ff9f, 0.3)
-        graphics.drawRoundedRect(
-          room.bounds.x - 3,
-          room.bounds.y - 3,
-          room.bounds.width + 6,
-          room.bounds.height + 6,
-          cornerRadius + 3
-        )
+        if (room.footprint) for (const polygon of room.footprint.polygons) {
+          strokeRenderPolygon(graphics, { outer: [...polygon.outer], holes: (polygon.holes ?? []).map(ring => [...ring]) })
+        } else graphics.drawRoundedRect(room.bounds.x - 3, room.bounds.y - 3, room.bounds.width + 6, room.bounds.height + 6, cornerRadius + 3)
       }
-      
-      container.addChild(graphics)
+
+      graphics.visible = roomLayer.visible
+      graphics.alpha = roomLayer.opacity
+      roomContainer.addChild(graphics)
 
       // Draw doors as explicit wall thresholds above both room and corridor.
       for (const door of room.doors) {
-        const doorGraphics = new Graphics()
+        const doorLayer = state.isCanonical && canonicalDeck
+          ? getEntityLayerState(canonicalDeck, 'door', door.id)
+          : roomLayer
+        if (!doorLayer.visible) continue
+        const doorContainer = state.isCanonical ? canonicalLayerContainer('doors', doorLayer) : container
+        if (!doorContainer) continue
+        const doorGraphics = makeRoomDecorationPointerTransparent(new Graphics())
         const doorWidth = Math.min(Math.max(door.width || gridSize * 0.72, 18), gridSize * 0.92)
         const doorThickness = Math.max(9, Math.min(12, gridSize * 0.26))
         const clearanceColor = activeTheme.backgroundColor === '#ffffff' ? 0xf8fafc : 0x06121f
@@ -870,36 +1032,60 @@ export function MapCanvas() {
           doorGraphics.drawCircle(door.position.x, door.position.y, 7)
         }
 
-        container.addChild(doorGraphics)
+        if (state.isCanonical && selectionContains(selection, 'door', door.id)) {
+          doorGraphics.lineStyle(Math.min(8, Math.max(2, 2 / viewport.zoom)), 0x00d4ff, 1)
+          doorGraphics.drawRoundedRect(body.x - 5, body.y - 5, body.width + 10, body.height + 10, 4)
+        }
+
+        doorGraphics.alpha = doorLayer.opacity
+        doorContainer.addChild(doorGraphics)
       }
 
-      // Add room label - PixiJS 7.x API
+      if (!state.isCanonical) {
+      const labelLayer = state.isCanonical && canonicalDeck
+        ? getRoomLabelLayerState(canonicalDeck, room.id)
+        : roomLayer
+      const roomNumber = String(rooms.indexOf(room) + 1).padStart(2, '0')
+      const fontSize = state.isCanonical ? Math.min(28, Math.max(14, 12 / viewport.zoom))
+        : Math.max(10, Math.min(14, Math.floor(Math.min(room.bounds.width, room.bounds.height) / 5)))
+      const layout = state.isCanonical ? layoutRoomLabel(room.name || roomConfig.name, roomNumber,
+        Math.max(1, room.bounds.width - 16), Math.max(1, room.bounds.height - 16), fontSize,
+        room.bounds.width * viewport.zoom < 85 || room.bounds.height * viewport.zoom < 45)
+        : { lines: [room.name || roomConfig.name], fontSize }
       const textStyle = new TextStyle({
         fontFamily: 'JetBrains Mono, monospace',
-        fontSize: Math.max(10, Math.min(14, Math.floor(Math.min(room.bounds.width, room.bounds.height) / 5))),
+        fontSize: layout.fontSize,
         fill: activeTheme.textColor,
         align: 'center',
         fontWeight: '600',
-        wordWrap: true,
+        lineHeight: layout.fontSize * 1.2,
+        wordWrap: !state.isCanonical,
+        breakWords: !state.isCanonical,
         wordWrapWidth: Math.max(40, room.bounds.width - 16),
       })
-      
-      const label = new Text(room.name || roomConfig.name, textStyle)
-      
+      const label = makeRoomDecorationPointerTransparent(new Text(layout.lines.join('\n'), textStyle))
+      // Verify against actual font metrics too, including fonts loaded later.
+      if (state.isCanonical && (label.width > room.bounds.width - 12 || label.height > room.bounds.height - 12)) label.text = roomNumber
+      const labelFit = Math.min(1, Math.max(1, room.bounds.height - 12) / label.height,
+        Math.max(1, room.bounds.width - 12) / label.width)
+      label.scale.set(labelFit)
       label.x = room.bounds.x + room.bounds.width / 2 - label.width / 2
       label.y = room.bounds.y + room.bounds.height / 2 - label.height / 2
-
-      container.addChild(label)
+      if (labelLayer.visible) {
+        const labelContainer = state.isCanonical ? canonicalLayerContainer('labels', labelLayer) : container
+        if (labelContainer) {
+          label.alpha = labelLayer.opacity
+          labelContainer.addChild(label)
+        }
+      } else {
+        label.destroy()
+      }
+      }
 
       // Make room interactive - PixiJS 7.x API
-      graphics.interactive = true
-      graphics.cursor = 'pointer'
-      graphics.hitArea = new Rectangle(
-        room.bounds.x, 
-        room.bounds.y, 
-        room.bounds.width, 
-        room.bounds.height
-      )
+      graphics.interactive = roomLayer.visible
+      graphics.cursor = roomEditLocked ? 'default' : 'pointer'
+      graphics.hitArea = { contains: (x: number, y: number) => roomContainsCanvasPoint(room, { x, y }) }
       
       graphics.on('pointerover', () => dispatch(actions.setHovered(room.id)))
       graphics.on('pointerout', () => dispatch(actions.setHovered(null)))
@@ -910,7 +1096,9 @@ export function MapCanvas() {
           
           // Shift+click for multi-select
           const shiftKey = (e.data.originalEvent as unknown as PointerEvent)?.shiftKey
-          if (shiftKey && selection.type === 'room') {
+          const modified = !!shiftKey || !!(e.data.originalEvent as unknown as PointerEvent)?.ctrlKey || !!(e.data.originalEvent as unknown as PointerEvent)?.metaKey
+          if (state.isCanonical) selectCanonicalObject('room', room.id, modified, true)
+          else if (shiftKey && selection.type === 'room') {
             // Toggle selection
             const newIds = selection.ids.includes(room.id)
               ? selection.ids.filter(id => id !== room.id)
@@ -919,10 +1107,10 @@ export function MapCanvas() {
           } else {
             dispatch(actions.select({ type: 'room', ids: [room.id] }))
           }
-          console.log('Room selected:', room.id)
+          if (roomEditLocked) return
           
           // Start dragging (only if not multi-selecting)
-          if (!shiftKey) {
+          if (!(state.isCanonical ? modified : shiftKey)) {
             gestureCancelledRef.current = false
             const worldPos = screenToWorld(e.global.x, e.global.y)
             const altKey = Boolean((e.data.originalEvent as unknown as PointerEvent)?.altKey)
@@ -931,6 +1119,7 @@ export function MapCanvas() {
                 deckId: stableId(activeDeck.id),
                 roomId: stableId(room.id),
                 mode: 'move',
+                moveCommand: selectionMoveCommand(useEditorStore.getState().document!, stableId(activeDeck.id), useEditorStore.getState().selection, { x: 0, y: 0 }),
               })
             }
             setDragState({
@@ -948,7 +1137,7 @@ export function MapCanvas() {
       })
       
       // Add resize handles for selected rooms
-      if (isSelected) {
+      if (!room.footprint && roomOutlineTarget?.roomId !== room.id && roomLayer.visible && isSelected && !roomEditLocked && (!state.isCanonical || selection.ids.length === 1)) {
         const handleSize = 8
         const handles: Array<{ pos: Point; cursor: string; handle: ResizeState['handle'] }> = [
           { pos: { x: room.bounds.x, y: room.bounds.y }, cursor: 'nw-resize', handle: 'nw' },
@@ -995,39 +1184,86 @@ export function MapCanvas() {
             })
           })
           
-          container.addChild(handleGraphics)
+          roomContainer.addChild(handleGraphics)
         }
       }
     }
-  }, [activeDeck, rooms, corridors, selection, hoveredId, activeTheme, activeTool, dispatch, isReady, screenToWorld, gridSize, preserveAttachments, state.isCanonical, canonicalRoomGesture])
+  }, [activeDeck, rooms, corridors, selection, hoveredId, activeTheme, activeTool, dispatch, isReady, screenToWorld, gridSize, preserveAttachments, state.isCanonical, canonicalRoomGesture, viewport.zoom, canonicalDeck, canonicalDocument, canonicalLayerContainer, clearCanonicalLayerContainers, roomOutlineTarget?.roomId])
+
+  // Canonical labels own their lifecycle independently of room geometry and interaction state.
+  useEffect(() => {
+    if (!isReady || !state.isCanonical || !canonicalDeck) return
+    clearCanonicalLayerContainers('labels')
+    for (const [index, room] of rooms.entries()) {
+      if(room.metadata.verticalConnection) continue
+      const labelLayer = getRoomLabelLayerState(canonicalDeck, room.id)
+      if (!labelLayer.visible) continue
+      const labelContainer = canonicalLayerContainer('labels', labelLayer)
+      if (!labelContainer) continue
+      const bounds = room.labelBounds ?? room.bounds
+      if (bounds.width <= 0 || bounds.height <= 0) continue
+      const number = String(index + 1).padStart(2, '0')
+      const fontSize = Math.min(28, Math.max(14, 12 / viewport.zoom))
+      const layout = layoutRoomLabel(room.name || ROOM_TYPE_CONFIGS[room.type].name, number,
+        Math.max(1, bounds.width - 16), Math.max(1, bounds.height - 16), fontSize,
+        bounds.width * viewport.zoom < 85 || bounds.height * viewport.zoom < 45)
+      const label = makeRoomDecorationPointerTransparent(new Text(layout.lines.join('\n'), new TextStyle({
+        fontFamily: 'JetBrains Mono, monospace', fontSize: layout.fontSize, fill: activeTheme.textColor,
+        align: 'center', fontWeight: '600', lineHeight: layout.fontSize * 1.2,
+      })))
+      label.alpha = labelLayer.opacity
+      label.x = bounds.x + bounds.width / 2 - label.width / 2
+      label.y = bounds.y + bounds.height / 2 - label.height / 2
+      labelContainer.addChild(label)
+    }
+  }, [isReady, state.isCanonical, canonicalDeck, rooms, activeTheme.textColor, viewport.zoom, canonicalLayerContainer, clearCanonicalLayerContainers])
 
   // Draw corridors
   useEffect(() => {
     if (!corridorsContainerRef.current || !isReady) return
 
     const container = corridorsContainerRef.current
-    container.removeChildren()
+    destroyChildren(container)
+    clearCanonicalLayerContainers('routes')
 
     if (!activeDeck || !corridors.length) return
 
-    const presentationSkin = new Graphics()
     const wallColor = hexToNumber(activeTheme.wallColor)
     const isLightTheme = activeTheme.backgroundColor === '#ffffff'
     const floorColor = isLightTheme ? 0xfffbeb : 0x1f2937
     const shadowColor = isLightTheme ? 0xfacc15 : 0x000000
-    drawCorridorPresentationSkin(presentationSkin, corridors, wallColor, floorColor, shadowColor)
-    container.addChild(presentationSkin)
+    if (!state.isCanonical) {
+      const presentationSkin = new Graphics()
+      drawCorridorPresentationSkin(presentationSkin, corridors, wallColor, floorColor, shadowColor, false)
+      container.addChild(presentationSkin)
+    }
 
     for (const corridor of corridors) {
+      const canonicalRoute = canonicalDeck?.routes.find(route => route.id === corridor.id)
+      const routeLayer = state.isCanonical && canonicalDeck
+        ? getEntityLayerState(canonicalDeck, 'route', corridor.id, canonicalRoute?.layerId)
+        : { visible: true, opacity: 1, locked: false, order: 0 }
+      if (!routeLayer.visible) continue
+      const routeContainer = state.isCanonical ? canonicalLayerContainer('routes', routeLayer) : container
+      if (!routeContainer) continue
+      const routeEditLocked = state.isCanonical && canonicalDocument && canonicalDeck
+        ? isEntityEditLocked(canonicalDocument, canonicalDeck, 'route', corridor.id, canonicalRoute?.layerId, ['routes', 'connections'])
+        : false
+      if (state.isCanonical) {
+        const presentationSkin = new Graphics()
+        drawCorridorPresentationSkin(presentationSkin, [corridor], wallColor, floorColor, shadowColor, true)
+        presentationSkin.alpha = routeLayer.opacity
+        routeContainer.addChild(presentationSkin)
+      }
       const graphics = new Graphics()
       const isSelected =
-        (selection.type === 'corridor' && selection.ids.includes(corridor.id)) ||
+        selectionContains(selection, 'corridor', corridor.id) ||
         (selection.type === 'corridor-segment' && selection.ids.some(id => id.startsWith(`${corridor.id}:`)))
       const highlightedSegment =
         selectedSegment && selectedSegment.corridorId === corridor.id ? selectedSegment.segmentIndex : null
       const isHovered = hoveredId === corridor.id
       
-      const corridorWidth = Math.min(Math.max(corridor.width || 20, 14), 28)
+      const corridorWidth = state.isCanonical ? corridor.width : Math.min(Math.max(corridor.width || 20, 14), 28)
       const renderableSegments = getRenderableCorridorSegments(corridor)
       
       // Build hit area from segments
@@ -1079,7 +1315,8 @@ export function MapCanvas() {
 
       // Make corridor interactive
       graphics.interactive = true
-      graphics.cursor = 'pointer'
+      graphics.cursor = routeEditLocked ? 'default' : 'pointer'
+      graphics.alpha = routeLayer.opacity
       
       // Create hit area from segments
       graphics.on('pointerover', () => dispatch(actions.setHovered(corridor.id)))
@@ -1117,13 +1354,14 @@ export function MapCanvas() {
           }
 
           // Ctrl/Cmd+click: select a specific segment only.
-          if (segmentSelectKey && nearestIndex !== null && nearestDist <= selectThreshold) {
+          if (!state.isCanonical && segmentSelectKey && nearestIndex !== null && nearestDist <= selectThreshold) {
             const segmentId = `${corridor.id}:${nearestIndex}`
             dispatch(actions.select({ type: 'corridor-segment', ids: [segmentId] }))
             return // Don't start corridor drag when selecting segment
           }
 
-          if (shiftKey && selection.type === 'corridor') {
+          if (state.isCanonical) selectCanonicalObject('corridor', corridor.id, !!shiftKey || !!segmentSelectKey, true)
+          else if (shiftKey && selection.type === 'corridor') {
             // Toggle selection
             const newIds = selection.ids.includes(corridor.id)
               ? selection.ids.filter(id => id !== corridor.id)
@@ -1133,6 +1371,20 @@ export function MapCanvas() {
             dispatch(actions.select({ type: 'corridor', ids: [corridor.id] }))
           }
 
+          if (state.isCanonical) {
+            if (!shiftKey && !segmentSelectKey && !routeEditLocked) {
+              const store = useEditorStore.getState()
+              if (store.document && store.activeDeckId && store.selection && canonicalRoomGesture.begin({
+                deckId: store.activeDeckId,
+                mode: 'move',
+                moveCommand: selectionMoveCommand(store.document, store.activeDeckId, store.selection, { x: 0, y: 0 }),
+              })) {
+                gestureCancelledRef.current = false
+                setConnectionMove({ start: worldPos, origin: { ...renderableSegments[0].start } })
+              }
+            }
+            return
+          }
           // Start dragging corridor (only if not multi-selecting)
           if (!shiftKey) {
             gestureCancelledRef.current = false
@@ -1151,9 +1403,9 @@ export function MapCanvas() {
         }
       })
       
-      container.addChild(graphics)
+      routeContainer.addChild(graphics)
       
-      const shouldShowEditPoints = isSelected || isHovered
+      const shouldShowEditPoints = !state.isCanonical && (isSelected || isHovered)
       const uniquePoints: { x: number; y: number; segmentIndex: number; pointType: 'start' | 'end' }[] = []
       
       for (let segIdx = 0; segIdx < renderableSegments.length; segIdx++) {
@@ -1247,25 +1499,35 @@ export function MapCanvas() {
           })
         })
         
-        container.addChild(pointGraphics)
+        routeContainer.addChild(pointGraphics)
       }
     }
     
     console.log('Corridors drawn:', corridors.length)
-  }, [activeDeck, corridors, activeTheme, isReady, selection, selectedSegment, hoveredId, activeTool, dispatch, screenToWorld, preserveAttachments])
+  }, [activeDeck, corridors, activeTheme, isReady, selection, selectedSegment, hoveredId, activeTool, dispatch, screenToWorld, preserveAttachments, state.isCanonical, canonicalDeck, canonicalDocument, canonicalRoomGesture, canonicalLayerContainer, clearCanonicalLayerContainers])
 
   // Draw junctions and line jumps
   useEffect(() => {
     if (!junctionsContainerRef.current || !isReady) return
     
     const container = junctionsContainerRef.current
-    container.removeChildren()
+    destroyChildren(container)
+    clearCanonicalLayerContainers('junctions')
 
-    if (!showTopologyMarkers) return
+    if (!showTopologyMarkers && selection.type !== 'junction' && selection.type !== 'mixed') return
 
     // Draw junctions (T, X, hub, etc.)
     for (const junction of junctions) {
+      const isSelected = selectionContains(selection, 'junction', junction.id)
+      if (!showTopologyMarkers && !isSelected) continue
+      const junctionLayer = state.isCanonical && canonicalDeck
+        ? getEntityLayerState(canonicalDeck, 'junction', junction.id)
+        : { visible: true, opacity: 1, order: 0 }
+      if (!junctionLayer.visible) continue
+      const junctionContainer = state.isCanonical ? canonicalLayerContainer('junctions', junctionLayer) : container
+      if (!junctionContainer) continue
       const graphics = new Graphics()
+      graphics.alpha = junctionLayer.opacity
       const { x, y } = junction.position
       
       // Junction size based on kind
@@ -1324,11 +1586,38 @@ export function MapCanvas() {
         graphics.lineTo(x + size * 0.3, y + size * 0.4)
       }
       
-      container.addChild(graphics)
+      if (isSelected) {
+        graphics.lineStyle(Math.min(8, Math.max(2, 2 / viewport.zoom)), 0x00d4ff, 1)
+        graphics.drawCircle(x, y, size + 5)
+      }
+      if (state.isCanonical && canonicalDocument && canonicalDeck) {
+        const locked = isEntityEditLocked(canonicalDocument, canonicalDeck, 'junction', junction.id, undefined, ['geometry', 'routes'])
+        graphics.interactive = true
+        graphics.cursor = locked ? 'default' : 'move'
+        graphics.hitArea = new Rectangle(x - size, y - size, size * 2, size * 2)
+        graphics.on('pointerdown', event => {
+          if (event.button !== 0 || activeTool !== EditorTool.Select) return
+          event.stopPropagation()
+          const pointer = event.data.originalEvent as unknown as PointerEvent
+          const modified = pointer.shiftKey || pointer.ctrlKey || pointer.metaKey
+          selectCanonicalObject('junction', junction.id, modified, true)
+          if (modified || locked) return
+          const store = useEditorStore.getState()
+          if (store.document && store.activeDeckId && store.selection && canonicalRoomGesture.begin({
+            deckId: store.activeDeckId,
+            mode: 'move',
+            moveCommand: selectionMoveCommand(store.document, store.activeDeckId, store.selection, { x: 0, y: 0 }),
+          })) {
+            gestureCancelledRef.current = false
+            setConnectionMove({ start: screenToWorld(event.global.x, event.global.y), origin: { x, y } })
+          }
+        })
+      }
+      junctionContainer.addChild(graphics)
     }
 
     // Draw line jumps (corridor crossings without connection)
-    for (const jump of lineJumps) {
+    for (const jump of showTopologyMarkers ? lineJumps : []) {
       const graphics = new Graphics()
       const { x, y } = jump.position
       const size = jump.size || 10
@@ -1360,7 +1649,7 @@ export function MapCanvas() {
     if (junctions.length > 0 || lineJumps.length > 0) {
       console.log('Junctions/LineJumps drawn:', junctions.length, lineJumps.length)
     }
-  }, [junctions, lineJumps, isReady, showTopologyMarkers])
+  }, [junctions, lineJumps, isReady, selection, viewport.zoom, showTopologyMarkers, state.isCanonical, canonicalDocument, canonicalDeck, activeTool, screenToWorld, canonicalRoomGesture, canonicalLayerContainer, clearCanonicalLayerContainers])
 
   // Draw preview while drawing room
   useEffect(() => {
@@ -1513,6 +1802,7 @@ export function MapCanvas() {
   const handleMouseDown = useCallback((e: React.MouseEvent) => {
     if (!containerRef.current) return
     
+    if (e.button !== 0 && e.button !== 2) return
     if (e.button === 2) {
       rightMousePanRef.current = beginRightMousePan(e.clientX, e.clientY)
       setContextMenu(previous => previous.isOpen ? { ...previous, isOpen: false } : previous)
@@ -1523,6 +1813,7 @@ export function MapCanvas() {
     const screenX = e.clientX - rect.left
     const screenY = e.clientY - rect.top
     let worldPos = screenToWorld(screenX, screenY)
+    const rawWorldPos = worldPos
     
     // Snap to grid if enabled
     if (state.snapToGrid) {
@@ -1532,6 +1823,60 @@ export function MapCanvas() {
       }
     }
 
+    if(presetPlacement) {
+      e.stopPropagation();e.preventDefault()
+      const state=useEditorStore.getState()
+      if(state.document!==presetPlacement.document || state.activeDeckId!==presetPlacement.deckId || state.preview) {onPresetPlaced?.();return}
+      const rawPosition={x:rawWorldPos.x/gridSize*1024,y:rawWorldPos.y/gridSize*1024}
+      const resolution=resolvePlacement(rawPosition,e.altKey)
+      if(!resolution)return
+      const result=insertCanonicalPreset(presetPlacement.preset,resolution.position,{docking:resolution.docking,idPrefix:presetPlacement.idPrefix})
+      if(result?.status==='ready') onPresetPlaced?.()
+      else if(result?.status==='rejected') onPresetPlacementFeedback?.({status:'invalid',message:result.message})
+      return
+    }
+    if (state.isCanonical && activeDeck && activeTool === EditorTool.Corridor) {
+      const hit = visibleRooms.find(room => roomContainsCanvasPoint(room, worldPos))
+      if (!hit) return
+      if (!connectionStartId) {
+        setConnectionStartId(hit.id)
+        dispatch(actions.select({ type: 'room', ids: [hit.id] }))
+      } else if (connectionStartId !== hit.id) {
+        const routeId = stableId(crypto.randomUUID())
+        const result = useEditorStore.getState().executeTransaction({ commands: [{
+          type: 'CreateRoute', deckId: stableId(activeDeck.id), routeId,
+          startRoomId: stableId(connectionStartId), endRoomId: stableId(hit.id), width: 1024,
+        }] })
+        if (result.status !== 'rejected') {
+          setConnectionStartId(null)
+          dispatch(actions.setActiveTool(EditorTool.Select))
+          dispatch(actions.select({ type: 'corridor', ids: [routeId] }))
+        }
+      }
+      return
+    }
+    if (state.isCanonical && activeDeck && activeTool === EditorTool.Door) {
+      const sourceDeck = useEditorStore.getState().document?.decks.find(deck => deck.id === activeDeck.id)
+      if (!sourceDeck) return
+      const point = {x:worldPos.x/gridSize*1024,y:worldPos.y/gridSize*1024}
+      const visibleIds = new Set(visibleRooms.map(room => room.id))
+      const target = sourceDeck.rooms.filter(room => visibleIds.has(room.id)).flatMap(room => {
+        const wall = nearestCanonicalDoorWall(room,point,768)
+        return wall ? [{room,wall}] : []
+      }).sort((a,b)=>a.wall.distance-b.wall.distance)[0]
+      if (!target) return
+      const {room,wall} = target
+      const doorId = stableId(crypto.randomUUID())
+      const result = useEditorStore.getState().executeTransaction({ commands: [{
+        type: 'CreateDoor', deckId: stableId(activeDeck.id), doorId, roomId: stableId(room.id),
+        side: wall.side, offset: wall.offset, boundary: wall.boundary, semantic: 'standard',
+      }] })
+      if (result.status !== 'rejected') {
+        useEditorStore.getState().setSelection({ kind: 'door', ids: [doorId] })
+        dispatch(actions.setActiveTool(EditorTool.Select))
+      }
+      return
+    }
     if (activeTool === EditorTool.Room) {
       dispatch(actions.startDrawing(worldPos))
     } else if (activeTool === EditorTool.Corridor) {
@@ -1567,7 +1912,7 @@ export function MapCanvas() {
       })
     } else if (activeTool === EditorTool.Door) {
       // Find nearest room wall and place door
-      for (const room of rooms) {
+      for (const room of visibleRooms) {
         const wallInfo = findNearestWall(worldPos, room)
         if (wallInfo) {
           const newDoor: Door = {
@@ -1592,8 +1937,7 @@ export function MapCanvas() {
     } else if (activeTool === EditorTool.Eraser) {
       // Check if clicking on a room
       for (const room of rooms) {
-        const { x, y, width, height } = room.bounds
-        if (worldPos.x >= x && worldPos.x <= x + width && worldPos.y >= y && worldPos.y <= y + height) {
+        if (roomContainsCanvasPoint(room, worldPos)) {
           dispatch(actions.deleteRooms([room.id]))
           dispatch(actions.pushHistory())
           console.log('Room erased:', room.name)
@@ -1602,7 +1946,7 @@ export function MapCanvas() {
       }
       
       // Check if clicking on a corridor (simplified - check if near any segment)
-      for (const corridor of corridors) {
+      for (const corridor of visibleCorridors) {
         for (const segment of corridor.segments) {
           // Check distance to line segment
           const dist = pointToSegmentDistance(worldPos, segment.start, segment.end)
@@ -1616,16 +1960,15 @@ export function MapCanvas() {
       }
     } else if (activeTool === EditorTool.Select) {
       // Check if clicking on a room
-      for (const room of rooms) {
-        const { x, y, width, height } = room.bounds
-        if (worldPos.x >= x && worldPos.x <= x + width && worldPos.y >= y && worldPos.y <= y + height) {
+      for (const room of visibleRooms) {
+        if (roomContainsCanvasPoint(room, worldPos)) {
           // Room click - handled in room graphics interaction
           return
         }
       }
       
       // Check if clicking on a corridor
-      for (const corridor of corridors) {
+      for (const corridor of visibleCorridors) {
         for (const segment of corridor.segments) {
           const dist = pointToSegmentDistance(worldPos, segment.start, segment.end)
           if (dist < (corridor.width || 20) / 2 + 10) {
@@ -1637,7 +1980,7 @@ export function MapCanvas() {
       
       // Clicked on empty space - start marquee selection
       // Clear selection if not holding Shift
-      if (!e.shiftKey) {
+      if (!e.shiftKey && !e.ctrlKey && !e.metaKey) {
         dispatch(actions.clearSelection())
       }
       
@@ -1647,7 +1990,7 @@ export function MapCanvas() {
         currentPoint: worldPos,
       })
     }
-  }, [activeTool, screenToWorld, dispatch, state.snapToGrid, gridSize, rooms, corridors])
+  }, [activeTool, screenToWorld, dispatch, state.snapToGrid, state.isCanonical, activeDeck, connectionStartId, gridSize, rooms, visibleRooms, visibleCorridors, presetPlacement, onPresetPlaced, onPresetPlacementFeedback, resolvePlacement])
 
   const handleMouseMove = useCallback((e: React.MouseEvent) => {
     if (!containerRef.current) return
@@ -1664,7 +2007,22 @@ export function MapCanvas() {
     const screenY = e.clientY - rect.top
     const worldPos = screenToWorld(screenX, screenY)
 
+    if (presetPlacement) {
+      const resolution = resolvePlacement({ x: worldPos.x / gridSize * 1024, y: worldPos.y / gridSize * 1024 }, e.altKey)
+      setPresetResolution(current => presetPlacementIdentity(current) === presetPlacementIdentity(resolution) ? current : resolution)
+      return
+    }
+
     // Handle room dragging
+    if (connectionMove && state.isCanonical) {
+      const position = { x: connectionMove.origin.x + worldPos.x - connectionMove.start.x, y: connectionMove.origin.y + worldPos.y - connectionMove.start.y }
+      if (state.snapToGrid) {
+        position.x = Math.round(position.x / gridSize) * gridSize
+        position.y = Math.round(position.y / gridSize) * gridSize
+      }
+      canonicalRoomGesture.updateMove(canvasDeltaToCanonical({ x: position.x - connectionMove.origin.x, y: position.y - connectionMove.origin.y }, gridSize))
+      return
+    }
     if (dragState.isDragging && dragState.roomId && dragState.startPos && dragState.roomSnapshot) {
       const dx = worldPos.x - dragState.startPos.x
       const dy = worldPos.y - dragState.startPos.y
@@ -1974,7 +2332,7 @@ export function MapCanvas() {
         zoom: viewport.zoom,
       }))
     }
-  }, [isDrawing, activeTool, viewport, screenToWorld, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, corridors, rooms, junctions, state.snapToGrid, state.isCanonical, gridSize, corridorDrawState.isDrawing, isSpacePressed, marqueeState.isActive, canonicalRoomGesture])
+  }, [isDrawing, activeTool, viewport, screenToWorld, dispatch, connectionMove, dragState, resizeState, corridorDragState, corridorPointEdit, corridors, rooms, junctions, state.snapToGrid, state.isCanonical, gridSize, corridorDrawState.isDrawing, isSpacePressed, marqueeState.isActive, canonicalRoomGesture, presetPlacement, resolvePlacement])
 
   const handleMouseUp = useCallback(() => {
     if (gestureCancelledRef.current) {
@@ -1982,6 +2340,11 @@ export function MapCanvas() {
       return
     }
 
+    if (connectionMove) {
+      canonicalRoomGesture.commit()
+      setConnectionMove(null)
+      return
+    }
     // End drag operation
     if (dragState.isDragging) {
       if (state.isCanonical) {
@@ -2114,9 +2477,14 @@ export function MapCanvas() {
       
       // Check if marquee is too small (just a click)
       if (maxX - minX > 5 || maxY - minY > 5) {
+        const canonical = useEditorStore.getState()
+        if (state.isCanonical && canonical.document && canonical.activeDeckId) {
+          const objects = canonicalMarqueeObjects(canonical.document, canonical.activeDeckId, { x: minX, y: minY, width: maxX - minX, height: maxY - minY })
+          canonical.setSelection(objectsSelection([...selectionObjects(canonical.document, canonical.activeDeckId, canonical.selection), ...objects]))
+        } else {
         // Find rooms within marquee bounds
         const selectedRoomIds: string[] = []
-        for (const room of rooms) {
+        for (const room of visibleRooms) {
           const { x, y, width, height } = room.bounds
           // Check if room intersects with marquee
           if (x < maxX && x + width > minX && y < maxY && y + height > minY) {
@@ -2126,7 +2494,7 @@ export function MapCanvas() {
         
         // Find corridors within marquee bounds
         const selectedCorridorIds: string[] = []
-        for (const corridor of corridors) {
+        for (const corridor of visibleCorridors) {
           // Check if any segment intersects with marquee
           let intersects = false
           for (const segment of corridor.segments) {
@@ -2151,6 +2519,7 @@ export function MapCanvas() {
         } else if (selectedCorridorIds.length > 0) {
           dispatch(actions.select({ type: 'corridor', ids: selectedCorridorIds }))
         }
+        }
       }
       
       setMarqueeState({ isActive: false, startPoint: null, currentPoint: null })
@@ -2169,6 +2538,20 @@ export function MapCanvas() {
         const roomConfig = ROOM_TYPE_CONFIGS[activeRoomType]
         const roomRect: Rect = { x: minX, y: minY, width, height }
         
+        if (state.isCanonical && activeDeck) {
+          const roomId = stableId(crypto.randomUUID())
+          const result = useEditorStore.getState().executeTransaction({ commands: [{
+            type: 'CreateRoom', deckId: stableId(activeDeck.id), roomId,
+            geometry: canvasRectToCanonical(roomRect, gridSize), name: roomConfig.name, roomType: activeRoomType,
+          }, ...(useEditorStore.getState().autoFurnishNewRooms ? [{type:'FurnishRooms' as const,
+            deckId:stableId(activeDeck.id),roomIds:[roomId],seed:createRNG(roomId).randomInt(0,0xFFFFFFFF),
+            mode:'fill' as const,idPrefix:stableId(`${roomId}-interior`)}] : [])] })
+          if (result.status !== 'rejected') {
+            dispatch(actions.setActiveTool(EditorTool.Select))
+            dispatch(actions.select({ type: 'room', ids: [roomId] }))
+          }
+          return
+        }
         dispatch(actions.addRoom({
           type: activeRoomType,
           name: roomConfig.name,
@@ -2184,7 +2567,7 @@ export function MapCanvas() {
         dispatch(actions.pushHistory())
       }
     }
-  }, [activeTool, isDrawing, activeRoomType, gridSize, drawStartPoint, drawCurrentPoint, dispatch, dragState, resizeState, corridorDragState, corridorPointEdit, marqueeState, rooms, corridors, state.isCanonical, canonicalRoomGesture])
+  }, [activeTool, isDrawing, activeRoomType, gridSize, drawStartPoint, drawCurrentPoint, dispatch, connectionMove, dragState, resizeState, corridorDragState, corridorPointEdit, marqueeState, rooms, activeDeck, state.isCanonical, canonicalRoomGesture, visibleRooms, visibleCorridors])
 
   useEffect(() => {
     window.addEventListener('mouseup', handleMouseUp)
@@ -2194,8 +2577,9 @@ export function MapCanvas() {
   }, [handleMouseUp])
 
   const handlePointerCancel = useCallback(() => {
-    if (!state.isCanonical || (!dragState.isDragging && !resizeState.isResizing)) return
+    if (!state.isCanonical || (!connectionMove && !dragState.isDragging && !resizeState.isResizing)) return
     canonicalRoomGesture.cancel('pointercancel')
+    setConnectionMove(null)
     gestureCancelledRef.current = true
     setDragState({
       isDragging: false,
@@ -2212,7 +2596,7 @@ export function MapCanvas() {
       startPos: null,
       roomStartBounds: null,
     })
-  }, [state.isCanonical, dragState.isDragging, resizeState.isResizing, canonicalRoomGesture])
+  }, [state.isCanonical, connectionMove, dragState.isDragging, resizeState.isResizing, canonicalRoomGesture])
 
   useEffect(() => {
     const handleVisibilityChange = () => {
@@ -2229,6 +2613,7 @@ export function MapCanvas() {
   useEffect(() => {
     if (!state.isCanonical || canonicalRoomGesture.getActiveGesture() === null) return
     canonicalRoomGesture.cancel('tool-change')
+    setConnectionMove(null)
     setDragState({
       isDragging: false,
       roomId: null,
@@ -2244,7 +2629,12 @@ export function MapCanvas() {
       startPos: null,
       roomStartBounds: null,
     })
-  }, [activeTool, state.isCanonical, canonicalRoomGesture])
+  }, [activeTool, state.isCanonical, canonicalRoomGesture, canonicalLayerStateKey])
+
+  useEffect(() => {
+    setConnectionStartId(null)
+    dispatch(actions.cancelDrawing())
+  }, [activeTool, activeDeck?.id, dispatch])
 
   useEffect(() => () => {
     canonicalRoomGesture.cancel('tool-change')
@@ -2404,7 +2794,7 @@ export function MapCanvas() {
 
   const handleKeyDown = useCallback((e: KeyboardEvent) => {
     // Ignore if typing in input
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) {
       return
     }
     
@@ -2416,7 +2806,14 @@ export function MapCanvas() {
     }
     
     if (e.key === 'Escape') {
+      setConnectionStartId(null)
       let cancelledGesture = false
+      if (connectionMove) {
+        canonicalRoomGesture.cancel('escape')
+        setConnectionMove(null)
+        gestureCancelledRef.current = true
+        cancelledGesture = true
+      }
 
       if (dragState.isDragging && dragState.roomId && dragState.roomSnapshot) {
         if (state.isCanonical) {
@@ -2544,7 +2941,7 @@ export function MapCanvas() {
     // Tool shortcuts (handled in EditorLayout.tsx now)
     
     // Grid toggle
-    if (e.key === 'g' || e.key === 'G') {
+    if ((e.key === 'g' || e.key === 'G') && !e.ctrlKey && !e.metaKey) {
       dispatch(actions.toggleGrid())
     }
     
@@ -2552,7 +2949,7 @@ export function MapCanvas() {
     if (e.key === 's' && !e.ctrlKey && !e.metaKey) {
       dispatch(actions.toggleSnapToGrid())
     }
-  }, [selection, dispatch, corridorDrawState, finishCorridorDrawing, corridors, dragState, corridorDragState, corridorPointEdit, resizeState, state.isCanonical, canonicalRoomGesture])
+  }, [selection, dispatch, corridorDrawState, finishCorridorDrawing, corridors, connectionMove, dragState, corridorDragState, corridorPointEdit, resizeState, state.isCanonical, canonicalRoomGesture])
   
   // Handle context menu (right click)
   const handleContextMenu = useCallback((e: React.MouseEvent) => {
@@ -2605,8 +3002,7 @@ export function MapCanvas() {
 
     // Check if clicked on a room
     for (const room of rooms) {
-      const { x, y, width, height } = room.bounds
-      if (worldPos.x >= x && worldPos.x <= x + width && worldPos.y >= y && worldPos.y <= y + height) {
+      if (roomContainsCanvasPoint(room, worldPos)) {
         // Select this room if not already selected
         if (!selection.ids.includes(room.id)) {
           dispatch(actions.select({ type: 'room', ids: [room.id] }))
@@ -2835,7 +3231,7 @@ export function MapCanvas() {
   }, [contextMenu.isOpen, closeContextMenu])
 
   return (
-    <div className="relative w-full h-full">
+    <div className="relative w-full h-full" onMouseDownCapture={presetPlacement?event=>{if(event.button===0)handleMouseDown(event)}:undefined}>
       <div
         ref={containerRef}
         className="canvas-container w-full h-full"
@@ -2845,7 +3241,17 @@ export function MapCanvas() {
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
       />
+      {state.isCanonical && presetPlacement && presetResolution && <CanonicalPresetPlacementPreview preset={presetPlacement.preset} position={presetResolution.position} candidate={presetResolution.candidate} viewport={viewport} gridSize={gridSize} invalid={presetPlacementFeedback?.status==='invalid'} />}
       
+      {state.isCanonical && activeTool === EditorTool.Select && <CanonicalRouteHandles viewport={viewport} gridSize={gridSize} snap={state.snapToGrid} />}
+      {state.isCanonical && <CanonicalProps viewport={viewport} gridSize={gridSize} snap={state.snapToGrid} templateId={propTemplateId} />}
+      {state.isCanonical && <CanonicalAnnotations viewport={viewport} gridSize={gridSize} snap={state.snapToGrid} />}
+      {state.isCanonical && <CanonicalVerticalConnections viewport={viewport} gridSize={gridSize} />}
+      {state.isCanonical && activeTool === EditorTool.Hull && <CanonicalHullHandles viewport={viewport} gridSize={gridSize} snap={state.snapToGrid} target={hullTarget} onTargetChange={onHullTargetChange} />}
+      {state.isCanonical && activeTool === EditorTool.Select && roomOutlineTarget && <CanonicalRoomOutlineHandles viewport={viewport} gridSize={gridSize} snap={state.snapToGrid} target={roomOutlineTarget} onTargetChange={onRoomOutlineTargetChange} />}
+      {state.isCanonical && activeTool === EditorTool.Corridor && <div role="status" className="pointer-events-none absolute bottom-4 left-4 rounded bg-space-900/95 px-4 py-2 text-sm text-cyber-blue">
+        {connectionStartId ? 'Choose the second room · Esc to cancel' : 'Choose the first room to connect'}
+      </div>}
       {/* Context Menu */}
       {contextMenu.isOpen && (
         <div

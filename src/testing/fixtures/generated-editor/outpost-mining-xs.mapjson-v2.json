@@ -1,0 +1,4122 @@
+{
+  "version": "2.0.0",
+  "documentId": "generated-document-fff776cd",
+  "generatorVersion": "0.1.0",
+  "units": {
+    "kind": "fixed-point-grid",
+    "unitsPerCell": 1024
+  },
+  "meta": {
+    "name": "Outpost mining",
+    "archetype": "outpost",
+    "subtype": "mining",
+    "sizeTier": "xs",
+    "seed": "corpus-outpost-mining-v1::1520hg9",
+    "generatedAt": "2026-09-27T00:00:00.000Z",
+    "tags": [
+      "outpost",
+      "mining",
+      "xs",
+      "grid-generated"
+    ],
+    "ttrpgMetrics": {
+      "totalRooms": 8,
+      "totalConnectors": 47,
+      "estimatedCombatEncounters": 1,
+      "estimatedExplorationMinutes": 32,
+      "keyLocations": 4,
+      "hiddenAreas": 2,
+      "playabilityStatus": "pass",
+      "connectedRoomPercent": 100,
+      "isolatedRooms": 0,
+      "loopCount": 12,
+      "deadEndRatio": 0.143,
+      "corridorDeadEndCount": 8,
+      "junctionCount": 21,
+      "maxJunctionDegree": 4,
+      "averageCorridorTurns": 0.32,
+      "criticalReachability": 100,
+      "reachableRoomPairPercent": 100,
+      "alternateRoutePairPercent": 17,
+      "alternateRoutePairCandidateCount": 6,
+      "entryBasis": "inferred",
+      "circulationCycleRank": 27,
+      "averageRoomRouteDistance": 10.86,
+      "longestRoomRouteDistance": 20,
+      "criticalRoomPairPathDistance": 20,
+      "averageEntryToCriticalDistance": 9,
+      "zoneTransitionCount": 12,
+      "playabilityViolationCodes": [],
+      "throughRoomCount": 1,
+      "circulationHubRoomCount": 0,
+      "aestheticStatus": "warning",
+      "aestheticViolationCodes": [
+        "EXCESSIVE_CORRIDOR_TURNS",
+        "CLUSTERED_JUNCTIONS"
+      ],
+      "hullUtilizationPercent": 58.278,
+      "corridorTurnRatio": 0.292,
+      "clusteredJunctionPairs": 34,
+      "ambiguousDoorCount": 0,
+      "doorMetadataMismatchCount": 0,
+      "facilityStructureStatus": "pass",
+      "facilityStructureViolationCodes": [],
+      "hullComponentCount": 1,
+      "structuralVoidCount": 0,
+      "structuralVoidCollisionCount": 0,
+      "hullAspectRatio": 0.875,
+      "hullSymmetryPercent": 77.647,
+      "silhouetteFitScore": 97.218,
+      "pressureStatus": "pass",
+      "pressureViolationCodes": [],
+      "airlockRoomCount": 1,
+      "validAirlockRoomCount": 1,
+      "exteriorAirlockRoomCount": 1,
+      "internalAirlockRoomCount": 0,
+      "pressureBoundaryDoorCount": 3,
+      "invalidPressureDoorCount": 0,
+      "exteriorHatchCount": 1,
+      "unresolvedExteriorHatchCount": 0,
+      "pressureCompartmentCount": 3,
+      "interlockGroupCount": 1,
+      "invalidInterlockGroupCount": 0
+    },
+    "candidateSelection": {
+      "schemaVersion": 2,
+      "evaluatorVersion": "grid-candidate-v2",
+      "masterSeed": "corpus-outpost-mining-v1",
+      "requestedCandidates": 4,
+      "evaluatedCandidates": 4,
+      "passedCandidates": 1,
+      "rejectedCandidates": 3,
+      "selectedSeed": "corpus-outpost-mining-v1::1520hg9",
+      "selectedIndex": 2,
+      "paretoRank": 0,
+      "balancedScore": 0.5131,
+      "objectives": {
+        "routeClarity": 0.335,
+        "hullUseFit": 0.9875,
+        "ttrpgChoice": 0.751
+      },
+      "reasonCodes": [
+        "CLUSTERED_JUNCTIONS",
+        "EXCESSIVE_CORRIDOR_TURNS",
+        "HARD_GATES_PASSED"
+      ]
+    }
+  },
+  "decks": [
+    {
+      "id": "generated-deck-0-4b6d63c1",
+      "name": "Main Deck",
+      "level": 0,
+      "facilityEnvelope": {
+        "id": "envelope-generated-deck-0-4b6d63c1",
+        "archetype": "outpost",
+        "geometry": {
+          "polygons": [
+            {
+              "outer": [
+                {
+                  "x": 7168,
+                  "y": 4096
+                },
+                {
+                  "x": 9216,
+                  "y": 4096
+                },
+                {
+                  "x": 9216,
+                  "y": 5120
+                },
+                {
+                  "x": 10240,
+                  "y": 5120
+                },
+                {
+                  "x": 10240,
+                  "y": 4096
+                },
+                {
+                  "x": 11264,
+                  "y": 4096
+                },
+                {
+                  "x": 11264,
+                  "y": 5120
+                },
+                {
+                  "x": 12288,
+                  "y": 5120
+                },
+                {
+                  "x": 12288,
+                  "y": 6144
+                },
+                {
+                  "x": 13312,
+                  "y": 6144
+                },
+                {
+                  "x": 13312,
+                  "y": 7168
+                },
+                {
+                  "x": 14336,
+                  "y": 7168
+                },
+                {
+                  "x": 14336,
+                  "y": 6144
+                },
+                {
+                  "x": 16384,
+                  "y": 6144
+                },
+                {
+                  "x": 16384,
+                  "y": 5120
+                },
+                {
+                  "x": 17408,
+                  "y": 5120
+                },
+                {
+                  "x": 17408,
+                  "y": 4096
+                },
+                {
+                  "x": 19456,
+                  "y": 4096
+                },
+                {
+                  "x": 19456,
+                  "y": 5120
+                },
+                {
+                  "x": 20480,
+                  "y": 5120
+                },
+                {
+                  "x": 20480,
+                  "y": 6144
+                },
+                {
+                  "x": 21504,
+                  "y": 6144
+                },
+                {
+                  "x": 21504,
+                  "y": 7168
+                },
+                {
+                  "x": 20480,
+                  "y": 7168
+                },
+                {
+                  "x": 20480,
+                  "y": 8192
+                },
+                {
+                  "x": 19456,
+                  "y": 8192
+                },
+                {
+                  "x": 19456,
+                  "y": 9216
+                },
+                {
+                  "x": 18432,
+                  "y": 9216
+                },
+                {
+                  "x": 18432,
+                  "y": 10240
+                },
+                {
+                  "x": 19456,
+                  "y": 10240
+                },
+                {
+                  "x": 19456,
+                  "y": 11264
+                },
+                {
+                  "x": 20480,
+                  "y": 11264
+                },
+                {
+                  "x": 20480,
+                  "y": 12288
+                },
+                {
+                  "x": 19456,
+                  "y": 12288
+                },
+                {
+                  "x": 19456,
+                  "y": 13312
+                },
+                {
+                  "x": 18432,
+                  "y": 13312
+                },
+                {
+                  "x": 18432,
+                  "y": 14336
+                },
+                {
+                  "x": 17408,
+                  "y": 14336
+                },
+                {
+                  "x": 17408,
+                  "y": 17408
+                },
+                {
+                  "x": 16384,
+                  "y": 17408
+                },
+                {
+                  "x": 16384,
+                  "y": 18432
+                },
+                {
+                  "x": 13312,
+                  "y": 18432
+                },
+                {
+                  "x": 13312,
+                  "y": 17408
+                },
+                {
+                  "x": 12288,
+                  "y": 17408
+                },
+                {
+                  "x": 12288,
+                  "y": 16384
+                },
+                {
+                  "x": 11264,
+                  "y": 16384
+                },
+                {
+                  "x": 11264,
+                  "y": 17408
+                },
+                {
+                  "x": 10240,
+                  "y": 17408
+                },
+                {
+                  "x": 10240,
+                  "y": 18432
+                },
+                {
+                  "x": 9216,
+                  "y": 18432
+                },
+                {
+                  "x": 9216,
+                  "y": 17408
+                },
+                {
+                  "x": 8192,
+                  "y": 17408
+                },
+                {
+                  "x": 8192,
+                  "y": 16384
+                },
+                {
+                  "x": 7168,
+                  "y": 16384
+                },
+                {
+                  "x": 7168,
+                  "y": 13312
+                },
+                {
+                  "x": 6144,
+                  "y": 13312
+                },
+                {
+                  "x": 6144,
+                  "y": 12288
+                },
+                {
+                  "x": 5120,
+                  "y": 12288
+                },
+                {
+                  "x": 5120,
+                  "y": 11264
+                },
+                {
+                  "x": 6144,
+                  "y": 11264
+                },
+                {
+                  "x": 6144,
+                  "y": 10240
+                },
+                {
+                  "x": 7168,
+                  "y": 10240
+                },
+                {
+                  "x": 7168,
+                  "y": 8192
+                },
+                {
+                  "x": 6144,
+                  "y": 8192
+                },
+                {
+                  "x": 6144,
+                  "y": 7168
+                },
+                {
+                  "x": 5120,
+                  "y": 7168
+                },
+                {
+                  "x": 5120,
+                  "y": 6144
+                },
+                {
+                  "x": 6144,
+                  "y": 6144
+                },
+                {
+                  "x": 6144,
+                  "y": 5120
+                },
+                {
+                  "x": 7168,
+                  "y": 5120
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "facilityAuthorship": {
+        "kind": "envelope-authored"
+      },
+      "structuralVoids": [],
+      "zonePolygons": [
+        {
+          "id": "zone-c0059217-0",
+          "role": "specialized",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  {
+                    "x": 7168,
+                    "y": 4096
+                  },
+                  {
+                    "x": 9216,
+                    "y": 4096
+                  },
+                  {
+                    "x": 9216,
+                    "y": 6144
+                  },
+                  {
+                    "x": 7168,
+                    "y": 6144
+                  }
+                ]
+              },
+              {
+                "outer": [
+                  {
+                    "x": 17408,
+                    "y": 4096
+                  },
+                  {
+                    "x": 19456,
+                    "y": 4096
+                  },
+                  {
+                    "x": 19456,
+                    "y": 6144
+                  },
+                  {
+                    "x": 17408,
+                    "y": 6144
+                  }
+                ]
+              },
+              {
+                "outer": [
+                  {
+                    "x": 16384,
+                    "y": 9216
+                  },
+                  {
+                    "x": 18432,
+                    "y": 9216
+                  },
+                  {
+                    "x": 18432,
+                    "y": 11264
+                  },
+                  {
+                    "x": 16384,
+                    "y": 11264
+                  }
+                ]
+              },
+              {
+                "outer": [
+                  {
+                    "x": 13312,
+                    "y": 16384
+                  },
+                  {
+                    "x": 15360,
+                    "y": 16384
+                  },
+                  {
+                    "x": 15360,
+                    "y": 18432
+                  },
+                  {
+                    "x": 13312,
+                    "y": 18432
+                  }
+                ]
+              },
+              {
+                "outer": [
+                  {
+                    "x": 14336,
+                    "y": 12288
+                  },
+                  {
+                    "x": 16384,
+                    "y": 12288
+                  },
+                  {
+                    "x": 16384,
+                    "y": 14336
+                  },
+                  {
+                    "x": 14336,
+                    "y": 14336
+                  }
+                ]
+              }
+            ]
+          },
+          "adjacencyConstraints": []
+        },
+        {
+          "id": "zone-9e22bc81-0",
+          "role": "support",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  {
+                    "x": 7168,
+                    "y": 8192
+                  },
+                  {
+                    "x": 9216,
+                    "y": 8192
+                  },
+                  {
+                    "x": 9216,
+                    "y": 10240
+                  },
+                  {
+                    "x": 7168,
+                    "y": 10240
+                  }
+                ]
+              },
+              {
+                "outer": [
+                  {
+                    "x": 7168,
+                    "y": 14336
+                  },
+                  {
+                    "x": 9216,
+                    "y": 14336
+                  },
+                  {
+                    "x": 9216,
+                    "y": 16384
+                  },
+                  {
+                    "x": 7168,
+                    "y": 16384
+                  }
+                ]
+              }
+            ]
+          },
+          "adjacencyConstraints": []
+        },
+        {
+          "id": "zone-8078c023-0",
+          "role": "main",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  {
+                    "x": 12288,
+                    "y": 7168
+                  },
+                  {
+                    "x": 14336,
+                    "y": 7168
+                  },
+                  {
+                    "x": 14336,
+                    "y": 9216
+                  },
+                  {
+                    "x": 12288,
+                    "y": 9216
+                  }
+                ]
+              }
+            ]
+          },
+          "adjacencyConstraints": []
+        }
+      ],
+      "rooms": [
+        {
+          "id": "room-eecb6a27",
+          "type": "bridge",
+          "name": "Bridge / Control Room",
+          "geometry": {
+            "kind": "rect",
+            "x": 12288,
+            "y": 7168,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a27-1",
+              "side": "north",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [
+                "route-9c34b6dc-0"
+              ],
+              "doorId": "door-port-room-eecb6a27-1"
+            },
+            {
+              "id": "port-room-eecb6a27-0",
+              "side": "south",
+              "offset": 0.25,
+              "mode": "fixed",
+              "routeIds": [
+                "route-46e14516-0",
+                "route-46e14516-1",
+                "route-a76351b8-0",
+                "route-b89b71f1-0",
+                "route-c804fd9b-0",
+                "route-cd20f805-0"
+              ],
+              "doorId": "door-port-room-eecb6a27-0"
+            }
+          ],
+          "zoneId": "zone-8078c023-0",
+          "exterior": false,
+          "tags": [
+            "command",
+            "essential"
+          ],
+          "circulationRole": "through",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a28",
+          "type": "reactor",
+          "name": "Reactor / Power Plant",
+          "geometry": {
+            "kind": "rect",
+            "x": 7168,
+            "y": 8192,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a28-0",
+              "side": "north",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [],
+              "doorId": "door-port-room-eecb6a28-0"
+            }
+          ],
+          "zoneId": "zone-9e22bc81-0",
+          "exterior": false,
+          "tags": [
+            "power",
+            "essential",
+            "hazardous"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a29",
+          "type": "lifeSupport",
+          "name": "Life Support",
+          "geometry": {
+            "kind": "rect",
+            "x": 7168,
+            "y": 14336,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a29-0",
+              "side": "east",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [
+                "route-bdcc2cdd-0"
+              ],
+              "doorId": "door-port-room-eecb6a29-0"
+            }
+          ],
+          "zoneId": "zone-9e22bc81-0",
+          "exterior": false,
+          "tags": [
+            "essential",
+            "life-support"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a2a",
+          "type": "refinery",
+          "name": "Refinery",
+          "geometry": {
+            "kind": "rect",
+            "x": 17408,
+            "y": 4096,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a2a-0",
+              "side": "east",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [
+                "route-f740d754-0"
+              ],
+              "doorId": "door-port-room-eecb6a2a-0"
+            }
+          ],
+          "zoneId": "zone-c0059217-0",
+          "exterior": false,
+          "tags": [
+            "industrial",
+            "mining"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a2b",
+          "type": "engineering",
+          "name": "Engineering Bay",
+          "geometry": {
+            "kind": "rect",
+            "x": 13312,
+            "y": 16384,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a2b-0",
+              "side": "north",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [
+                "route-ac8933f6-0"
+              ],
+              "doorId": "door-port-room-eecb6a2b-0"
+            }
+          ],
+          "zoneId": "zone-c0059217-0",
+          "exterior": false,
+          "tags": [
+            "maintenance",
+            "technical"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a2c",
+          "type": "medbay",
+          "name": "Medical Bay",
+          "geometry": {
+            "kind": "rect",
+            "x": 7168,
+            "y": 4096,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a2c-0",
+              "side": "east",
+              "offset": 0.75,
+              "mode": "fixed",
+              "routeIds": [
+                "route-0f97f18d-0",
+                "route-0f97f18d-1",
+                "route-746697a5-0",
+                "route-77c27722-0"
+              ],
+              "doorId": "door-port-room-eecb6a2c-0"
+            }
+          ],
+          "zoneId": "zone-c0059217-0",
+          "exterior": false,
+          "tags": [
+            "medical",
+            "essential"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a2d",
+          "type": "comms",
+          "name": "Communications Center",
+          "geometry": {
+            "kind": "rect",
+            "x": 14336,
+            "y": 12288,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a2d-0",
+              "side": "south",
+              "offset": 0.25,
+              "mode": "fixed",
+              "routeIds": [
+                "route-5abaacd6-0",
+                "route-ac8933f6-0"
+              ],
+              "doorId": "door-port-room-eecb6a2d-0"
+            }
+          ],
+          "zoneId": "zone-c0059217-0",
+          "exterior": false,
+          "tags": [
+            "communications",
+            "essential"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:facility-main"
+        },
+        {
+          "id": "room-eecb6a2e",
+          "type": "airlock",
+          "name": "Airlock",
+          "geometry": {
+            "kind": "rect",
+            "x": 16384,
+            "y": 9216,
+            "width": 2048,
+            "height": 2048
+          },
+          "ports": [
+            {
+              "id": "port-room-eecb6a2e-exterior-hatch",
+              "side": "east",
+              "offset": 0.25,
+              "mode": "fixed",
+              "routeIds": [],
+              "doorId": "hatch-room-eecb6a2e-exterior"
+            },
+            {
+              "id": "port-room-eecb6a2e-0",
+              "side": "south",
+              "offset": 0.25,
+              "mode": "fixed",
+              "routeIds": [
+                "route-0bd54259-0",
+                "route-686f2f76-0"
+              ],
+              "doorId": "door-port-room-eecb6a2e-0"
+            }
+          ],
+          "zoneId": "zone-c0059217-0",
+          "exterior": true,
+          "tags": [
+            "access",
+            "exterior"
+          ],
+          "circulationRole": "terminal",
+          "pressureCompartmentId": "pressure:airlock:room-eecb6a2e"
+        }
+      ],
+      "doors": [
+        {
+          "id": "door-port-room-eecb6a27-0",
+          "roomId": "room-eecb6a27",
+          "portId": "port-room-eecb6a27-0",
+          "semantic": "secure",
+          "routeIds": [
+            "route-46e14516-0",
+            "route-46e14516-1",
+            "route-a76351b8-0",
+            "route-b89b71f1-0",
+            "route-c804fd9b-0",
+            "route-cd20f805-0"
+          ],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a27-1",
+          "roomId": "room-eecb6a27",
+          "portId": "port-room-eecb6a27-1",
+          "semantic": "secure",
+          "routeIds": [
+            "route-9c34b6dc-0"
+          ],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a28-0",
+          "roomId": "room-eecb6a28",
+          "portId": "port-room-eecb6a28-0",
+          "semantic": "secure",
+          "routeIds": [],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a29-0",
+          "roomId": "room-eecb6a29",
+          "portId": "port-room-eecb6a29-0",
+          "semantic": "bulkhead",
+          "routeIds": [
+            "route-bdcc2cdd-0"
+          ],
+          "pressureBoundary": true,
+          "pressureRole": "bulkhead",
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a2a-0",
+          "roomId": "room-eecb6a2a",
+          "portId": "port-room-eecb6a2a-0",
+          "semantic": "standard",
+          "routeIds": [
+            "route-f740d754-0"
+          ],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a2b-0",
+          "roomId": "room-eecb6a2b",
+          "portId": "port-room-eecb6a2b-0",
+          "semantic": "bulkhead",
+          "routeIds": [
+            "route-ac8933f6-0"
+          ],
+          "pressureBoundary": true,
+          "pressureRole": "bulkhead",
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a2c-0",
+          "roomId": "room-eecb6a2c",
+          "portId": "port-room-eecb6a2c-0",
+          "semantic": "standard",
+          "routeIds": [
+            "route-0f97f18d-0",
+            "route-0f97f18d-1",
+            "route-746697a5-0",
+            "route-77c27722-0"
+          ],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a2d-0",
+          "roomId": "room-eecb6a2d",
+          "portId": "port-room-eecb6a2d-0",
+          "semantic": "standard",
+          "routeIds": [
+            "route-5abaacd6-0",
+            "route-ac8933f6-0"
+          ],
+          "pressureBoundary": false,
+          "exterior": false
+        },
+        {
+          "id": "door-port-room-eecb6a2e-0",
+          "roomId": "room-eecb6a2e",
+          "portId": "port-room-eecb6a2e-0",
+          "semantic": "airlock",
+          "routeIds": [
+            "route-0bd54259-0",
+            "route-686f2f76-0"
+          ],
+          "pressureBoundary": true,
+          "pressureRole": "inner-hatch",
+          "interlockGroupId": "interlock:room-eecb6a2e",
+          "fromCompartmentId": "pressure:airlock:room-eecb6a2e",
+          "toCompartmentId": "pressure:facility-main",
+          "exterior": false
+        },
+        {
+          "id": "hatch-room-eecb6a2e-exterior",
+          "roomId": "room-eecb6a2e",
+          "portId": "port-room-eecb6a2e-exterior-hatch",
+          "semantic": "airlock",
+          "routeIds": [],
+          "pressureBoundary": true,
+          "pressureRole": "outer-hatch",
+          "interlockGroupId": "interlock:room-eecb6a2e",
+          "fromCompartmentId": "pressure:airlock:room-eecb6a2e",
+          "toCompartmentId": "pressure:vacuum",
+          "exterior": true
+        }
+      ],
+      "routes": [
+        {
+          "id": "route-a1527369-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ba19f70a-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-422a461c-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-a1527369-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-a1527369-0-point-1",
+                "position": {
+                  "x": 10752,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-a1527369-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-ff8ebe3e-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ba19f70a-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a23958c-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-ff8ebe3e-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-ff8ebe3e-0-point-1",
+                "position": {
+                  "x": 10752,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-ff8ebe3e-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-db066210-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ba19f70a-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a8c58bb-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-db066210-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-db066210-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 10752
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-db066210-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-dc3c9b8c-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-422a461c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-f4bd9cab-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-dc3c9b8c-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-dc3c9b8c-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-dc3c9b8c-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-2c2549e0-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-422a461c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-96f92589-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-2c2549e0-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-2c2549e0-0-point-1",
+                "position": {
+                  "x": 7680,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-2c2549e0-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-7c42234a-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-edff045c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a3c7a269-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-7c42234a-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-7c42234a-0-point-1",
+                "position": {
+                  "x": 10752,
+                  "y": 6656
+                },
+                "locked": false
+              },
+              {
+                "id": "route-7c42234a-0-point-2",
+                "position": {
+                  "x": 9728,
+                  "y": 6656
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-7c42234a-0-segment-0",
+              "route-7c42234a-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-f719d031-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-edff045c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-62e8a962-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-f719d031-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-f719d031-0-point-1",
+                "position": {
+                  "x": 10752,
+                  "y": 8704
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-f719d031-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-b89b71f1-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-edff045c-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-b89b71f1-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-b89b71f1-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-b89b71f1-0-point-2",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-b89b71f1-0-segment-0",
+              "route-b89b71f1-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-a4e8b615-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-edff045c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-1f1b4999-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-a4e8b615-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-a4e8b615-0-point-1",
+                "position": {
+                  "x": 9728,
+                  "y": 7680
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-a4e8b615-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-69b9ced4-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-62e8a962-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a23958c-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-69b9ced4-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-69b9ced4-0-point-1",
+                "position": {
+                  "x": 10752,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-69b9ced4-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-cd20f805-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-62e8a962-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-cd20f805-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-cd20f805-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-cd20f805-0-point-2",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-cd20f805-0-segment-0",
+              "route-cd20f805-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-1e94bffa-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-62e8a962-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-1f1b4999-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-1e94bffa-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-1e94bffa-0-point-1",
+                "position": {
+                  "x": 9728,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-1e94bffa-0-point-2",
+                "position": {
+                  "x": 9728,
+                  "y": 7680
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-1e94bffa-0-segment-0",
+              "route-1e94bffa-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-920af404-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a23958c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a0c7e0e3-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-920af404-0-point-0",
+                "position": {
+                  "x": 10752,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-920af404-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-920af404-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-a14f990b-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a8c58bb-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-f4bd9cab-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-a14f990b-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-a14f990b-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-a14f990b-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-496c22ae-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a8c58bb-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a0c7e0e3-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-496c22ae-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-496c22ae-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-496c22ae-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-928be4c2-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-4a8c58bb-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-657d718a-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-928be4c2-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-928be4c2-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 10752
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-928be4c2-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-bdcc2cdd-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-f4bd9cab-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a29",
+            "portId": "port-room-eecb6a29-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-bdcc2cdd-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-1",
+                "position": {
+                  "x": 11776,
+                  "y": 13824
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-2",
+                "position": {
+                  "x": 10752,
+                  "y": 13824
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-3",
+                "position": {
+                  "x": 10752,
+                  "y": 14848
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-4",
+                "position": {
+                  "x": 9728,
+                  "y": 14848
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-5",
+                "position": {
+                  "x": 9728,
+                  "y": 15872
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bdcc2cdd-0-point-6",
+                "position": {
+                  "x": 9216,
+                  "y": 15872
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-bdcc2cdd-0-segment-0",
+              "route-bdcc2cdd-0-segment-1",
+              "route-bdcc2cdd-0-segment-2",
+              "route-bdcc2cdd-0-segment-3",
+              "route-bdcc2cdd-0-segment-4",
+              "route-bdcc2cdd-0-segment-5"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-dcdcf8c0-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-f4bd9cab-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-6023b00b-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-dcdcf8c0-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-dcdcf8c0-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-dcdcf8c0-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-46e14516-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a0c7e0e3-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-46e14516-0-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-46e14516-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-46e14516-0-point-2",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-46e14516-0-segment-0",
+              "route-46e14516-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-46e14516-1",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a0c7e0e3-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-46e14516-1-point-0",
+                "position": {
+                  "x": 11776,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-46e14516-1-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-46e14516-1-point-2",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-46e14516-1-segment-0",
+              "route-46e14516-1-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-37e62441-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-657d718a-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-6023b00b-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-37e62441-0-point-0",
+                "position": {
+                  "x": 12800,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-37e62441-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-37e62441-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-a76351b8-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-657d718a-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-a76351b8-0-point-0",
+                "position": {
+                  "x": 12800,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-a76351b8-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-a76351b8-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-8684d490-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-657d718a-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-01636091-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-8684d490-0-point-0",
+                "position": {
+                  "x": 12800,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-8684d490-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 10752
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-8684d490-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-4433abd5-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-6023b00b-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ab973fcc-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-4433abd5-0-point-0",
+                "position": {
+                  "x": 12800,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-4433abd5-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-4433abd5-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-c804fd9b-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-7692c427-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-c804fd9b-0-point-0",
+                "position": {
+                  "x": 12800,
+                  "y": 9216
+                },
+                "locked": false
+              },
+              {
+                "id": "route-c804fd9b-0-point-1",
+                "position": {
+                  "x": 12800,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-c804fd9b-0-point-2",
+                "position": {
+                  "x": 13824,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-c804fd9b-0-segment-0",
+              "route-c804fd9b-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-2cf61004-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-01636091-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ab973fcc-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-2cf61004-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-2cf61004-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-2cf61004-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-df823d61-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-01636091-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-7692c427-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-df823d61-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-df823d61-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-df823d61-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-3d47ebb1-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-01636091-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-83ee681f-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-3d47ebb1-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-3d47ebb1-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 10752
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-3d47ebb1-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-918a1497-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-ab973fcc-0"
+          },
+          "endAnchor": {
+            "kind": "corridorPoint",
+            "corridorId": "route-5abaacd6-0",
+            "segmentId": "route-5abaacd6-0-segment-0",
+            "offset": 0
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-918a1497-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-918a1497-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 12800
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-918a1497-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [
+            "route-5abaacd6-0"
+          ],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-5abaacd6-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "corridorPoint",
+            "corridorId": "route-918a1497-0",
+            "segmentId": "route-918a1497-0-segment-0",
+            "offset": 1
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2d",
+            "portId": "port-room-eecb6a2d-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-5abaacd6-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 12800
+                },
+                "locked": false
+              },
+              {
+                "id": "route-5abaacd6-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 12800
+                },
+                "locked": false
+              },
+              {
+                "id": "route-5abaacd6-0-point-2",
+                "position": {
+                  "x": 14848,
+                  "y": 14336
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-5abaacd6-0-segment-0",
+              "route-5abaacd6-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [
+            "route-918a1497-0"
+          ],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-9c34b6dc-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a27",
+            "portId": "port-room-eecb6a27-1"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-c09b2b75-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-9c34b6dc-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 7168
+                },
+                "locked": false
+              },
+              {
+                "id": "route-9c34b6dc-0-point-1",
+                "position": {
+                  "x": 13824,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-9c34b6dc-0-point-2",
+                "position": {
+                  "x": 14848,
+                  "y": 8704
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-9c34b6dc-0-segment-0",
+              "route-9c34b6dc-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-6d10fbd1-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-7692c427-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-b453b8a2-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-6d10fbd1-0-point-0",
+                "position": {
+                  "x": 13824,
+                  "y": 9728
+                },
+                "locked": false
+              },
+              {
+                "id": "route-6d10fbd1-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-6d10fbd1-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-0f4ec24b-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-83ee681f-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-b453b8a2-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-0f4ec24b-0-point-0",
+                "position": {
+                  "x": 14848,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0f4ec24b-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-0f4ec24b-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-686f2f76-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-83ee681f-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2e",
+            "portId": "port-room-eecb6a2e-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-686f2f76-0-point-0",
+                "position": {
+                  "x": 14848,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-686f2f76-0-point-1",
+                "position": {
+                  "x": 16896,
+                  "y": 10752
+                },
+                "locked": false
+              },
+              {
+                "id": "route-686f2f76-0-point-2",
+                "position": {
+                  "x": 16896,
+                  "y": 11264
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-686f2f76-0-segment-0",
+              "route-686f2f76-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-ac8933f6-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2d",
+            "portId": "port-room-eecb6a2d-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2b",
+            "portId": "port-room-eecb6a2b-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-ac8933f6-0-point-0",
+                "position": {
+                  "x": 14848,
+                  "y": 14336
+                },
+                "locked": false
+              },
+              {
+                "id": "route-ac8933f6-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 16384
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-ac8933f6-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-01a2b1d4-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-c09b2b75-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-b453b8a2-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-01a2b1d4-0-point-0",
+                "position": {
+                  "x": 14848,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-01a2b1d4-0-point-1",
+                "position": {
+                  "x": 14848,
+                  "y": 9728
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-01a2b1d4-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-bfd0418a-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-c09b2b75-0"
+          },
+          "endAnchor": {
+            "kind": "corridorPoint",
+            "corridorId": "route-f740d754-0",
+            "segmentId": "route-f740d754-0-segment-0",
+            "offset": 0
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-bfd0418a-0-point-0",
+                "position": {
+                  "x": 14848,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bfd0418a-0-point-1",
+                "position": {
+                  "x": 16896,
+                  "y": 8704
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bfd0418a-0-point-2",
+                "position": {
+                  "x": 16896,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bfd0418a-0-point-3",
+                "position": {
+                  "x": 17920,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-bfd0418a-0-point-4",
+                "position": {
+                  "x": 17920,
+                  "y": 6656
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-bfd0418a-0-segment-0",
+              "route-bfd0418a-0-segment-1",
+              "route-bfd0418a-0-segment-2",
+              "route-bfd0418a-0-segment-3"
+            ]
+          },
+          "linkedRouteIds": [
+            "route-f740d754-0"
+          ],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-0bd54259-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2e",
+            "portId": "port-room-eecb6a2e-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-62df3970-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-0bd54259-0-point-0",
+                "position": {
+                  "x": 16896,
+                  "y": 11264
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0bd54259-0-point-1",
+                "position": {
+                  "x": 16896,
+                  "y": 11776
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0bd54259-0-point-2",
+                "position": {
+                  "x": 17920,
+                  "y": 11776
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-0bd54259-0-segment-0",
+              "route-0bd54259-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-f740d754-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "corridorPoint",
+            "corridorId": "route-bfd0418a-0",
+            "segmentId": "route-bfd0418a-0-segment-3",
+            "offset": 1
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2a",
+            "portId": "port-room-eecb6a2a-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-f740d754-0-point-0",
+                "position": {
+                  "x": 17920,
+                  "y": 6656
+                },
+                "locked": false
+              },
+              {
+                "id": "route-f740d754-0-point-1",
+                "position": {
+                  "x": 17920,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-f740d754-0-point-2",
+                "position": {
+                  "x": 19456,
+                  "y": 5632
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-f740d754-0-segment-0",
+              "route-f740d754-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [
+            "route-bfd0418a-0"
+          ],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-746697a5-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-76cc71de-0"
+          },
+          "endAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2c",
+            "portId": "port-room-eecb6a2c-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-746697a5-0-point-0",
+                "position": {
+                  "x": 7680,
+                  "y": 6656
+                },
+                "locked": false
+              },
+              {
+                "id": "route-746697a5-0-point-1",
+                "position": {
+                  "x": 7680,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-746697a5-0-point-2",
+                "position": {
+                  "x": 9216,
+                  "y": 5632
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-746697a5-0-segment-0",
+              "route-746697a5-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-77c27722-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2c",
+            "portId": "port-room-eecb6a2c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-1f1b4999-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-77c27722-0-point-0",
+                "position": {
+                  "x": 9216,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-77c27722-0-point-1",
+                "position": {
+                  "x": 8704,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-77c27722-0-point-2",
+                "position": {
+                  "x": 8704,
+                  "y": 7680
+                },
+                "locked": false
+              },
+              {
+                "id": "route-77c27722-0-point-3",
+                "position": {
+                  "x": 9728,
+                  "y": 7680
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-77c27722-0-segment-0",
+              "route-77c27722-0-segment-1",
+              "route-77c27722-0-segment-2"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-0f97f18d-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2c",
+            "portId": "port-room-eecb6a2c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a3c7a269-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-0f97f18d-0-point-0",
+                "position": {
+                  "x": 9216,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0f97f18d-0-point-1",
+                "position": {
+                  "x": 9728,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0f97f18d-0-point-2",
+                "position": {
+                  "x": 9728,
+                  "y": 6656
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-0f97f18d-0-segment-0",
+              "route-0f97f18d-0-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-0f97f18d-1",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "roomPort",
+            "roomId": "room-eecb6a2c",
+            "portId": "port-room-eecb6a2c-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a3c7a269-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-0f97f18d-1-point-0",
+                "position": {
+                  "x": 9216,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0f97f18d-1-point-1",
+                "position": {
+                  "x": 9728,
+                  "y": 5632
+                },
+                "locked": false
+              },
+              {
+                "id": "route-0f97f18d-1-point-2",
+                "position": {
+                  "x": 9728,
+                  "y": 6656
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-0f97f18d-1-segment-0",
+              "route-0f97f18d-1-segment-1"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        },
+        {
+          "id": "route-de6d790c-0",
+          "kind": "corridor",
+          "layerId": "layer-generated-deck-0-4b6d63c1-architecture",
+          "width": 1024,
+          "clearance": 0,
+          "startAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-a3c7a269-0"
+          },
+          "endAnchor": {
+            "kind": "junction",
+            "junctionId": "junction-1f1b4999-0"
+          },
+          "path": {
+            "kind": "orthogonal",
+            "points": [
+              {
+                "id": "route-de6d790c-0-point-0",
+                "position": {
+                  "x": 9728,
+                  "y": 6656
+                },
+                "locked": false
+              },
+              {
+                "id": "route-de6d790c-0-point-1",
+                "position": {
+                  "x": 9728,
+                  "y": 7680
+                },
+                "locked": false
+              }
+            ],
+            "segmentIds": [
+              "route-de6d790c-0-segment-0"
+            ]
+          },
+          "linkedRouteIds": [],
+          "profile": {
+            "version": 1,
+            "purpose": "corridor",
+            "traversalMode": "walk",
+            "exposure": "interior",
+            "hazardRoles": [],
+            "scenarioRoles": []
+          }
+        }
+      ],
+      "junctions": [
+        {
+          "id": "junction-76cc71de-0",
+          "kind": "hub",
+          "position": {
+            "x": 7680,
+            "y": 6656
+          },
+          "routeIds": [
+            "route-746697a5-0"
+          ]
+        },
+        {
+          "id": "junction-a3c7a269-0",
+          "kind": "X",
+          "position": {
+            "x": 9728,
+            "y": 6656
+          },
+          "routeIds": [
+            "route-0f97f18d-0",
+            "route-0f97f18d-1",
+            "route-7c42234a-0",
+            "route-de6d790c-0"
+          ]
+        },
+        {
+          "id": "junction-1f1b4999-0",
+          "kind": "X",
+          "position": {
+            "x": 9728,
+            "y": 7680
+          },
+          "routeIds": [
+            "route-1e94bffa-0",
+            "route-77c27722-0",
+            "route-a4e8b615-0",
+            "route-de6d790c-0"
+          ]
+        },
+        {
+          "id": "junction-edff045c-0",
+          "kind": "X",
+          "position": {
+            "x": 10752,
+            "y": 7680
+          },
+          "routeIds": [
+            "route-7c42234a-0",
+            "route-a4e8b615-0",
+            "route-b89b71f1-0",
+            "route-f719d031-0"
+          ]
+        },
+        {
+          "id": "junction-62e8a962-0",
+          "kind": "X",
+          "position": {
+            "x": 10752,
+            "y": 8704
+          },
+          "routeIds": [
+            "route-1e94bffa-0",
+            "route-69b9ced4-0",
+            "route-cd20f805-0",
+            "route-f719d031-0"
+          ]
+        },
+        {
+          "id": "junction-c09b2b75-0",
+          "kind": "T",
+          "position": {
+            "x": 14848,
+            "y": 8704
+          },
+          "routeIds": [
+            "route-01a2b1d4-0",
+            "route-9c34b6dc-0",
+            "route-bfd0418a-0"
+          ]
+        },
+        {
+          "id": "junction-4a23958c-0",
+          "kind": "T",
+          "position": {
+            "x": 10752,
+            "y": 9728
+          },
+          "routeIds": [
+            "route-69b9ced4-0",
+            "route-920af404-0",
+            "route-ff8ebe3e-0"
+          ]
+        },
+        {
+          "id": "junction-a0c7e0e3-0",
+          "kind": "X",
+          "position": {
+            "x": 11776,
+            "y": 9728
+          },
+          "routeIds": [
+            "route-46e14516-0",
+            "route-46e14516-1",
+            "route-496c22ae-0",
+            "route-920af404-0"
+          ]
+        },
+        {
+          "id": "junction-7692c427-0",
+          "kind": "T",
+          "position": {
+            "x": 13824,
+            "y": 9728
+          },
+          "routeIds": [
+            "route-6d10fbd1-0",
+            "route-c804fd9b-0",
+            "route-df823d61-0"
+          ]
+        },
+        {
+          "id": "junction-b453b8a2-0",
+          "kind": "T",
+          "position": {
+            "x": 14848,
+            "y": 9728
+          },
+          "routeIds": [
+            "route-01a2b1d4-0",
+            "route-0f4ec24b-0",
+            "route-6d10fbd1-0"
+          ]
+        },
+        {
+          "id": "junction-ba19f70a-0",
+          "kind": "T",
+          "position": {
+            "x": 10752,
+            "y": 10752
+          },
+          "routeIds": [
+            "route-a1527369-0",
+            "route-db066210-0",
+            "route-ff8ebe3e-0"
+          ]
+        },
+        {
+          "id": "junction-4a8c58bb-0",
+          "kind": "X",
+          "position": {
+            "x": 11776,
+            "y": 10752
+          },
+          "routeIds": [
+            "route-496c22ae-0",
+            "route-928be4c2-0",
+            "route-a14f990b-0",
+            "route-db066210-0"
+          ]
+        },
+        {
+          "id": "junction-657d718a-0",
+          "kind": "X",
+          "position": {
+            "x": 12800,
+            "y": 10752
+          },
+          "routeIds": [
+            "route-37e62441-0",
+            "route-8684d490-0",
+            "route-928be4c2-0",
+            "route-a76351b8-0"
+          ]
+        },
+        {
+          "id": "junction-01636091-0",
+          "kind": "X",
+          "position": {
+            "x": 13824,
+            "y": 10752
+          },
+          "routeIds": [
+            "route-2cf61004-0",
+            "route-3d47ebb1-0",
+            "route-8684d490-0",
+            "route-df823d61-0"
+          ]
+        },
+        {
+          "id": "junction-83ee681f-0",
+          "kind": "T",
+          "position": {
+            "x": 14848,
+            "y": 10752
+          },
+          "routeIds": [
+            "route-0f4ec24b-0",
+            "route-3d47ebb1-0",
+            "route-686f2f76-0"
+          ]
+        },
+        {
+          "id": "junction-96f92589-0",
+          "kind": "hub",
+          "position": {
+            "x": 7680,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-2c2549e0-0"
+          ]
+        },
+        {
+          "id": "junction-422a461c-0",
+          "kind": "T",
+          "position": {
+            "x": 10752,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-2c2549e0-0",
+            "route-a1527369-0",
+            "route-dc3c9b8c-0"
+          ]
+        },
+        {
+          "id": "junction-f4bd9cab-0",
+          "kind": "X",
+          "position": {
+            "x": 11776,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-a14f990b-0",
+            "route-bdcc2cdd-0",
+            "route-dc3c9b8c-0",
+            "route-dcdcf8c0-0"
+          ]
+        },
+        {
+          "id": "junction-6023b00b-0",
+          "kind": "T",
+          "position": {
+            "x": 12800,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-37e62441-0",
+            "route-4433abd5-0",
+            "route-dcdcf8c0-0"
+          ]
+        },
+        {
+          "id": "junction-ab973fcc-0",
+          "kind": "T",
+          "position": {
+            "x": 13824,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-2cf61004-0",
+            "route-4433abd5-0",
+            "route-918a1497-0"
+          ]
+        },
+        {
+          "id": "junction-62df3970-0",
+          "kind": "hub",
+          "position": {
+            "x": 17920,
+            "y": 11776
+          },
+          "routeIds": [
+            "route-0bd54259-0"
+          ]
+        }
+      ],
+      "pressure": {
+        "version": 2,
+        "outsideCompartmentId": "pressure:vacuum",
+        "externalEnvironment": "unknown",
+        "compartments": [
+          {
+            "id": "pressure:airlock:room-eecb6a2e",
+            "label": "Airlock chamber",
+            "kind": "airlock",
+            "nominalState": "cycling",
+            "roomIds": [
+              "room-eecb6a2e"
+            ],
+            "facilitySectionIds": [],
+            "facilityConnectionIds": []
+          },
+          {
+            "id": "pressure:facility-main",
+            "label": "Main pressurized facility",
+            "kind": "pressurized",
+            "nominalState": "pressurized",
+            "roomIds": [
+              "room-eecb6a27",
+              "room-eecb6a28",
+              "room-eecb6a29",
+              "room-eecb6a2a",
+              "room-eecb6a2b",
+              "room-eecb6a2c",
+              "room-eecb6a2d"
+            ],
+            "facilitySectionIds": [],
+            "facilityConnectionIds": []
+          },
+          {
+            "id": "pressure:vacuum",
+            "label": "Exterior environment",
+            "kind": "exterior",
+            "nominalState": "unknown",
+            "roomIds": [],
+            "facilitySectionIds": [],
+            "facilityConnectionIds": []
+          }
+        ],
+        "exteriorHatchDoorIds": [
+          "hatch-room-eecb6a2e-exterior"
+        ],
+        "interlockGroups": [
+          {
+            "id": "interlock:room-eecb6a2e",
+            "chamberRoomId": "room-eecb6a2e",
+            "innerDoorIds": [
+              "door-port-room-eecb6a2e-0"
+            ],
+            "outerDoorId": "hatch-room-eecb6a2e-exterior"
+          }
+        ]
+      },
+      "layers": [
+        {
+          "id": "layer-generated-deck-0-4b6d63c1-architecture",
+          "role": "architecture",
+          "name": "Architecture",
+          "visible": true,
+          "locked": false,
+          "opacity": 1,
+          "order": 0,
+          "elements": [
+            {
+              "kind": "envelope",
+              "id": "envelope-generated-deck-0-4b6d63c1"
+            },
+            {
+              "kind": "zone",
+              "id": "zone-8078c023-0"
+            },
+            {
+              "kind": "zone",
+              "id": "zone-9e22bc81-0"
+            },
+            {
+              "kind": "zone",
+              "id": "zone-c0059217-0"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a27"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a28"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a29"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a2a"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a2b"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a2c"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a2d"
+            },
+            {
+              "kind": "room",
+              "id": "room-eecb6a2e"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a27-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a27-1"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a28-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a29-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2a-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2b-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2c-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2d-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2e-0"
+            },
+            {
+              "kind": "port",
+              "id": "port-room-eecb6a2e-exterior-hatch"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a27-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a27-1"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a28-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a29-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a2a-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a2b-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a2c-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a2d-0"
+            },
+            {
+              "kind": "door",
+              "id": "door-port-room-eecb6a2e-0"
+            },
+            {
+              "kind": "door",
+              "id": "hatch-room-eecb6a2e-exterior"
+            },
+            {
+              "kind": "route",
+              "id": "route-01a2b1d4-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-0bd54259-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-0f4ec24b-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-0f97f18d-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-0f97f18d-1"
+            },
+            {
+              "kind": "route",
+              "id": "route-1e94bffa-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-2c2549e0-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-2cf61004-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-37e62441-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-3d47ebb1-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-4433abd5-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-46e14516-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-46e14516-1"
+            },
+            {
+              "kind": "route",
+              "id": "route-496c22ae-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-5abaacd6-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-686f2f76-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-69b9ced4-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-6d10fbd1-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-746697a5-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-77c27722-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-7c42234a-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-8684d490-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-918a1497-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-920af404-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-928be4c2-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-9c34b6dc-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-a14f990b-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-a1527369-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-a4e8b615-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-a76351b8-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-ac8933f6-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-b89b71f1-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-bdcc2cdd-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-bfd0418a-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-c804fd9b-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-cd20f805-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-db066210-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-dc3c9b8c-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-dcdcf8c0-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-de6d790c-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-df823d61-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-f719d031-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-f740d754-0"
+            },
+            {
+              "kind": "route",
+              "id": "route-ff8ebe3e-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-01636091-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-1f1b4999-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-422a461c-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-4a23958c-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-4a8c58bb-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-6023b00b-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-62df3970-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-62e8a962-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-657d718a-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-7692c427-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-76cc71de-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-83ee681f-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-96f92589-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-a0c7e0e3-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-a3c7a269-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-ab973fcc-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-b453b8a2-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-ba19f70a-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-c09b2b75-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-edff045c-0"
+            },
+            {
+              "kind": "junction",
+              "id": "junction-f4bd9cab-0"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -67,6 +67,7 @@ export interface RankedFunctionalSlot<T extends FunctionalRoomSlotCandidate> {
 }
 
 type FunctionalRoom = Pick<ProgrammedRoom, 'roomType' | 'zone' | 'isExterior'>
+  & Partial<Pick<ProgrammedRoom, 'estimatedTiles'>>
 
 interface SlotGeometry {
   bow: number
@@ -175,6 +176,14 @@ export function scoreFunctionalRoomSlot(
     if (value !== 0) factors.push({ rule, value: roundScore(value) })
   }
 
+  // Location alone rewards tiny rooms at the extreme bow/perimeter. Keep area
+  // fit comparable to the positional rules, but below required exterior access.
+  const targetArea = Math.max(4, normalizedRoom.estimatedTiles ?? 0)
+  if (Number.isFinite(normalizedRoom.estimatedTiles) && normalizedRoom.estimatedTiles! > 0) {
+    const area = slot.rect.width * slot.rect.height
+    add('programmed-room-area', 64 * Math.min(area, targetArea) / Math.max(area, targetArea))
+  }
+
   scoreZoneMatch(normalizedRoom.roomType, slot, context.archetype, add)
 
   if (Number.isFinite(slot.connectionDistance)) {
@@ -225,14 +234,34 @@ export function rankFunctionalRoomSlots<T extends FunctionalRoomSlotCandidate>(
       const result = scoreFunctionalRoomSlot(room, slot, context)
       return { slot, originalIndex, ...result }
     })
-    .sort((a, b) => (
-      b.score - a.score ||
-      a.slot.rect.y - b.slot.rect.y ||
-      a.slot.rect.x - b.slot.rect.x ||
-      a.slot.rect.height - b.slot.rect.height ||
-      a.slot.rect.width - b.slot.rect.width ||
-      a.originalIndex - b.originalIndex
-    ))
+    .sort(compareRankedSlots)
+}
+
+/** Select one usable bay without sorting and retaining scores for the whole hull. */
+export function selectFunctionalRoomSlot<T extends FunctionalRoomSlotCandidate>(
+  room: FunctionalRoom | string,
+  slots: readonly T[],
+  context: FunctionalPlacementContext,
+  isUsable: (slot: T) => boolean,
+): T | undefined {
+  let best: RankedFunctionalSlot<T> | undefined
+  for (let originalIndex = 0; originalIndex < slots.length; originalIndex++) {
+    const slot = slots[originalIndex]
+    const candidate = { slot, originalIndex, ...scoreFunctionalRoomSlot(room, slot, context) }
+    if ((!best || compareRankedSlots(candidate, best) < 0) && isUsable(slot)) best = candidate
+  }
+  return best?.slot
+}
+
+function compareRankedSlots<T extends FunctionalRoomSlotCandidate>(
+  a: RankedFunctionalSlot<T>, b: RankedFunctionalSlot<T>,
+): number {
+  return b.score - a.score ||
+    a.slot.rect.y - b.slot.rect.y ||
+    a.slot.rect.x - b.slot.rect.x ||
+    a.slot.rect.height - b.slot.rect.height ||
+    a.slot.rect.width - b.slot.rect.width ||
+    a.originalIndex - b.originalIndex
 }
 
 function scoreShipSlot(

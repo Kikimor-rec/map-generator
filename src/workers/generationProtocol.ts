@@ -2,7 +2,6 @@ import type {
   Archetype,
   GenerationQualityProfile,
   GeneratorOptions,
-  MapJSON,
   SizeTier,
   StyleProfile,
 } from '../generators'
@@ -14,6 +13,7 @@ export type GenerationWorkerOptions = Pick<
   | 'subtype'
   | 'styleProfile'
   | 'sizeTier'
+  | 'decks'
   | 'loopiness'
   | 'danger'
   | 'qualityProfile'
@@ -40,8 +40,8 @@ export type GenerationWorkerResponse =
   | {
       type: 'COMPLETE'
       requestId: string
-      format: 'map-json-v1'
-      map: MapJSON
+      format: 'map-json-v2'
+      map: unknown
     }
   | {
       type: 'ERROR'
@@ -55,12 +55,16 @@ export type GenerationWorkerResponse =
 
 const REQUEST_KEYS = new Set(['type', 'requestId', 'options'])
 const CANCEL_KEYS = new Set(['type', 'requestId'])
+const PROGRESS_RESPONSE_KEYS = new Set(['type', 'requestId', 'progress', 'stage'])
+const COMPLETE_RESPONSE_KEYS = new Set(['type', 'requestId', 'format', 'map'])
+const ERROR_RESPONSE_KEYS = new Set(['type', 'requestId', 'message'])
 const OPTION_KEYS = new Set([
   'seed',
   'archetype',
   'subtype',
   'styleProfile',
   'sizeTier',
+  'decks',
   'loopiness',
   'danger',
   'qualityProfile',
@@ -105,6 +109,52 @@ export function parseGenerationWorkerRequest(
   }
 }
 
+export function parseGenerationWorkerResponse(value: unknown): GenerationWorkerResponse {
+  const response = requireRecord(value, 'worker response')
+  const keys = Object.keys(response)
+  if (!keys.includes('type')) {
+    throw new GenerationProtocolError('Invalid worker response: missing field "type"')
+  }
+  const type = response.type
+  switch (type) {
+    case 'PROGRESS': {
+      assertExactKeys(keys, PROGRESS_RESPONSE_KEYS, 'PROGRESS response')
+      const requestId = requireNonEmptyString(response.requestId, 'requestId')
+      const stage = requireString(response.stage, 'stage', requestId)
+      return {
+        type,
+        requestId,
+        progress: requireFiniteNumber(response.progress, 'progress', requestId),
+        stage,
+      }
+    }
+    case 'COMPLETE': {
+      assertExactKeys(keys, COMPLETE_RESPONSE_KEYS, 'COMPLETE response')
+      const requestId = requireNonEmptyString(response.requestId, 'requestId')
+      const format = response.format
+      if (format !== 'map-json-v2') throw invalidValue('format', requestId)
+      const map = response.map
+      return { type, requestId, format, map }
+    }
+    case 'ERROR': {
+      assertExactKeys(keys, ERROR_RESPONSE_KEYS, 'ERROR response')
+      const requestId = requireNonEmptyString(response.requestId, 'requestId')
+      return {
+        type,
+        requestId,
+        message: requireString(response.message, 'message', requestId),
+      }
+    }
+    case 'CANCELLED': {
+      assertExactKeys(keys, CANCEL_KEYS, 'CANCELLED response')
+      const requestId = requireNonEmptyString(response.requestId, 'requestId')
+      return { type, requestId }
+    }
+    default:
+      throw new GenerationProtocolError('Invalid worker response: unknown type')
+  }
+}
+
 export function getGenerationRequestId(value: unknown): string | undefined {
   if (!isRecord(value)) return undefined
   return typeof value.requestId === 'string' && value.requestId.length > 0
@@ -126,6 +176,12 @@ function parseGeneratorOptions(value: unknown, requestId: string): GenerationWor
   assertOnlyKeys(input, OPTION_KEYS, 'GENERATE options', requestId)
 
   const options: GenerationWorkerOptions = {}
+  if (input.decks !== undefined) {
+    if (input.decks !== 'auto' && (!Number.isInteger(input.decks) || Number(input.decks) < 1 || Number(input.decks) > 16)) {
+      throw invalidValue('options.decks', requestId)
+    }
+    options.decks = input.decks as number | 'auto'
+  }
   if (input.seed !== undefined) {
     options.seed = requireString(input.seed, 'options.seed', requestId)
   }
@@ -211,6 +267,26 @@ function assertOnlyKeys(
     throw new GenerationProtocolError(
       `Invalid ${label}: unexpected field "${unexpected}"`,
       requestId,
+    )
+  }
+}
+
+function assertExactKeys(
+  keys: readonly string[],
+  expected: ReadonlySet<string>,
+  label: string,
+): void {
+  const unexpected = keys.find(key => !expected.has(key))
+  if (unexpected !== undefined) {
+    throw new GenerationProtocolError(
+      `Invalid ${label}: unexpected field "${unexpected}"`,
+    )
+  }
+  const ownKeys = new Set(keys)
+  const missing = [...expected].find(key => !ownKeys.has(key))
+  if (missing !== undefined) {
+    throw new GenerationProtocolError(
+      `Invalid ${label}: missing field "${missing}"`,
     )
   }
 }

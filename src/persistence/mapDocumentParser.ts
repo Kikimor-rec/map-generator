@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import {
-  createMapDocumentV2,
   FACILITY_VALIDATOR_V1,
   MAP_DOCUMENT_V2_FORMAT,
   MAP_DOCUMENT_V2_SCHEMA_VERSION,
@@ -9,7 +8,6 @@ import {
   migrateMapDocumentV2ToV3,
   preflightMapDocumentV3SectionGraphsV1,
   type MapDocumentV2,
-  type MapDocumentV2Content,
   type MapDocumentV3,
   type MapDocumentV3Content,
 } from '../domain'
@@ -18,24 +16,27 @@ import {
   createMapDocumentV3FromSnapshot,
   snapshotMapDocumentV3,
 } from '../domain/mapDocumentV3Internal'
+import {
+  MAX_MAP_DOCUMENT_JSON_CHARACTERS,
+  parseMapDocumentV2,
+  parseMapDocumentV2Json,
+  serializeMapDocumentV2,
+  type DiagnosticPath,
+  type ParseDiagnostic,
+  type ParseResult,
+} from './mapDocumentV2Persistence'
 
-export type DiagnosticPath = readonly (string | number)[]
-
-export interface ParseDiagnostic {
-  readonly code: string
-  readonly path: DiagnosticPath
-  readonly message: string
+export {
+  MAX_MAP_DOCUMENT_JSON_CHARACTERS,
+  parseMapDocumentV2,
+  parseMapDocumentV2Json,
+  serializeMapDocumentV2,
 }
-
-export type ParseResult =
-  | { readonly ok: true; readonly document: MapDocumentV2 }
-  | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
+export type { DiagnosticPath, ParseDiagnostic, ParseResult }
 
 export type MapDocumentParseResult =
   | { readonly ok: true; readonly document: MapDocumentV3 }
   | { readonly ok: false; readonly diagnostics: readonly ParseDiagnostic[] }
-
-export const MAX_MAP_DOCUMENT_JSON_CHARACTERS = 16 * 1024 * 1024
 
 const semanticString = z.string().refine(value => value.trim().length > 0, 'Must not be empty')
 const stableIdSchema = semanticString.refine(
@@ -116,30 +117,7 @@ const layerElementKindSchema = z.enum([
   'junction',
 ])
 
-const lockEntityKindSchema = z.enum([
-  'envelope',
-  'structuralVoid',
-  'zone',
-  'room',
-  'port',
-  'door',
-  'route',
-  'junction',
-  'layer',
-])
-
-const lockTargetSchema = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('document') }),
-  z.strictObject({ kind: z.literal('deck'), deckId: stableIdSchema }),
-  z.strictObject({
-    kind: z.literal('entity'),
-    deckId: stableIdSchema,
-    entityKind: lockEntityKindSchema,
-    entityId: stableIdSchema,
-  }),
-])
-
-const deckSchema = z.strictObject({
+const deckV3BaseSchema = z.strictObject({
   id: stableIdSchema,
   name: semanticString,
   level: geometryUnitSchema,
@@ -328,42 +306,6 @@ const deckSchema = z.strictObject({
   })
 })
 
-const mapDocumentV2Schema = z.strictObject({
-  format: z.literal(MAP_DOCUMENT_V2_FORMAT),
-  schemaVersion: z.literal(MAP_DOCUMENT_V2_SCHEMA_VERSION),
-  generatorVersion: semanticString,
-  units: z.strictObject({
-    kind: z.literal(MAP_DOCUMENT_V2_UNITS.kind),
-    unitsPerCell: z.literal(MAP_DOCUMENT_V2_UNITS.unitsPerCell),
-  }),
-  id: stableIdSchema,
-  archetype: z.enum(['ship', 'station', 'outpost']),
-  decks: z.array(deckSchema).min(1),
-  locks: z.array(
-    z.strictObject({
-      id: stableIdSchema,
-      scope: z.enum(['geometry', 'content', 'connections', 'routes', 'hull', 'style']),
-      target: lockTargetSchema,
-      reason: semanticString.optional(),
-    })
-  ),
-  provenance: z.strictObject({
-    source: semanticString,
-    sourceVersion: semanticString,
-    seed: semanticString.optional(),
-    subtype: semanticString.optional(),
-    sizeTier: semanticString.optional(),
-    generatedAt: semanticString.optional(),
-    parentDocumentId: stableIdSchema.optional(),
-    stages: z.array(
-      z.strictObject({
-        name: semanticString,
-        version: semanticString,
-      })
-    ),
-  }),
-})
-
 const facilitySectionSchema = z.strictObject({
   id: stableIdSchema,
   role: semanticString,
@@ -535,7 +477,7 @@ const lockTargetV3Schema = z.discriminatedUnion('kind', [
 ])
 
 const deckV3Schema = z.strictObject({
-  ...deckSchema.shape,
+  ...deckV3BaseSchema.shape,
   facilityAuthorship: facilityAuthorshipSchema,
   rooms: z.array(roomV3Schema),
   routes: z.array(routeV3Schema),
@@ -544,8 +486,15 @@ const deckV3Schema = z.strictObject({
 })
 
 const mapDocumentV3Schema = z.strictObject({
-  ...mapDocumentV2Schema.shape,
+  format: z.literal(MAP_DOCUMENT_V2_FORMAT),
   schemaVersion: z.literal(MAP_DOCUMENT_V3_SCHEMA_VERSION),
+  generatorVersion: semanticString,
+  units: z.strictObject({
+    kind: z.literal(MAP_DOCUMENT_V2_UNITS.kind),
+    unitsPerCell: z.literal(MAP_DOCUMENT_V2_UNITS.unitsPerCell),
+  }),
+  id: stableIdSchema,
+  archetype: z.enum(['ship', 'station', 'outpost']),
   decks: z.array(deckV3Schema).min(1),
   locks: z.array(z.strictObject({
     id: stableIdSchema,
@@ -553,6 +502,16 @@ const mapDocumentV3Schema = z.strictObject({
     target: lockTargetV3Schema,
     reason: semanticString.optional(),
   })),
+  provenance: z.strictObject({
+    source: semanticString,
+    sourceVersion: semanticString,
+    seed: semanticString.optional(),
+    subtype: semanticString.optional(),
+    sizeTier: semanticString.optional(),
+    generatedAt: semanticString.optional(),
+    parentDocumentId: stableIdSchema.optional(),
+    stages: z.array(z.strictObject({ name: semanticString, version: semanticString })),
+  }),
 })
 
 function zodDiagnostics(error: z.ZodError): ParseDiagnostic[] {
@@ -570,71 +529,6 @@ function errorMessage(error: unknown): string {
       : 'Document validation failed'
   } catch {
     return 'Document validation failed'
-  }
-}
-
-function parseMapDocumentV2FromSnapshot(snapshot: unknown): ParseResult {
-  try {
-    const parsed = mapDocumentV2Schema.safeParse(snapshot)
-    if (!parsed.success) {
-      return { ok: false, diagnostics: zodDiagnostics(parsed.error) }
-    }
-
-    let document: MapDocumentV2
-    try {
-      document = createMapDocumentV2(parsed.data satisfies MapDocumentV2Content)
-    } catch (error) {
-      return {
-        ok: false,
-        diagnostics: [{ code: 'semantic_validation', path: [], message: errorMessage(error) }],
-      }
-    }
-    return {
-      ok: true,
-      document,
-    }
-  } catch (error) {
-    return {
-      ok: false,
-      diagnostics: [{
-        code: error instanceof MapDocumentV3BoundaryAccessError
-          ? 'boundary_error'
-          : 'semantic_validation',
-        path: [],
-        message: errorMessage(error),
-      }],
-    }
-  }
-}
-
-/** Parses already materialized plain JSON-compatible V2 data. */
-export function parseMapDocumentV2(input: unknown): ParseResult {
-  try {
-    return parseMapDocumentV2FromSnapshot(snapshotMapDocumentV3(input))
-  } catch (error) {
-    return {
-      ok: false,
-      diagnostics: [{
-        code: error instanceof MapDocumentV3BoundaryAccessError
-          ? 'boundary_error'
-          : 'semantic_validation',
-        path: [],
-        message: errorMessage(error),
-      }],
-    }
-  }
-}
-
-export function parseMapDocumentV2Json(text: string): ParseResult {
-  const oversized = oversizedJsonDiagnostic(text)
-  if (oversized !== undefined) return oversized
-  try {
-    return parseMapDocumentV2(JSON.parse(text))
-  } catch (error) {
-    return {
-      ok: false,
-      diagnostics: [{ code: 'invalid_json', path: [], message: errorMessage(error) }],
-    }
   }
 }
 
@@ -748,7 +642,7 @@ export function parseMapDocument(input: unknown): MapDocumentParseResult {
           }],
         }
       }
-      const parsed = parseMapDocumentV2FromSnapshot(snapshot)
+      const parsed = parseMapDocumentV2(snapshot)
       if (!parsed.ok) return parsed
       try {
         return { ok: true, document: migrateMapDocumentV2ToV3(parsed.document) }
@@ -803,7 +697,7 @@ export function prepareDocumentImport(
   return parseMapDocumentV2(input)
 }
 
-function serializeMapDocumentJson(document: MapDocumentV2 | MapDocumentV3): string {
+function serializeMapDocumentJson(document: MapDocumentV3): string {
   const pretty = `${JSON.stringify(document, null, 2)}\n`
   if (pretty.length <= MAX_MAP_DOCUMENT_JSON_CHARACTERS) return pretty
 
@@ -813,15 +707,6 @@ function serializeMapDocumentJson(document: MapDocumentV2 | MapDocumentV3): stri
   throw new TypeError(
     `document-json-size-budget: Map document JSON exceeds ${MAX_MAP_DOCUMENT_JSON_CHARACTERS} characters`,
   )
-}
-
-export function serializeMapDocumentV2(document: MapDocumentV2): string {
-  const prepared = prepareDocumentImport(document)
-  if (!prepared.ok) {
-    const detail = prepared.diagnostics.map(item => item.message).join('; ')
-    throw new TypeError(`Cannot serialize invalid MapDocumentV2: ${detail}`)
-  }
-  return serializeMapDocumentJson(prepared.document)
 }
 
 export function serializeMapDocumentV3(document: MapDocumentV3): string {

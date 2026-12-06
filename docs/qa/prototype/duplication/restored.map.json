@@ -1,0 +1,5399 @@
+{
+  "format": "sci-fi-map-editor-project",
+  "schemaVersion": 2,
+  "map": {
+    "format": "sci-fi-map-document",
+    "schemaVersion": 2,
+    "generatorVersion": "0.1.0",
+    "units": {
+      "kind": "fixed-point-grid",
+      "unitsPerCell": 1024
+    },
+    "id": "generated-document-dafd8fd9",
+    "archetype": "outpost",
+    "decks": [
+      {
+        "id": "generated-deck-0-f5954abc",
+        "name": "Main Deck",
+        "level": 0,
+        "facilityEnvelope": {
+          "id": "envelope-generated-deck-0-f5954abc",
+          "archetype": "outpost",
+          "geometry": {
+            "polygons": [
+              {
+                "outer": [
+                  {
+                    "x": 16384,
+                    "y": 6144
+                  },
+                  {
+                    "x": 19456,
+                    "y": 6144
+                  },
+                  {
+                    "x": 19456,
+                    "y": 7168
+                  },
+                  {
+                    "x": 24576,
+                    "y": 7168
+                  },
+                  {
+                    "x": 24576,
+                    "y": 8192
+                  },
+                  {
+                    "x": 31744,
+                    "y": 8192
+                  },
+                  {
+                    "x": 31744,
+                    "y": 9216
+                  },
+                  {
+                    "x": 32768,
+                    "y": 9216
+                  },
+                  {
+                    "x": 32768,
+                    "y": 15360
+                  },
+                  {
+                    "x": 33792,
+                    "y": 15360
+                  },
+                  {
+                    "x": 33792,
+                    "y": 17408
+                  },
+                  {
+                    "x": 32768,
+                    "y": 17408
+                  },
+                  {
+                    "x": 32768,
+                    "y": 25600
+                  },
+                  {
+                    "x": 31744,
+                    "y": 25600
+                  },
+                  {
+                    "x": 31744,
+                    "y": 26624
+                  },
+                  {
+                    "x": 28672,
+                    "y": 26624
+                  },
+                  {
+                    "x": 28672,
+                    "y": 28672
+                  },
+                  {
+                    "x": 27648,
+                    "y": 28672
+                  },
+                  {
+                    "x": 27648,
+                    "y": 29696
+                  },
+                  {
+                    "x": 18432,
+                    "y": 29696
+                  },
+                  {
+                    "x": 18432,
+                    "y": 28672
+                  },
+                  {
+                    "x": 16384,
+                    "y": 28672
+                  },
+                  {
+                    "x": 16384,
+                    "y": 27648
+                  },
+                  {
+                    "x": 10240,
+                    "y": 27648
+                  },
+                  {
+                    "x": 10240,
+                    "y": 26624
+                  },
+                  {
+                    "x": 9216,
+                    "y": 26624
+                  },
+                  {
+                    "x": 9216,
+                    "y": 19456
+                  },
+                  {
+                    "x": 8192,
+                    "y": 19456
+                  },
+                  {
+                    "x": 8192,
+                    "y": 16384
+                  },
+                  {
+                    "x": 9216,
+                    "y": 16384
+                  },
+                  {
+                    "x": 9216,
+                    "y": 15360
+                  },
+                  {
+                    "x": 10240,
+                    "y": 15360
+                  },
+                  {
+                    "x": 10240,
+                    "y": 14336
+                  },
+                  {
+                    "x": 17408,
+                    "y": 14336
+                  },
+                  {
+                    "x": 17408,
+                    "y": 13312
+                  },
+                  {
+                    "x": 16384,
+                    "y": 13312
+                  },
+                  {
+                    "x": 16384,
+                    "y": 12288
+                  },
+                  {
+                    "x": 15360,
+                    "y": 12288
+                  },
+                  {
+                    "x": 15360,
+                    "y": 11264
+                  },
+                  {
+                    "x": 14336,
+                    "y": 11264
+                  },
+                  {
+                    "x": 14336,
+                    "y": 8192
+                  },
+                  {
+                    "x": 15360,
+                    "y": 8192
+                  },
+                  {
+                    "x": 15360,
+                    "y": 7168
+                  },
+                  {
+                    "x": 16384,
+                    "y": 7168
+                  }
+                ],
+                "holes": [
+                  [
+                    {
+                      "x": 24576,
+                      "y": 11264
+                    },
+                    {
+                      "x": 24576,
+                      "y": 12288
+                    },
+                    {
+                      "x": 23552,
+                      "y": 12288
+                    },
+                    {
+                      "x": 23552,
+                      "y": 13312
+                    },
+                    {
+                      "x": 24576,
+                      "y": 13312
+                    },
+                    {
+                      "x": 24576,
+                      "y": 14336
+                    },
+                    {
+                      "x": 29696,
+                      "y": 14336
+                    },
+                    {
+                      "x": 29696,
+                      "y": 11264
+                    }
+                  ],
+                  [
+                    {
+                      "x": 12288,
+                      "y": 19456
+                    },
+                    {
+                      "x": 12288,
+                      "y": 24576
+                    },
+                    {
+                      "x": 16384,
+                      "y": 24576
+                    },
+                    {
+                      "x": 16384,
+                      "y": 23552
+                    },
+                    {
+                      "x": 18432,
+                      "y": 23552
+                    },
+                    {
+                      "x": 18432,
+                      "y": 20480
+                    },
+                    {
+                      "x": 17408,
+                      "y": 20480
+                    },
+                    {
+                      "x": 17408,
+                      "y": 19456
+                    }
+                  ],
+                  [
+                    {
+                      "x": 24576,
+                      "y": 19456
+                    },
+                    {
+                      "x": 24576,
+                      "y": 20480
+                    },
+                    {
+                      "x": 23552,
+                      "y": 20480
+                    },
+                    {
+                      "x": 23552,
+                      "y": 22528
+                    },
+                    {
+                      "x": 27648,
+                      "y": 22528
+                    },
+                    {
+                      "x": 27648,
+                      "y": 23552
+                    },
+                    {
+                      "x": 29696,
+                      "y": 23552
+                    },
+                    {
+                      "x": 29696,
+                      "y": 19456
+                    }
+                  ]
+                ]
+              }
+            ]
+          }
+        },
+        "structuralVoids": [
+          {
+            "id": "void-21c41cfb-0",
+            "kind": "generated-structural-void",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 12288,
+                      "y": 19456
+                    },
+                    {
+                      "x": 17408,
+                      "y": 19456
+                    },
+                    {
+                      "x": 17408,
+                      "y": 20480
+                    },
+                    {
+                      "x": 18432,
+                      "y": 20480
+                    },
+                    {
+                      "x": 18432,
+                      "y": 23552
+                    },
+                    {
+                      "x": 16384,
+                      "y": 23552
+                    },
+                    {
+                      "x": 16384,
+                      "y": 24576
+                    },
+                    {
+                      "x": 12288,
+                      "y": 24576
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "traversable": false,
+            "visibleToPlayer": true
+          },
+          {
+            "id": "void-8897bb23-0",
+            "kind": "generated-structural-void",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 24576,
+                      "y": 11264
+                    },
+                    {
+                      "x": 29696,
+                      "y": 11264
+                    },
+                    {
+                      "x": 29696,
+                      "y": 14336
+                    },
+                    {
+                      "x": 24576,
+                      "y": 14336
+                    },
+                    {
+                      "x": 24576,
+                      "y": 13312
+                    },
+                    {
+                      "x": 23552,
+                      "y": 13312
+                    },
+                    {
+                      "x": 23552,
+                      "y": 12288
+                    },
+                    {
+                      "x": 24576,
+                      "y": 12288
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "traversable": false,
+            "visibleToPlayer": true
+          },
+          {
+            "id": "void-c5001837-0",
+            "kind": "generated-structural-void",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 24576,
+                      "y": 19456
+                    },
+                    {
+                      "x": 29696,
+                      "y": 19456
+                    },
+                    {
+                      "x": 29696,
+                      "y": 23552
+                    },
+                    {
+                      "x": 27648,
+                      "y": 23552
+                    },
+                    {
+                      "x": 27648,
+                      "y": 22528
+                    },
+                    {
+                      "x": 23552,
+                      "y": 22528
+                    },
+                    {
+                      "x": 23552,
+                      "y": 20480
+                    },
+                    {
+                      "x": 24576,
+                      "y": 20480
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "traversable": false,
+            "visibleToPlayer": true
+          }
+        ],
+        "zonePolygons": [
+          {
+            "id": "zone-999a944d-0",
+            "role": "specialized",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 16384,
+                      "y": 6144
+                    },
+                    {
+                      "x": 18432,
+                      "y": 6144
+                    },
+                    {
+                      "x": 18432,
+                      "y": 8192
+                    },
+                    {
+                      "x": 16384,
+                      "y": 8192
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 19456,
+                      "y": 7168
+                    },
+                    {
+                      "x": 21504,
+                      "y": 7168
+                    },
+                    {
+                      "x": 21504,
+                      "y": 9216
+                    },
+                    {
+                      "x": 19456,
+                      "y": 9216
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 22528,
+                      "y": 7168
+                    },
+                    {
+                      "x": 24576,
+                      "y": 7168
+                    },
+                    {
+                      "x": 24576,
+                      "y": 9216
+                    },
+                    {
+                      "x": 22528,
+                      "y": 9216
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 8192,
+                      "y": 17408
+                    },
+                    {
+                      "x": 10240,
+                      "y": 17408
+                    },
+                    {
+                      "x": 10240,
+                      "y": 19456
+                    },
+                    {
+                      "x": 8192,
+                      "y": 19456
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 14336,
+                      "y": 9216
+                    },
+                    {
+                      "x": 16384,
+                      "y": 9216
+                    },
+                    {
+                      "x": 16384,
+                      "y": 11264
+                    },
+                    {
+                      "x": 14336,
+                      "y": 11264
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 10240,
+                      "y": 14336
+                    },
+                    {
+                      "x": 12288,
+                      "y": 14336
+                    },
+                    {
+                      "x": 12288,
+                      "y": 16384
+                    },
+                    {
+                      "x": 10240,
+                      "y": 16384
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 11264,
+                      "y": 17408
+                    },
+                    {
+                      "x": 14336,
+                      "y": 17408
+                    },
+                    {
+                      "x": 14336,
+                      "y": 19456
+                    },
+                    {
+                      "x": 11264,
+                      "y": 19456
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 13312,
+                      "y": 14336
+                    },
+                    {
+                      "x": 16384,
+                      "y": 14336
+                    },
+                    {
+                      "x": 16384,
+                      "y": 16384
+                    },
+                    {
+                      "x": 13312,
+                      "y": 16384
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 21504,
+                      "y": 10240
+                    },
+                    {
+                      "x": 23552,
+                      "y": 10240
+                    },
+                    {
+                      "x": 23552,
+                      "y": 15360
+                    },
+                    {
+                      "x": 21504,
+                      "y": 15360
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 25600,
+                      "y": 14336
+                    },
+                    {
+                      "x": 30720,
+                      "y": 14336
+                    },
+                    {
+                      "x": 30720,
+                      "y": 16384
+                    },
+                    {
+                      "x": 25600,
+                      "y": 16384
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 28672,
+                      "y": 17408
+                    },
+                    {
+                      "x": 30720,
+                      "y": 17408
+                    },
+                    {
+                      "x": 30720,
+                      "y": 19456
+                    },
+                    {
+                      "x": 28672,
+                      "y": 19456
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 31744,
+                      "y": 15360
+                    },
+                    {
+                      "x": 33792,
+                      "y": 15360
+                    },
+                    {
+                      "x": 33792,
+                      "y": 17408
+                    },
+                    {
+                      "x": 31744,
+                      "y": 17408
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "adjacencyConstraints": []
+          },
+          {
+            "id": "zone-42b75eb7-0",
+            "role": "main",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 15360,
+                      "y": 17408
+                    },
+                    {
+                      "x": 20480,
+                      "y": 17408
+                    },
+                    {
+                      "x": 20480,
+                      "y": 19456
+                    },
+                    {
+                      "x": 15360,
+                      "y": 19456
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 17408,
+                      "y": 10240
+                    },
+                    {
+                      "x": 20480,
+                      "y": 10240
+                    },
+                    {
+                      "x": 20480,
+                      "y": 16384
+                    },
+                    {
+                      "x": 17408,
+                      "y": 16384
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 24576,
+                      "y": 17408
+                    },
+                    {
+                      "x": 27648,
+                      "y": 17408
+                    },
+                    {
+                      "x": 27648,
+                      "y": 19456
+                    },
+                    {
+                      "x": 24576,
+                      "y": 19456
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "adjacencyConstraints": []
+          },
+          {
+            "id": "zone-f66ee813-0",
+            "role": "support",
+            "geometry": {
+              "polygons": [
+                {
+                  "outer": [
+                    {
+                      "x": 16384,
+                      "y": 26624
+                    },
+                    {
+                      "x": 18432,
+                      "y": 26624
+                    },
+                    {
+                      "x": 18432,
+                      "y": 28672
+                    },
+                    {
+                      "x": 16384,
+                      "y": 28672
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 18432,
+                      "y": 20480
+                    },
+                    {
+                      "x": 20480,
+                      "y": 20480
+                    },
+                    {
+                      "x": 20480,
+                      "y": 25600
+                    },
+                    {
+                      "x": 18432,
+                      "y": 25600
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 21504,
+                      "y": 22528
+                    },
+                    {
+                      "x": 27648,
+                      "y": 22528
+                    },
+                    {
+                      "x": 27648,
+                      "y": 24576
+                    },
+                    {
+                      "x": 21504,
+                      "y": 24576
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 21504,
+                      "y": 25600
+                    },
+                    {
+                      "x": 23552,
+                      "y": 25600
+                    },
+                    {
+                      "x": 23552,
+                      "y": 27648
+                    },
+                    {
+                      "x": 21504,
+                      "y": 27648
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 24576,
+                      "y": 25600
+                    },
+                    {
+                      "x": 26624,
+                      "y": 25600
+                    },
+                    {
+                      "x": 26624,
+                      "y": 27648
+                    },
+                    {
+                      "x": 24576,
+                      "y": 27648
+                    }
+                  ],
+                  "holes": []
+                },
+                {
+                  "outer": [
+                    {
+                      "x": 29696,
+                      "y": 20480
+                    },
+                    {
+                      "x": 32768,
+                      "y": 20480
+                    },
+                    {
+                      "x": 32768,
+                      "y": 23552
+                    },
+                    {
+                      "x": 29696,
+                      "y": 23552
+                    }
+                  ],
+                  "holes": []
+                }
+              ]
+            },
+            "adjacencyConstraints": []
+          }
+        ],
+        "rooms": [
+          {
+            "id": "room-d6407223",
+            "type": "bridge",
+            "name": "Bridge / Control Room",
+            "geometry": {
+              "kind": "rect",
+              "x": 17408,
+              "y": 10240,
+              "width": 3072,
+              "height": 6144
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407223-0",
+                "side": "east",
+                "offset": 0.5833333333333334,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-d1450bd0-0",
+                  "route-f0f3dcc7-0"
+                ],
+                "doorId": "door-port-room-d6407223-0"
+              },
+              {
+                "id": "port-room-d6407223-1",
+                "side": "west",
+                "offset": 0.4166666666666667,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-bbe433b0-0"
+                ],
+                "doorId": "door-port-room-d6407223-1"
+              }
+            ],
+            "zoneId": "zone-42b75eb7-0",
+            "exterior": false,
+            "tags": [
+              "command",
+              "essential"
+            ],
+            "circulationRole": "through",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407224",
+            "type": "reactor",
+            "name": "Reactor / Power Plant",
+            "geometry": {
+              "kind": "rect",
+              "x": 16384,
+              "y": 26624,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407224-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-2a2fb280-0",
+                  "route-f9c523a1-0"
+                ],
+                "doorId": "door-port-room-d6407224-0"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "power",
+              "essential",
+              "hazardous"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407225",
+            "type": "lifeSupport",
+            "name": "Life Support",
+            "geometry": {
+              "kind": "rect",
+              "x": 21504,
+              "y": 22528,
+              "width": 6144,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407225-0",
+                "side": "south",
+                "offset": 0.08333333333333333,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "door-port-room-d6407225-0"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "essential",
+              "life-support"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407226",
+            "type": "scienceLab",
+            "name": "Science Laboratory",
+            "geometry": {
+              "kind": "rect",
+              "x": 28672,
+              "y": 17408,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407226-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "door-port-room-d6407226-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "science",
+              "research"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407227",
+            "type": "engineering",
+            "name": "Engineering Bay",
+            "geometry": {
+              "kind": "rect",
+              "x": 21504,
+              "y": 25600,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407227-0",
+                "side": "north",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-6cbaeeb2-0"
+                ],
+                "doorId": "door-port-room-d6407227-0"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "maintenance",
+              "technical"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407228",
+            "type": "medbay",
+            "name": "Medical Bay",
+            "geometry": {
+              "kind": "rect",
+              "x": 24576,
+              "y": 25600,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407228-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-89158091-0",
+                  "route-f9c523a1-0"
+                ],
+                "doorId": "door-port-room-d6407228-0"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "medical",
+              "essential"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d6407229",
+            "type": "comms",
+            "name": "Связь — файловая проверка",
+            "geometry": {
+              "kind": "rect",
+              "x": 15360,
+              "y": 17408,
+              "width": 4096,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d6407229-1",
+                "side": "north",
+                "offset": 0.375,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-31dcc79f-0",
+                  "route-6631efd9-0"
+                ],
+                "doorId": "door-port-room-d6407229-1"
+              },
+              {
+                "id": "port-room-d6407229-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-509f78a8-0",
+                  "route-eb5db784-0"
+                ],
+                "doorId": "door-port-room-d6407229-0"
+              }
+            ],
+            "zoneId": "zone-42b75eb7-0",
+            "exterior": false,
+            "tags": [
+              "communications",
+              "essential"
+            ],
+            "circulationRole": "through",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d640722a",
+            "type": "airlock",
+            "name": "Airlock",
+            "geometry": {
+              "kind": "rect",
+              "x": 31744,
+              "y": 15360,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d640722a-exterior-hatch",
+                "side": "north",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "hatch-room-d640722a-exterior"
+              },
+              {
+                "id": "port-room-d640722a-0",
+                "side": "south",
+                "offset": 0.25,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-0b6006cb-0",
+                  "route-779597df-0",
+                  "route-c5a0b8c7-0"
+                ],
+                "doorId": "door-port-room-d640722a-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": true,
+            "tags": [
+              "access",
+              "exterior"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:airlock:room-d640722a"
+          },
+          {
+            "id": "room-d640722b",
+            "type": "quarters",
+            "name": "Crew Quarters",
+            "geometry": {
+              "kind": "rect",
+              "x": 11264,
+              "y": 17408,
+              "width": 3072,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-d640722b-0",
+                "side": "south",
+                "offset": 0.16666666666666666,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "door-port-room-d640722b-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "crew",
+              "living"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-d640722c",
+            "type": "quarters",
+            "name": "Crew Quarters",
+            "geometry": {
+              "kind": "rect",
+              "x": 18432,
+              "y": 20480,
+              "width": 2048,
+              "height": 5120
+            },
+            "ports": [
+              {
+                "id": "port-room-d640722c-0",
+                "side": "east",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-250797d4-0",
+                  "route-c67a698e-0"
+                ],
+                "doorId": "door-port-room-d640722c-0"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "crew",
+              "living"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd28c",
+            "type": "messhall",
+            "name": "Mess Hall / Galley",
+            "geometry": {
+              "kind": "rect",
+              "x": 29696,
+              "y": 20480,
+              "width": 3072,
+              "height": 3072
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd28c-0",
+                "side": "north",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-77eea069-0"
+                ],
+                "doorId": "door-port-room-f1cdd28c-0"
+              },
+              {
+                "id": "port-room-f1cdd28c-1",
+                "side": "south",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-bc32aa92-0"
+                ],
+                "doorId": "door-port-room-f1cdd28c-1"
+              }
+            ],
+            "zoneId": "zone-f66ee813-0",
+            "exterior": false,
+            "tags": [
+              "crew",
+              "social"
+            ],
+            "circulationRole": "through",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd28d",
+            "type": "storage",
+            "name": "Storage Room",
+            "geometry": {
+              "kind": "rect",
+              "x": 21504,
+              "y": 10240,
+              "width": 2048,
+              "height": 5120
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd28d-0",
+                "side": "west",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-7e335d14-0",
+                  "route-f0f3dcc7-0"
+                ],
+                "doorId": "door-port-room-f1cdd28d-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "storage",
+              "utility"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd28e",
+            "type": "airlock",
+            "name": "Airlock",
+            "geometry": {
+              "kind": "rect",
+              "x": 13312,
+              "y": 14336,
+              "width": 3072,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd28e-exterior-hatch",
+                "side": "north",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "hatch-room-f1cdd28e-exterior"
+              },
+              {
+                "id": "port-room-f1cdd28e-0",
+                "side": "south",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-58178d70-0",
+                  "route-cad819e2-0"
+                ],
+                "doorId": "door-port-room-f1cdd28e-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": true,
+            "tags": [
+              "access",
+              "exterior"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:airlock:room-f1cdd28e"
+          },
+          {
+            "id": "room-f1cdd28f",
+            "type": "quarters",
+            "name": "Crew Quarters",
+            "geometry": {
+              "kind": "rect",
+              "x": 24576,
+              "y": 17408,
+              "width": 3072,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd28f-0",
+                "side": "north",
+                "offset": 0.5,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-779597df-0",
+                  "route-dfe41d66-0"
+                ],
+                "doorId": "door-port-room-f1cdd28f-0"
+              }
+            ],
+            "zoneId": "zone-42b75eb7-0",
+            "exterior": false,
+            "tags": [
+              "crew",
+              "living"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd290",
+            "type": "airlock",
+            "name": "Airlock",
+            "geometry": {
+              "kind": "rect",
+              "x": 16384,
+              "y": 6144,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd290-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-3a0ddd15-0"
+                ],
+                "doorId": "door-port-room-f1cdd290-0"
+              },
+              {
+                "id": "port-room-f1cdd290-exterior-hatch",
+                "side": "west",
+                "offset": 0.25,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "hatch-room-f1cdd290-exterior"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": true,
+            "tags": [
+              "access",
+              "exterior"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:airlock:room-f1cdd290"
+          },
+          {
+            "id": "room-f1cdd291",
+            "type": "dockingBay",
+            "name": "Docking Bay",
+            "geometry": {
+              "kind": "rect",
+              "x": 8192,
+              "y": 17408,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd291-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "door-port-room-f1cdd291-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": true,
+            "tags": [
+              "access",
+              "docking",
+              "exterior"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd292",
+            "type": "dockingBay",
+            "name": "Docking Bay",
+            "geometry": {
+              "kind": "rect",
+              "x": 10240,
+              "y": 14336,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd292-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-3c84c965-0"
+                ],
+                "doorId": "door-port-room-f1cdd292-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": true,
+            "tags": [
+              "access",
+              "docking",
+              "exterior"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd293",
+            "type": "bar",
+            "name": "Bar / Cantina",
+            "geometry": {
+              "kind": "rect",
+              "x": 22528,
+              "y": 7168,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd293-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-1f075de8-0"
+                ],
+                "doorId": "door-port-room-f1cdd293-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "commercial",
+              "social"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd294",
+            "type": "storage",
+            "name": "Storage Room",
+            "geometry": {
+              "kind": "rect",
+              "x": 25600,
+              "y": 14336,
+              "width": 5120,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd294-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [],
+                "doorId": "door-port-room-f1cdd294-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "storage",
+              "utility"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd295",
+            "type": "storage",
+            "name": "Storage Room",
+            "geometry": {
+              "kind": "rect",
+              "x": 14336,
+              "y": 9216,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd295-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-bbe433b0-0",
+                  "route-c5b1dd1a-0"
+                ],
+                "doorId": "door-port-room-f1cdd295-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "storage",
+              "utility"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          },
+          {
+            "id": "room-f1cdd2ab",
+            "type": "storage",
+            "name": "Storage Room",
+            "geometry": {
+              "kind": "rect",
+              "x": 19456,
+              "y": 7168,
+              "width": 2048,
+              "height": 2048
+            },
+            "ports": [
+              {
+                "id": "port-room-f1cdd2ab-0",
+                "side": "east",
+                "offset": 0.75,
+                "mode": "fixed",
+                "routeIds": [
+                  "route-107e6845-0",
+                  "route-107e6845-1",
+                  "route-92140876-0",
+                  "route-fd883230-0"
+                ],
+                "doorId": "door-port-room-f1cdd2ab-0"
+              }
+            ],
+            "zoneId": "zone-999a944d-0",
+            "exterior": false,
+            "tags": [
+              "storage",
+              "utility"
+            ],
+            "circulationRole": "terminal",
+            "pressureCompartmentId": "pressure:facility-main"
+          }
+        ],
+        "doors": [
+          {
+            "id": "door-port-room-d6407223-0",
+            "roomId": "room-d6407223",
+            "portId": "port-room-d6407223-0",
+            "semantic": "secure",
+            "routeIds": [
+              "route-d1450bd0-0",
+              "route-f0f3dcc7-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407223-1",
+            "roomId": "room-d6407223",
+            "portId": "port-room-d6407223-1",
+            "semantic": "secure",
+            "routeIds": [
+              "route-bbe433b0-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407224-0",
+            "roomId": "room-d6407224",
+            "portId": "port-room-d6407224-0",
+            "semantic": "secure",
+            "routeIds": [
+              "route-2a2fb280-0",
+              "route-f9c523a1-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407225-0",
+            "roomId": "room-d6407225",
+            "portId": "port-room-d6407225-0",
+            "semantic": "bulkhead",
+            "routeIds": [],
+            "pressureBoundary": true,
+            "pressureRole": "bulkhead",
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407226-0",
+            "roomId": "room-d6407226",
+            "portId": "port-room-d6407226-0",
+            "semantic": "standard",
+            "routeIds": [],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407227-0",
+            "roomId": "room-d6407227",
+            "portId": "port-room-d6407227-0",
+            "semantic": "bulkhead",
+            "routeIds": [
+              "route-6cbaeeb2-0"
+            ],
+            "pressureBoundary": true,
+            "pressureRole": "bulkhead",
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407228-0",
+            "roomId": "room-d6407228",
+            "portId": "port-room-d6407228-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-89158091-0",
+              "route-f9c523a1-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407229-0",
+            "roomId": "room-d6407229",
+            "portId": "port-room-d6407229-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-509f78a8-0",
+              "route-eb5db784-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d6407229-1",
+            "roomId": "room-d6407229",
+            "portId": "port-room-d6407229-1",
+            "semantic": "standard",
+            "routeIds": [
+              "route-31dcc79f-0",
+              "route-6631efd9-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d640722a-0",
+            "roomId": "room-d640722a",
+            "portId": "port-room-d640722a-0",
+            "semantic": "airlock",
+            "routeIds": [
+              "route-0b6006cb-0",
+              "route-779597df-0",
+              "route-c5a0b8c7-0"
+            ],
+            "pressureBoundary": true,
+            "pressureRole": "inner-hatch",
+            "interlockGroupId": "interlock:room-d640722a",
+            "fromCompartmentId": "pressure:airlock:room-d640722a",
+            "toCompartmentId": "pressure:facility-main",
+            "exterior": false
+          },
+          {
+            "id": "hatch-room-d640722a-exterior",
+            "roomId": "room-d640722a",
+            "portId": "port-room-d640722a-exterior-hatch",
+            "semantic": "airlock",
+            "routeIds": [],
+            "pressureBoundary": true,
+            "pressureRole": "outer-hatch",
+            "interlockGroupId": "interlock:room-d640722a",
+            "fromCompartmentId": "pressure:airlock:room-d640722a",
+            "toCompartmentId": "pressure:vacuum",
+            "exterior": true
+          },
+          {
+            "id": "door-port-room-d640722b-0",
+            "roomId": "room-d640722b",
+            "portId": "port-room-d640722b-0",
+            "semantic": "standard",
+            "routeIds": [],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-d640722c-0",
+            "roomId": "room-d640722c",
+            "portId": "port-room-d640722c-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-250797d4-0",
+              "route-c67a698e-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd28c-0",
+            "roomId": "room-f1cdd28c",
+            "portId": "port-room-f1cdd28c-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-77eea069-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd28c-1",
+            "roomId": "room-f1cdd28c",
+            "portId": "port-room-f1cdd28c-1",
+            "semantic": "standard",
+            "routeIds": [
+              "route-bc32aa92-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd28d-0",
+            "roomId": "room-f1cdd28d",
+            "portId": "port-room-f1cdd28d-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-7e335d14-0",
+              "route-f0f3dcc7-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd28e-0",
+            "roomId": "room-f1cdd28e",
+            "portId": "port-room-f1cdd28e-0",
+            "semantic": "airlock",
+            "routeIds": [
+              "route-58178d70-0",
+              "route-cad819e2-0"
+            ],
+            "pressureBoundary": true,
+            "pressureRole": "inner-hatch",
+            "interlockGroupId": "interlock:room-f1cdd28e",
+            "fromCompartmentId": "pressure:airlock:room-f1cdd28e",
+            "toCompartmentId": "pressure:facility-main",
+            "exterior": false
+          },
+          {
+            "id": "hatch-room-f1cdd28e-exterior",
+            "roomId": "room-f1cdd28e",
+            "portId": "port-room-f1cdd28e-exterior-hatch",
+            "semantic": "airlock",
+            "routeIds": [],
+            "pressureBoundary": true,
+            "pressureRole": "outer-hatch",
+            "interlockGroupId": "interlock:room-f1cdd28e",
+            "fromCompartmentId": "pressure:airlock:room-f1cdd28e",
+            "toCompartmentId": "pressure:vacuum",
+            "exterior": true
+          },
+          {
+            "id": "door-port-room-f1cdd28f-0",
+            "roomId": "room-f1cdd28f",
+            "portId": "port-room-f1cdd28f-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-779597df-0",
+              "route-dfe41d66-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd290-0",
+            "roomId": "room-f1cdd290",
+            "portId": "port-room-f1cdd290-0",
+            "semantic": "airlock",
+            "routeIds": [
+              "route-3a0ddd15-0"
+            ],
+            "pressureBoundary": true,
+            "pressureRole": "inner-hatch",
+            "interlockGroupId": "interlock:room-f1cdd290",
+            "fromCompartmentId": "pressure:airlock:room-f1cdd290",
+            "toCompartmentId": "pressure:facility-main",
+            "exterior": false
+          },
+          {
+            "id": "hatch-room-f1cdd290-exterior",
+            "roomId": "room-f1cdd290",
+            "portId": "port-room-f1cdd290-exterior-hatch",
+            "semantic": "airlock",
+            "routeIds": [],
+            "pressureBoundary": true,
+            "pressureRole": "outer-hatch",
+            "interlockGroupId": "interlock:room-f1cdd290",
+            "fromCompartmentId": "pressure:airlock:room-f1cdd290",
+            "toCompartmentId": "pressure:vacuum",
+            "exterior": true
+          },
+          {
+            "id": "door-port-room-f1cdd291-0",
+            "roomId": "room-f1cdd291",
+            "portId": "port-room-f1cdd291-0",
+            "semantic": "bulkhead",
+            "routeIds": [],
+            "pressureBoundary": true,
+            "pressureRole": "bulkhead",
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd292-0",
+            "roomId": "room-f1cdd292",
+            "portId": "port-room-f1cdd292-0",
+            "semantic": "bulkhead",
+            "routeIds": [
+              "route-3c84c965-0"
+            ],
+            "pressureBoundary": true,
+            "pressureRole": "bulkhead",
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd293-0",
+            "roomId": "room-f1cdd293",
+            "portId": "port-room-f1cdd293-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-1f075de8-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd294-0",
+            "roomId": "room-f1cdd294",
+            "portId": "port-room-f1cdd294-0",
+            "semantic": "standard",
+            "routeIds": [],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd295-0",
+            "roomId": "room-f1cdd295",
+            "portId": "port-room-f1cdd295-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-bbe433b0-0",
+              "route-c5b1dd1a-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          },
+          {
+            "id": "door-port-room-f1cdd2ab-0",
+            "roomId": "room-f1cdd2ab",
+            "portId": "port-room-f1cdd2ab-0",
+            "semantic": "standard",
+            "routeIds": [
+              "route-107e6845-0",
+              "route-107e6845-1",
+              "route-92140876-0",
+              "route-fd883230-0"
+            ],
+            "pressureBoundary": false,
+            "exterior": false
+          }
+        ],
+        "routes": [
+          {
+            "id": "route-6f4ea9fd-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-7db448b8-0",
+              "segmentId": "route-7db448b8-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-3128c9c7-0",
+              "segmentId": "route-3128c9c7-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-6f4ea9fd-0-point-0",
+                  "position": {
+                    "x": 10752,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-6f4ea9fd-0-point-1",
+                  "position": {
+                    "x": 10752,
+                    "y": 17920
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-6f4ea9fd-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-3128c9c7-0",
+              "route-7db448b8-0"
+            ]
+          },
+          {
+            "id": "route-7db448b8-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-6f4ea9fd-0",
+              "segmentId": "route-6f4ea9fd-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-7a9bbf49-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-7db448b8-0-point-0",
+                  "position": {
+                    "x": 10752,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-7db448b8-0-point-1",
+                  "position": {
+                    "x": 12800,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-7db448b8-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-6f4ea9fd-0"
+            ]
+          },
+          {
+            "id": "route-3128c9c7-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-6f4ea9fd-0",
+              "segmentId": "route-6f4ea9fd-0-segment-0",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-f53467df-0",
+              "segmentId": "route-f53467df-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-3128c9c7-0-point-0",
+                  "position": {
+                    "x": 10752,
+                    "y": 17920
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-3128c9c7-0-point-1",
+                  "position": {
+                    "x": 10752,
+                    "y": 18944
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-3128c9c7-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-6f4ea9fd-0",
+              "route-f53467df-0"
+            ]
+          },
+          {
+            "id": "route-f53467df-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-3128c9c7-0",
+              "segmentId": "route-3128c9c7-0-segment-0",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-994da0da-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-f53467df-0-point-0",
+                  "position": {
+                    "x": 10752,
+                    "y": 18944
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f53467df-0-point-1",
+                  "position": {
+                    "x": 10752,
+                    "y": 26112
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f53467df-0-point-2",
+                  "position": {
+                    "x": 18944,
+                    "y": 26112
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-f53467df-0-segment-0",
+                "route-f53467df-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-3128c9c7-0"
+            ]
+          },
+          {
+            "id": "route-3c84c965-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd292",
+              "portId": "port-room-f1cdd292-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-7a9bbf49-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-3c84c965-0-point-0",
+                  "position": {
+                    "x": 12288,
+                    "y": 15872
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-3c84c965-0-point-1",
+                  "position": {
+                    "x": 12800,
+                    "y": 15872
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-3c84c965-0-point-2",
+                  "position": {
+                    "x": 12800,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-3c84c965-0-segment-0",
+                "route-3c84c965-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-c29ee416-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-7a9bbf49-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-cad819e2-0",
+              "segmentId": "route-cad819e2-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c29ee416-0-point-0",
+                  "position": {
+                    "x": 12800,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c29ee416-0-point-1",
+                  "position": {
+                    "x": 13824,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c29ee416-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-cad819e2-0"
+            ]
+          },
+          {
+            "id": "route-cad819e2-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-c29ee416-0",
+              "segmentId": "route-c29ee416-0-segment-0",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28e",
+              "portId": "port-room-f1cdd28e-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-cad819e2-0-point-0",
+                  "position": {
+                    "x": 13824,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-cad819e2-0-point-1",
+                  "position": {
+                    "x": 14848,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-cad819e2-0-point-2",
+                  "position": {
+                    "x": 14848,
+                    "y": 16384
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-cad819e2-0-segment-0",
+                "route-cad819e2-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-c29ee416-0"
+            ]
+          },
+          {
+            "id": "route-58178d70-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28e",
+              "portId": "port-room-f1cdd28e-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-6631efd9-0",
+              "segmentId": "route-6631efd9-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-58178d70-0-point-0",
+                  "position": {
+                    "x": 14848,
+                    "y": 16384
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-58178d70-0-point-1",
+                  "position": {
+                    "x": 14848,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-58178d70-0-point-2",
+                  "position": {
+                    "x": 15872,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-58178d70-0-segment-0",
+                "route-58178d70-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-6631efd9-0"
+            ]
+          },
+          {
+            "id": "route-6631efd9-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-58178d70-0",
+              "segmentId": "route-58178d70-0-segment-1",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407229",
+              "portId": "port-room-d6407229-1"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-6631efd9-0-point-0",
+                  "position": {
+                    "x": 15872,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-6631efd9-0-point-1",
+                  "position": {
+                    "x": 16896,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-6631efd9-0-point-2",
+                  "position": {
+                    "x": 16896,
+                    "y": 17408
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-6631efd9-0-segment-0",
+                "route-6631efd9-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-58178d70-0"
+            ]
+          },
+          {
+            "id": "route-bbe433b0-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd295",
+              "portId": "port-room-f1cdd295-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407223",
+              "portId": "port-room-d6407223-1"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-bbe433b0-0-point-0",
+                  "position": {
+                    "x": 16384,
+                    "y": 10752
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-bbe433b0-0-point-1",
+                  "position": {
+                    "x": 16896,
+                    "y": 10752
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-bbe433b0-0-point-2",
+                  "position": {
+                    "x": 16896,
+                    "y": 12800
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-bbe433b0-0-point-3",
+                  "position": {
+                    "x": 17408,
+                    "y": 12800
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-bbe433b0-0-segment-0",
+                "route-bbe433b0-0-segment-1",
+                "route-bbe433b0-0-segment-2"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-c5b1dd1a-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd295",
+              "portId": "port-room-f1cdd295-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-a6eb60c6-0",
+              "segmentId": "route-a6eb60c6-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c5b1dd1a-0-point-0",
+                  "position": {
+                    "x": 16384,
+                    "y": 10752
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c5b1dd1a-0-point-1",
+                  "position": {
+                    "x": 16896,
+                    "y": 10752
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c5b1dd1a-0-point-2",
+                  "position": {
+                    "x": 16896,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c5b1dd1a-0-segment-0",
+                "route-c5b1dd1a-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-a6eb60c6-0"
+            ]
+          },
+          {
+            "id": "route-31dcc79f-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407229",
+              "portId": "port-room-d6407229-1"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-04f5b79b-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-31dcc79f-0-point-0",
+                  "position": {
+                    "x": 16896,
+                    "y": 17408
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-31dcc79f-0-point-1",
+                  "position": {
+                    "x": 16896,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-31dcc79f-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-31dcc79f-0-segment-0",
+                "route-31dcc79f-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-a6eb60c6-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-c5b1dd1a-0",
+              "segmentId": "route-c5b1dd1a-0-segment-1",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-5931f480-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-a6eb60c6-0-point-0",
+                  "position": {
+                    "x": 16896,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-a6eb60c6-0-point-1",
+                  "position": {
+                    "x": 18944,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-a6eb60c6-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-c5b1dd1a-0"
+            ]
+          },
+          {
+            "id": "route-2a2fb280-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407224",
+              "portId": "port-room-d6407224-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-df11a144-0",
+              "segmentId": "route-df11a144-0-segment-0",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-2a2fb280-0-point-0",
+                  "position": {
+                    "x": 18432,
+                    "y": 28160
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-2a2fb280-0-point-1",
+                  "position": {
+                    "x": 18944,
+                    "y": 28160
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-2a2fb280-0-point-2",
+                  "position": {
+                    "x": 18944,
+                    "y": 27136
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-2a2fb280-0-segment-0",
+                "route-2a2fb280-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-df11a144-0"
+            ]
+          },
+          {
+            "id": "route-f9c523a1-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407224",
+              "portId": "port-room-d6407224-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407228",
+              "portId": "port-room-d6407228-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-f9c523a1-0-point-0",
+                  "position": {
+                    "x": 18432,
+                    "y": 28160
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f9c523a1-0-point-1",
+                  "position": {
+                    "x": 27136,
+                    "y": 28160
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f9c523a1-0-point-2",
+                  "position": {
+                    "x": 27136,
+                    "y": 27136
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f9c523a1-0-point-3",
+                  "position": {
+                    "x": 26624,
+                    "y": 27136
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-f9c523a1-0-segment-0",
+                "route-f9c523a1-0-segment-1",
+                "route-f9c523a1-0-segment-2"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-3a0ddd15-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd290",
+              "portId": "port-room-f1cdd290-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-5931f480-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-3a0ddd15-0-point-0",
+                  "position": {
+                    "x": 18432,
+                    "y": 7680
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-3a0ddd15-0-point-1",
+                  "position": {
+                    "x": 18944,
+                    "y": 7680
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-3a0ddd15-0-point-2",
+                  "position": {
+                    "x": 18944,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-3a0ddd15-0-segment-0",
+                "route-3a0ddd15-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-df11a144-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-994da0da-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-2a2fb280-0",
+              "segmentId": "route-2a2fb280-0-segment-1",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-df11a144-0-point-0",
+                  "position": {
+                    "x": 18944,
+                    "y": 26112
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-df11a144-0-point-1",
+                  "position": {
+                    "x": 18944,
+                    "y": 27136
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-df11a144-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-2a2fb280-0"
+            ]
+          },
+          {
+            "id": "route-a0158984-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-994da0da-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d9d49d11-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-a0158984-0-point-0",
+                  "position": {
+                    "x": 18944,
+                    "y": 26112
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-a0158984-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 26112
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-a0158984-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 25088
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-a0158984-0-segment-0",
+                "route-a0158984-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-92140876-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-5931f480-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd2ab",
+              "portId": "port-room-f1cdd2ab-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-92140876-0-point-0",
+                  "position": {
+                    "x": 18944,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-92140876-0-point-1",
+                  "position": {
+                    "x": 19968,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-92140876-0-point-2",
+                  "position": {
+                    "x": 19968,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-92140876-0-point-3",
+                  "position": {
+                    "x": 21504,
+                    "y": 8704
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-92140876-0-segment-0",
+                "route-92140876-0-segment-1",
+                "route-92140876-0-segment-2"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-f0f3dcc7-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407223",
+              "portId": "port-room-d6407223-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28d",
+              "portId": "port-room-f1cdd28d-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-f0f3dcc7-0-point-0",
+                  "position": {
+                    "x": 20480,
+                    "y": 13824
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f0f3dcc7-0-point-1",
+                  "position": {
+                    "x": 20480,
+                    "y": 12800
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f0f3dcc7-0-point-2",
+                  "position": {
+                    "x": 21504,
+                    "y": 12800
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-f0f3dcc7-0-segment-0",
+                "route-f0f3dcc7-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-d1450bd0-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407223",
+              "portId": "port-room-d6407223-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-04f5b79b-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-d1450bd0-0-point-0",
+                  "position": {
+                    "x": 20480,
+                    "y": 13824
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-d1450bd0-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 13824
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-d1450bd0-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-d1450bd0-0-segment-0",
+                "route-d1450bd0-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-eb5db784-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407229",
+              "portId": "port-room-d6407229-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-f2878fbf-0",
+              "segmentId": "route-f2878fbf-0-segment-0",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-eb5db784-0-point-0",
+                  "position": {
+                    "x": 19456,
+                    "y": 18944
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-eb5db784-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 18944
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-eb5db784-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 17920
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "path-segment-route-eb5db784-0-reroute-e5abf62b-0",
+                "path-segment-route-eb5db784-0-reroute-e5abf62b-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-f2878fbf-0"
+            ]
+          },
+          {
+            "id": "route-509f78a8-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407229",
+              "portId": "port-room-d6407229-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-250797d4-0",
+              "segmentId": "route-250797d4-0-segment-1",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-509f78a8-0-point-0",
+                  "position": {
+                    "x": 19456,
+                    "y": 18944
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-509f78a8-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 18944
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-509f78a8-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 22016
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "path-segment-route-509f78a8-0-reroute-eb628755-0",
+                "path-segment-route-509f78a8-0-reroute-eb628755-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-250797d4-0"
+            ]
+          },
+          {
+            "id": "route-250797d4-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d640722c",
+              "portId": "port-room-d640722c-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-509f78a8-0",
+              "segmentId": "path-segment-route-509f78a8-0-reroute-eb628755-1",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-250797d4-0-point-0",
+                  "position": {
+                    "x": 20480,
+                    "y": 23040
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-250797d4-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 23040
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-250797d4-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 22016
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-250797d4-0-segment-0",
+                "route-250797d4-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-509f78a8-0"
+            ]
+          },
+          {
+            "id": "route-c67a698e-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d640722c",
+              "portId": "port-room-d640722c-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d9d49d11-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c67a698e-0-point-0",
+                  "position": {
+                    "x": 20480,
+                    "y": 23040
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c67a698e-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 23040
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c67a698e-0-point-2",
+                  "position": {
+                    "x": 20992,
+                    "y": 25088
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c67a698e-0-segment-0",
+                "route-c67a698e-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-7e335d14-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-fd883230-0",
+              "segmentId": "route-fd883230-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28d",
+              "portId": "port-room-f1cdd28d-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-7e335d14-0-point-0",
+                  "position": {
+                    "x": 20992,
+                    "y": 11776
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-7e335d14-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 12800
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-7e335d14-0-point-2",
+                  "position": {
+                    "x": 21504,
+                    "y": 12800
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-7e335d14-0-segment-0",
+                "route-7e335d14-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-fd883230-0"
+            ]
+          },
+          {
+            "id": "route-fd883230-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-7e335d14-0",
+              "segmentId": "route-7e335d14-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd2ab",
+              "portId": "port-room-f1cdd2ab-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-fd883230-0-point-0",
+                  "position": {
+                    "x": 20992,
+                    "y": 11776
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-fd883230-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-fd883230-0-point-2",
+                  "position": {
+                    "x": 21504,
+                    "y": 8704
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-fd883230-0-segment-0",
+                "route-fd883230-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-7e335d14-0"
+            ]
+          },
+          {
+            "id": "route-f2878fbf-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-04f5b79b-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-eb5db784-0",
+              "segmentId": "path-segment-route-eb5db784-0-reroute-e5abf62b-1",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-f2878fbf-0-point-0",
+                  "position": {
+                    "x": 20992,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-f2878fbf-0-point-1",
+                  "position": {
+                    "x": 20992,
+                    "y": 17920
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-f2878fbf-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-eb5db784-0"
+            ]
+          },
+          {
+            "id": "route-443e4197-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-04f5b79b-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-dfe41d66-0",
+              "segmentId": "route-dfe41d66-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-443e4197-0-point-0",
+                  "position": {
+                    "x": 20992,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-443e4197-0-point-1",
+                  "position": {
+                    "x": 25088,
+                    "y": 16896
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-443e4197-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-dfe41d66-0"
+            ]
+          },
+          {
+            "id": "route-aaba8897-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d9d49d11-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-430702c9-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-aaba8897-0-point-0",
+                  "position": {
+                    "x": 20992,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-aaba8897-0-point-1",
+                  "position": {
+                    "x": 24064,
+                    "y": 25088
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-aaba8897-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-107e6845-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd2ab",
+              "portId": "port-room-f1cdd2ab-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d92d317b-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-107e6845-0-point-0",
+                  "position": {
+                    "x": 21504,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-107e6845-0-point-1",
+                  "position": {
+                    "x": 22016,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-107e6845-0-point-2",
+                  "position": {
+                    "x": 22016,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-107e6845-0-segment-0",
+                "route-107e6845-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-107e6845-1",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd2ab",
+              "portId": "port-room-f1cdd2ab-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d92d317b-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-107e6845-1-point-0",
+                  "position": {
+                    "x": 21504,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-107e6845-1-point-1",
+                  "position": {
+                    "x": 22016,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-107e6845-1-point-2",
+                  "position": {
+                    "x": 22016,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-107e6845-1-segment-0",
+                "route-107e6845-1-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-d792a1dd-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d92d317b-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-c4a724ca-0",
+              "segmentId": "route-c4a724ca-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-d792a1dd-0-point-0",
+                  "position": {
+                    "x": 22016,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-d792a1dd-0-point-1",
+                  "position": {
+                    "x": 23040,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-d792a1dd-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-c4a724ca-0"
+            ]
+          },
+          {
+            "id": "route-6cbaeeb2-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407227",
+              "portId": "port-room-d6407227-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-430702c9-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-6cbaeeb2-0-point-0",
+                  "position": {
+                    "x": 23040,
+                    "y": 25600
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-6cbaeeb2-0-point-1",
+                  "position": {
+                    "x": 23040,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-6cbaeeb2-0-point-2",
+                  "position": {
+                    "x": 24064,
+                    "y": 25088
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-6cbaeeb2-0-segment-0",
+                "route-6cbaeeb2-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-c4a724ca-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-d792a1dd-0",
+              "segmentId": "route-d792a1dd-0-segment-0",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d97b8da5-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c4a724ca-0-point-0",
+                  "position": {
+                    "x": 23040,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c4a724ca-0-point-1",
+                  "position": {
+                    "x": 25088,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c4a724ca-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-d792a1dd-0"
+            ]
+          },
+          {
+            "id": "route-da4bcc00-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-430702c9-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-4e16fecc-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-da4bcc00-0-point-0",
+                  "position": {
+                    "x": 24064,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-da4bcc00-0-point-1",
+                  "position": {
+                    "x": 27136,
+                    "y": 25088
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-da4bcc00-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-1f075de8-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd293",
+              "portId": "port-room-f1cdd293-0"
+            },
+            "endAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d97b8da5-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-1f075de8-0-point-0",
+                  "position": {
+                    "x": 24576,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-1f075de8-0-point-1",
+                  "position": {
+                    "x": 25088,
+                    "y": 8704
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-1f075de8-0-point-2",
+                  "position": {
+                    "x": 25088,
+                    "y": 9728
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-1f075de8-0-segment-0",
+                "route-1f075de8-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-dfe41d66-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-443e4197-0",
+              "segmentId": "route-443e4197-0-segment-0",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28f",
+              "portId": "port-room-f1cdd28f-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-dfe41d66-0-point-0",
+                  "position": {
+                    "x": 25088,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-dfe41d66-0-point-1",
+                  "position": {
+                    "x": 26112,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-dfe41d66-0-point-2",
+                  "position": {
+                    "x": 26112,
+                    "y": 17408
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-dfe41d66-0-segment-0",
+                "route-dfe41d66-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-443e4197-0"
+            ]
+          },
+          {
+            "id": "route-c711ad40-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-d97b8da5-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-0b6006cb-0",
+              "segmentId": "route-0b6006cb-0-segment-0",
+              "offset": 0
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c711ad40-0-point-0",
+                  "position": {
+                    "x": 25088,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c711ad40-0-point-1",
+                  "position": {
+                    "x": 31232,
+                    "y": 9728
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c711ad40-0-point-2",
+                  "position": {
+                    "x": 31232,
+                    "y": 14848
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c711ad40-0-segment-0",
+                "route-c711ad40-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-0b6006cb-0"
+            ]
+          },
+          {
+            "id": "route-779597df-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28f",
+              "portId": "port-room-f1cdd28f-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d640722a",
+              "portId": "port-room-d640722a-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-779597df-0-point-0",
+                  "position": {
+                    "x": 26112,
+                    "y": 17408
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-779597df-0-point-1",
+                  "position": {
+                    "x": 26112,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-779597df-0-point-2",
+                  "position": {
+                    "x": 32256,
+                    "y": 16896
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-779597df-0-point-3",
+                  "position": {
+                    "x": 32256,
+                    "y": 17408
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-779597df-0-segment-0",
+                "route-779597df-0-segment-1",
+                "route-779597df-0-segment-2"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-89158091-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d6407228",
+              "portId": "port-room-d6407228-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-facefd7c-0",
+              "segmentId": "route-facefd7c-0-segment-0",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-89158091-0-point-0",
+                  "position": {
+                    "x": 26624,
+                    "y": 27136
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-89158091-0-point-1",
+                  "position": {
+                    "x": 27136,
+                    "y": 27136
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-89158091-0-point-2",
+                  "position": {
+                    "x": 27136,
+                    "y": 26112
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-89158091-0-segment-0",
+                "route-89158091-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-facefd7c-0"
+            ]
+          },
+          {
+            "id": "route-facefd7c-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-4e16fecc-0"
+            },
+            "endAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-89158091-0",
+              "segmentId": "route-89158091-0-segment-1",
+              "offset": 1
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-facefd7c-0-point-0",
+                  "position": {
+                    "x": 27136,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-facefd7c-0-point-1",
+                  "position": {
+                    "x": 27136,
+                    "y": 26112
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-facefd7c-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-89158091-0"
+            ]
+          },
+          {
+            "id": "route-bc32aa92-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "junction",
+              "junctionId": "junction-4e16fecc-0"
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28c",
+              "portId": "port-room-f1cdd28c-1"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-bc32aa92-0-point-0",
+                  "position": {
+                    "x": 27136,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-bc32aa92-0-point-1",
+                  "position": {
+                    "x": 31232,
+                    "y": 25088
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-bc32aa92-0-point-2",
+                  "position": {
+                    "x": 31232,
+                    "y": 23552
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-bc32aa92-0-segment-0",
+                "route-bc32aa92-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": []
+          },
+          {
+            "id": "route-0b6006cb-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-c711ad40-0",
+              "segmentId": "route-c711ad40-0-segment-1",
+              "offset": 1
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d640722a",
+              "portId": "port-room-d640722a-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-0b6006cb-0-point-0",
+                  "position": {
+                    "x": 31232,
+                    "y": 14848
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-0b6006cb-0-point-1",
+                  "position": {
+                    "x": 31232,
+                    "y": 15872
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-0b6006cb-0-point-2",
+                  "position": {
+                    "x": 32256,
+                    "y": 15872
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-0b6006cb-0-point-3",
+                  "position": {
+                    "x": 32256,
+                    "y": 17408
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-0b6006cb-0-segment-0",
+                "route-0b6006cb-0-segment-1",
+                "route-0b6006cb-0-segment-2"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-c711ad40-0"
+            ]
+          },
+          {
+            "id": "route-77eea069-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-c5a0b8c7-0",
+              "segmentId": "route-c5a0b8c7-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-f1cdd28c",
+              "portId": "port-room-f1cdd28c-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-77eea069-0-point-0",
+                  "position": {
+                    "x": 31232,
+                    "y": 17920
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-77eea069-0-point-1",
+                  "position": {
+                    "x": 31232,
+                    "y": 20480
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-77eea069-0-segment-0"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-c5a0b8c7-0"
+            ]
+          },
+          {
+            "id": "route-c5a0b8c7-0",
+            "kind": "corridor",
+            "layerId": "generated-deck-0-f5954abc:layer:routes",
+            "width": 1024,
+            "clearance": 0,
+            "startAnchor": {
+              "kind": "corridorPoint",
+              "corridorId": "route-77eea069-0",
+              "segmentId": "route-77eea069-0-segment-0",
+              "offset": 0
+            },
+            "endAnchor": {
+              "kind": "roomPort",
+              "roomId": "room-d640722a",
+              "portId": "port-room-d640722a-0"
+            },
+            "path": {
+              "kind": "orthogonal",
+              "points": [
+                {
+                  "id": "route-c5a0b8c7-0-point-0",
+                  "position": {
+                    "x": 31232,
+                    "y": 17920
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c5a0b8c7-0-point-1",
+                  "position": {
+                    "x": 32256,
+                    "y": 17920
+                  },
+                  "locked": false
+                },
+                {
+                  "id": "route-c5a0b8c7-0-point-2",
+                  "position": {
+                    "x": 32256,
+                    "y": 17408
+                  },
+                  "locked": false
+                }
+              ],
+              "segmentIds": [
+                "route-c5a0b8c7-0-segment-0",
+                "route-c5a0b8c7-0-segment-1"
+              ]
+            },
+            "linkedRouteIds": [
+              "route-77eea069-0"
+            ]
+          }
+        ],
+        "junctions": [
+          {
+            "id": "junction-5931f480-0",
+            "kind": "T",
+            "position": {
+              "x": 18944,
+              "y": 9728
+            },
+            "routeIds": [
+              "route-3a0ddd15-0",
+              "route-92140876-0",
+              "route-a6eb60c6-0"
+            ]
+          },
+          {
+            "id": "junction-d92d317b-0",
+            "kind": "T",
+            "position": {
+              "x": 22016,
+              "y": 9728
+            },
+            "routeIds": [
+              "route-107e6845-0",
+              "route-107e6845-1",
+              "route-d792a1dd-0"
+            ]
+          },
+          {
+            "id": "junction-d97b8da5-0",
+            "kind": "T",
+            "position": {
+              "x": 25088,
+              "y": 9728
+            },
+            "routeIds": [
+              "route-1f075de8-0",
+              "route-c4a724ca-0",
+              "route-c711ad40-0"
+            ]
+          },
+          {
+            "id": "junction-7a9bbf49-0",
+            "kind": "T",
+            "position": {
+              "x": 12800,
+              "y": 16896
+            },
+            "routeIds": [
+              "route-3c84c965-0",
+              "route-7db448b8-0",
+              "route-c29ee416-0"
+            ]
+          },
+          {
+            "id": "junction-04f5b79b-0",
+            "kind": "X",
+            "position": {
+              "x": 20992,
+              "y": 16896
+            },
+            "routeIds": [
+              "route-31dcc79f-0",
+              "route-443e4197-0",
+              "route-d1450bd0-0",
+              "route-f2878fbf-0"
+            ]
+          },
+          {
+            "id": "junction-d9d49d11-0",
+            "kind": "T",
+            "position": {
+              "x": 20992,
+              "y": 25088
+            },
+            "routeIds": [
+              "route-a0158984-0",
+              "route-aaba8897-0",
+              "route-c67a698e-0"
+            ]
+          },
+          {
+            "id": "junction-430702c9-0",
+            "kind": "T",
+            "position": {
+              "x": 24064,
+              "y": 25088
+            },
+            "routeIds": [
+              "route-6cbaeeb2-0",
+              "route-aaba8897-0",
+              "route-da4bcc00-0"
+            ]
+          },
+          {
+            "id": "junction-4e16fecc-0",
+            "kind": "T",
+            "position": {
+              "x": 27136,
+              "y": 25088
+            },
+            "routeIds": [
+              "route-bc32aa92-0",
+              "route-da4bcc00-0",
+              "route-facefd7c-0"
+            ]
+          },
+          {
+            "id": "junction-994da0da-0",
+            "kind": "T",
+            "position": {
+              "x": 18944,
+              "y": 26112
+            },
+            "routeIds": [
+              "route-a0158984-0",
+              "route-df11a144-0",
+              "route-f53467df-0"
+            ]
+          }
+        ],
+        "pressure": {
+          "version": 1,
+          "outsideCompartmentId": "pressure:vacuum",
+          "externalEnvironment": "unknown",
+          "compartments": [
+            {
+              "id": "pressure:airlock:room-d640722a",
+              "label": "Airlock chamber",
+              "kind": "airlock",
+              "nominalState": "cycling",
+              "roomIds": [
+                "room-d640722a"
+              ]
+            },
+            {
+              "id": "pressure:airlock:room-f1cdd28e",
+              "label": "Airlock chamber",
+              "kind": "airlock",
+              "nominalState": "cycling",
+              "roomIds": [
+                "room-f1cdd28e"
+              ]
+            },
+            {
+              "id": "pressure:airlock:room-f1cdd290",
+              "label": "Airlock chamber",
+              "kind": "airlock",
+              "nominalState": "cycling",
+              "roomIds": [
+                "room-f1cdd290"
+              ]
+            },
+            {
+              "id": "pressure:facility-main",
+              "label": "Main pressurized facility",
+              "kind": "pressurized",
+              "nominalState": "pressurized",
+              "roomIds": [
+                "room-d6407223",
+                "room-d6407224",
+                "room-d6407225",
+                "room-d6407226",
+                "room-d6407227",
+                "room-d6407228",
+                "room-d6407229",
+                "room-d640722b",
+                "room-d640722c",
+                "room-f1cdd28c",
+                "room-f1cdd28d",
+                "room-f1cdd28f",
+                "room-f1cdd291",
+                "room-f1cdd292",
+                "room-f1cdd293",
+                "room-f1cdd294",
+                "room-f1cdd295",
+                "room-f1cdd2ab"
+              ]
+            },
+            {
+              "id": "pressure:vacuum",
+              "label": "Exterior environment",
+              "kind": "exterior",
+              "nominalState": "unknown",
+              "roomIds": []
+            }
+          ],
+          "exteriorHatchDoorIds": [
+            "hatch-room-d640722a-exterior",
+            "hatch-room-f1cdd28e-exterior",
+            "hatch-room-f1cdd290-exterior"
+          ],
+          "interlockGroups": [
+            {
+              "id": "interlock:room-d640722a",
+              "chamberRoomId": "room-d640722a",
+              "innerDoorIds": [
+                "door-port-room-d640722a-0"
+              ],
+              "outerDoorId": "hatch-room-d640722a-exterior"
+            },
+            {
+              "id": "interlock:room-f1cdd28e",
+              "chamberRoomId": "room-f1cdd28e",
+              "innerDoorIds": [
+                "door-port-room-f1cdd28e-0"
+              ],
+              "outerDoorId": "hatch-room-f1cdd28e-exterior"
+            },
+            {
+              "id": "interlock:room-f1cdd290",
+              "chamberRoomId": "room-f1cdd290",
+              "innerDoorIds": [
+                "door-port-room-f1cdd290-0"
+              ],
+              "outerDoorId": "hatch-room-f1cdd290-exterior"
+            }
+          ]
+        },
+        "layers": [
+          {
+            "id": "generated-deck-0-f5954abc:layer:background",
+            "role": "background",
+            "name": "Background",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 1,
+            "elements": [
+              {
+                "kind": "envelope",
+                "id": "envelope-generated-deck-0-f5954abc"
+              },
+              {
+                "kind": "structuralVoid",
+                "id": "void-21c41cfb-0"
+              },
+              {
+                "kind": "structuralVoid",
+                "id": "void-8897bb23-0"
+              },
+              {
+                "kind": "structuralVoid",
+                "id": "void-c5001837-0"
+              },
+              {
+                "kind": "zone",
+                "id": "zone-42b75eb7-0"
+              },
+              {
+                "kind": "zone",
+                "id": "zone-999a944d-0"
+              },
+              {
+                "kind": "zone",
+                "id": "zone-f66ee813-0"
+              }
+            ]
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:routes",
+            "role": "routes",
+            "name": "Corridors",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 2,
+            "elements": [
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407223-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407223-1"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407224-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407225-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407226-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407227-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407228-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407229-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d6407229-1"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d640722a-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d640722b-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-d640722c-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd28c-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd28c-1"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd28d-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd28e-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd28f-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd290-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd291-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd292-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd293-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd294-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd295-0"
+              },
+              {
+                "kind": "door",
+                "id": "door-port-room-f1cdd2ab-0"
+              },
+              {
+                "kind": "door",
+                "id": "hatch-room-d640722a-exterior"
+              },
+              {
+                "kind": "door",
+                "id": "hatch-room-f1cdd28e-exterior"
+              },
+              {
+                "kind": "door",
+                "id": "hatch-room-f1cdd290-exterior"
+              },
+              {
+                "kind": "route",
+                "id": "route-0b6006cb-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-107e6845-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-107e6845-1"
+              },
+              {
+                "kind": "route",
+                "id": "route-1f075de8-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-250797d4-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-2a2fb280-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-3128c9c7-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-31dcc79f-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-3a0ddd15-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-3c84c965-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-443e4197-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-509f78a8-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-58178d70-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-6631efd9-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-6cbaeeb2-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-6f4ea9fd-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-779597df-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-77eea069-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-7db448b8-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-7e335d14-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-89158091-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-92140876-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-a0158984-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-a6eb60c6-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-aaba8897-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-bbe433b0-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-bc32aa92-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c29ee416-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c4a724ca-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c5a0b8c7-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c5b1dd1a-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c67a698e-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-c711ad40-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-cad819e2-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-d1450bd0-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-d792a1dd-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-da4bcc00-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-df11a144-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-dfe41d66-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-eb5db784-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-f0f3dcc7-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-f2878fbf-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-f53467df-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-f9c523a1-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-facefd7c-0"
+              },
+              {
+                "kind": "route",
+                "id": "route-fd883230-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-04f5b79b-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-430702c9-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-4e16fecc-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-5931f480-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-7a9bbf49-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-994da0da-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-d92d317b-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-d97b8da5-0"
+              },
+              {
+                "kind": "junction",
+                "id": "junction-d9d49d11-0"
+              }
+            ]
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:rooms",
+            "role": "rooms",
+            "name": "Rooms",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 3,
+            "elements": [
+              {
+                "kind": "room",
+                "id": "room-d6407223"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407224"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407225"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407226"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407227"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407228"
+              },
+              {
+                "kind": "room",
+                "id": "room-d6407229"
+              },
+              {
+                "kind": "room",
+                "id": "room-d640722a"
+              },
+              {
+                "kind": "room",
+                "id": "room-d640722b"
+              },
+              {
+                "kind": "room",
+                "id": "room-d640722c"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd28c"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd28d"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd28e"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd28f"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd290"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd291"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd292"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd293"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd294"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd295"
+              },
+              {
+                "kind": "room",
+                "id": "room-f1cdd2ab"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407223-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407223-1"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407224-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407225-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407226-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407227-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407228-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407229-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d6407229-1"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d640722a-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d640722a-exterior-hatch"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d640722b-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-d640722c-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28c-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28c-1"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28d-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28e-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28e-exterior-hatch"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd28f-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd290-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd290-exterior-hatch"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd291-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd292-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd293-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd294-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd295-0"
+              },
+              {
+                "kind": "port",
+                "id": "port-room-f1cdd2ab-0"
+              }
+            ]
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:props",
+            "role": "props",
+            "name": "Props / Icons",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 4,
+            "elements": []
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:labels",
+            "role": "labels",
+            "name": "Labels",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 5,
+            "elements": []
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:notes",
+            "role": "notes",
+            "name": "GM Notes",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 7,
+            "elements": []
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:networks",
+            "role": "networks",
+            "name": "Networks",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 8,
+            "elements": []
+          },
+          {
+            "id": "generated-deck-0-f5954abc:layer:overlays",
+            "role": "overlays",
+            "name": "Overlays",
+            "visible": true,
+            "locked": false,
+            "opacity": 1,
+            "order": 9,
+            "elements": []
+          },
+          {
+            "id": "6585f843-a27b-40fd-a33c-300c1fed0032",
+            "role": "label",
+            "name": "Терминалы и связь",
+            "visible": true,
+            "locked": false,
+            "opacity": 0.45,
+            "order": 6,
+            "elements": []
+          }
+        ]
+      }
+    ],
+    "locks": [],
+    "provenance": {
+      "source": "map-json-v2",
+      "sourceVersion": "2.0.0",
+      "seed": "PROTOTYPE-OUTPOST-20260927::187cfb1",
+      "subtype": "research",
+      "sizeTier": "md",
+      "generatedAt": "2026-09-27T16:07:04.982Z",
+      "stages": [
+        {
+          "name": "generated-map-import",
+          "version": "2"
+        }
+      ]
+    }
+  },
+  "annotations": [
+    {
+      "id": "2c2dbfdc-73c0-44ce-bffc-dfacff47be9b",
+      "deckId": "generated-deck-0-f5954abc",
+      "layerId": "6585f843-a27b-40fd-a33c-300c1fed0032",
+      "text": "Ремонтный терминал\nПитание отключено",
+      "position": {
+        "x": -17408,
+        "y": 13312
+      },
+      "width": 8192,
+      "fontSize": 384,
+      "visibility": "player",
+      "roomId": "room-d6407223"
+    },
+    {
+      "id": "09c710af-9c1f-44d7-bd46-6ae503e9d382",
+      "deckId": "generated-deck-0-f5954abc",
+      "layerId": "generated-deck-0-f5954abc:layer:notes",
+      "text": "ГМ: сигнал заражения\nЛожный ответ терминала — улика",
+      "position": {
+        "x": -1024,
+        "y": 28672
+      },
+      "width": 10240,
+      "fontSize": 768,
+      "visibility": "gm"
+    }
+  ],
+  "roomNotes": [
+    {
+      "deckId": "generated-deck-0-f5954abc",
+      "roomId": "room-d6407223",
+      "purpose": "TEST_GM_ROOM_SECRET: управление станцией",
+      "hazardTags": [
+        "vacuum",
+        "radiation"
+      ],
+      "loot": "",
+      "clue": "TEST_GM_CLUE_SECRET",
+      "encounter": "",
+      "notes": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Капитан скрывает заражение."
+              },
+              {
+                "type": "hardBreak"
+              },
+              {
+                "type": "text",
+                "text": "Сигнал идёт из лаборатории."
+              }
+            ]
+          }
+        ]
+      },
+      "visibleToPlayer": false
+    },
+    {
+      "deckId": "generated-deck-0-f5954abc",
+      "roomId": "room-d6407226",
+      "purpose": "Публичная лаборатория — анализ образцов",
+      "hazardTags": [],
+      "loot": "",
+      "clue": "На терминале сохранился маршрут экспедиции",
+      "encounter": "",
+      "notes": {
+        "type": "doc",
+        "content": [
+          {
+            "type": "paragraph",
+            "content": [
+              {
+                "type": "text",
+                "text": "Терминал отвечает с задержкой.",
+                "marks": [
+                  {
+                    "type": "bold"
+                  }
+                ]
+              },
+              {
+                "type": "noteIcon",
+                "attrs": {
+                  "name": "clue"
+                }
+              },
+              {
+                "type": "roomReference",
+                "attrs": {
+                  "deckId": "generated-deck-0-f5954abc",
+                  "roomId": "room-d6407226"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "visibleToPlayer": true
+    }
+  ],
+  "notebook": {
+    "gm": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "TEST_GM_NOTEBOOK_SECRET — заражение станции"
+            }
+          ]
+        },
+        {
+          "type": "orderedList",
+          "attrs": {
+            "start": 1
+          },
+          "content": [
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Проверить реактор"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "listItem",
+              "content": [
+                {
+                  "type": "paragraph",
+                  "content": [
+                    {
+                      "type": "text",
+                      "text": "Проверить шлюзы"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    },
+    "player": {
+      "type": "doc",
+      "content": [
+        {
+          "type": "heading",
+          "attrs": {
+            "level": 2
+          },
+          "content": [
+            {
+              "type": "text",
+              "text": "Брифинг экспедиции"
+            }
+          ]
+        },
+        {
+          "type": "paragraph",
+          "content": [
+            {
+              "type": "text",
+              "text": "Найти лабораторию и восстановить связь."
+            },
+            {
+              "type": "noteIcon",
+              "attrs": {
+                "name": "loot"
+              }
+            },
+            {
+              "type": "roomReference",
+              "attrs": {
+                "deckId": "generated-deck-0-f5954abc",
+                "roomId": "room-d6407226"
+              }
+            }
+          ]
+        },
+        {
+          "type": "paragraph"
+        }
+      ]
+    }
+  }
+}

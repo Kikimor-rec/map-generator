@@ -525,7 +525,8 @@ describe('canonical editor store', () => {
     const store = createEditorStore()
     store.getState().bootstrapDocument(document())
     for (let index = 0; index < 51; index++) {
-      expect(store.getState().executeTransaction(move('room-b', 1)).status).toBe('ready')
+      const delta = index % 2 === 0 ? 1 : -1
+      expect(store.getState().executeTransaction(move('room-b', delta)).status).toBe('ready')
     }
 
     expect(store.getState().history).toHaveLength(50)

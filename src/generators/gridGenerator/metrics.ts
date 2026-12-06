@@ -2,10 +2,25 @@
  * Connectivity and corridor quality metrics for grid-generated maps.
  */
 
-import type { LayoutConnector, Junction, TTRPGMetrics } from '../types'
+import type {
+  DeckPressureTopology,
+  GenerationRequest,
+  LayoutConnector,
+  Junction,
+  TTRPGMetrics,
+} from '../types'
 import { TileType, type GridCanvas, type Point, type RoomPlacement, type Tile } from './types'
 import { DIRECTIONS_4, getTile } from './canvas'
-import { buildCorridorGraph, corridorNeighborCount, isCorridorLike } from './corridorGraph'
+import {
+  buildCorridorGraph,
+  corridorNeighborCount,
+  isCorridorLike,
+  type CorridorGraph,
+} from './corridorGraph'
+import { validateMapAesthetics } from './aestheticValidator'
+import { validateFacilityStructure } from './facilityValidator'
+import { validateTTRPGPlayability } from './playabilityValidator'
+import { validatePressureTopology } from './pressureValidator'
 
 export interface ConnectivityAnalysis {
   reachableRoomIds: Set<string>
@@ -25,7 +40,7 @@ export function isConnectivityPassable(tile: Tile | undefined): boolean {
 
 export function analyzeConnectivity(
   canvas: GridCanvas,
-  placements: RoomPlacement[]
+  placements: readonly RoomPlacement[]
 ): ConnectivityAnalysis {
   if (placements.length === 0) {
     return { reachableRoomIds: new Set(), isolatedRoomIds: [], connectedRoomPercent: 100 }
@@ -73,12 +88,13 @@ export function analyzeConnectivity(
 
 export function calculateGridMetrics(
   canvas: GridCanvas,
-  placements: RoomPlacement[],
-  connectors: LayoutConnector[],
-  junctions: Junction[]
+  placements: readonly RoomPlacement[],
+  connectors: readonly Pick<LayoutConnector, 'path'>[],
+  junctions: readonly Junction[],
+  corridorGraph?: CorridorGraph,
 ): Partial<TTRPGMetrics> {
   const connectivity = analyzeConnectivity(canvas, placements)
-  const graph = buildCorridorGraph(canvas)
+  const graph = corridorGraph ?? buildCorridorGraph(canvas)
 
   const corridorNodes = graph.nodes.filter(node => node.degree > 0)
   const deadEnds = corridorNodes.filter(node => node.degree === 1).length
@@ -99,6 +115,94 @@ export function calculateGridMetrics(
   }
 }
 
+export function calculateGridMaterializationMetrics(
+  canvas: GridCanvas,
+  placements: readonly RoomPlacement[],
+  graph: CorridorGraph,
+  pressureTopology: DeckPressureTopology,
+  request: Readonly<GenerationRequest>,
+  entryRoomIds?:readonly string[],
+): TTRPGMetrics {
+  const connectors = graph.edges.map(edge => ({ path: edge.path }))
+  const gridMetrics = calculateGridMetrics(
+    canvas,
+    placements,
+    connectors,
+    graph.junctions,
+    graph,
+  )
+  const playability = validateTTRPGPlayability(canvas, placements as RoomPlacement[], {
+    requestedLoopiness: request.loopiness ?? 0.5,
+    ...(entryRoomIds?{entryRoomIds:[...entryRoomIds]}:{}),
+  })
+  const aesthetics = validateMapAesthetics(canvas, placements as RoomPlacement[])
+  const facility = validateFacilityStructure(canvas)
+  const pressure = validatePressureTopology(
+    canvas,
+    placements as RoomPlacement[],
+    pressureTopology,
+  )
+
+  return {
+    totalRooms: placements.length,
+    totalConnectors: connectors.length,
+    estimatedCombatEncounters: Math.floor(placements.length / 6),
+    estimatedExplorationMinutes: placements.length * 4,
+    keyLocations: placements.filter(room => room.program.importance === 'primary').length,
+    hiddenAreas: placements.filter(room => room.program.accessLevel >= 3).length,
+    ...gridMetrics,
+    playabilityStatus: playability.status,
+    connectedRoomPercent: playability.metrics.connectedRoomPercent,
+    isolatedRooms: playability.metrics.isolatedRoomCount,
+    deadEndRatio: playability.metrics.corridorDeadEndRatio,
+    corridorDeadEndCount: playability.metrics.corridorDeadEndCount,
+    junctionCount: playability.metrics.junctionCount,
+    maxJunctionDegree: playability.metrics.maxJunctionDegree,
+    criticalReachability: playability.metrics.criticalRoomReachabilityPercent,
+    reachableRoomPairPercent: playability.metrics.reachableRoomPairPercent,
+    alternateRoutePairPercent: playability.metrics.alternateRoutePairPercent,
+    alternateRoutePairCandidateCount: playability.metrics.alternateRoutePairCandidateCount,
+    entryBasis: playability.entryBasis,
+    circulationCycleRank: playability.metrics.circulationCycleRank,
+    averageRoomRouteDistance: playability.metrics.averageRoomRouteDistance,
+    longestRoomRouteDistance: playability.metrics.longestRoomRoute?.distance ?? null,
+    criticalRoomPairPathDistance: playability.metrics.criticalRoomPairPath?.distance ?? null,
+    averageEntryToCriticalDistance: playability.metrics.averageEntryToCriticalDistance,
+    zoneTransitionCount: playability.metrics.zoneTransitionCount,
+    playabilityViolationCodes: playability.violations.map(issue => issue.code),
+    throughRoomCount: placements.filter(room => room.circulationRole === 'through').length,
+    circulationHubRoomCount: placements.filter(room => room.circulationRole === 'hub').length,
+    aestheticStatus: aesthetics.status,
+    aestheticViolationCodes: aesthetics.violations.map(issue => issue.code),
+    hullUtilizationPercent: aesthetics.metrics.hullUtilizationPercent,
+    corridorTurnRatio: aesthetics.metrics.corridorTurnRatio,
+    clusteredJunctionPairs: aesthetics.metrics.clusteredJunctionPairCount,
+    ambiguousDoorCount: aesthetics.metrics.ambiguousDoorCount,
+    doorMetadataMismatchCount: aesthetics.metrics.doorMetadataMismatchCount,
+    facilityStructureStatus: facility.status,
+    facilityStructureViolationCodes: facility.violations.map(issue => issue.code),
+    hullComponentCount: facility.metrics.hullComponentCount,
+    structuralVoidCount: facility.metrics.structuralVoidCount,
+    structuralVoidCollisionCount: facility.metrics.structuralVoidCollisionCount,
+    hullAspectRatio: facility.metrics.hullAspectRatio,
+    hullSymmetryPercent: facility.metrics.hullSymmetryPercent,
+    silhouetteFitScore: facility.metrics.silhouetteFitScore,
+    pressureStatus: pressure.status,
+    pressureViolationCodes: pressure.violations.map(issue => issue.code),
+    airlockRoomCount: pressure.metrics.airlockRoomCount,
+    validAirlockRoomCount: pressure.metrics.validAirlockRoomCount,
+    exteriorAirlockRoomCount: pressure.metrics.exteriorAirlockRoomCount,
+    internalAirlockRoomCount: pressure.metrics.internalAirlockRoomCount,
+    pressureBoundaryDoorCount: pressure.metrics.pressureBoundaryDoorCount,
+    invalidPressureDoorCount: pressure.metrics.invalidPressureDoorCount,
+    exteriorHatchCount: pressure.metrics.exteriorHatchCount,
+    unresolvedExteriorHatchCount: pressure.metrics.unresolvedExteriorHatchCount,
+    pressureCompartmentCount: pressure.metrics.pressureCompartmentCount,
+    interlockGroupCount: pressure.metrics.interlockGroupCount,
+    invalidInterlockGroupCount: pressure.metrics.invalidInterlockGroupCount,
+  }
+}
+
 export function countCorridorDeadEnds(canvas: GridCanvas): number {
   let count = 0
   for (let y = 0; y < canvas.height; y++) {
@@ -111,7 +215,7 @@ export function countCorridorDeadEnds(canvas: GridCanvas): number {
   return count
 }
 
-function averageTurns(connectors: LayoutConnector[]): number {
+function averageTurns(connectors: readonly Pick<LayoutConnector, 'path'>[]): number {
   if (connectors.length === 0) return 0
   const turns = connectors.map(connector => {
     let count = 0
@@ -130,7 +234,10 @@ function averageTurns(connectors: LayoutConnector[]): number {
   return turns.reduce((sum, value) => sum + value, 0) / connectors.length
 }
 
-function criticalReachability(reachableRoomIds: Set<string>, placements: RoomPlacement[]): number {
+function criticalReachability(
+  reachableRoomIds: Set<string>,
+  placements: readonly RoomPlacement[],
+): number {
   const critical = placements.filter(p => p.program.importance === 'primary')
   if (critical.length === 0) return 100
   const reachable = critical.filter(p => reachableRoomIds.has(p.roomId)).length

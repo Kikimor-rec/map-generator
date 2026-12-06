@@ -3,11 +3,15 @@ import { createRNG } from '../../rng'
 import { createCanvas } from '../canvas'
 import { getTileConnectorIds } from '../corridorGraph'
 import { carveHull, getDefaultHullConfig } from '../hull'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { TileType, type GridCanvas, type Point } from '../types'
 
 const SIZE_TIERS = ['xs', 'sm', 'md', 'lg', 'xl'] as const
 const SEED = 'ship-circulation-acceptance'
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function pointsForConnector(canvas: GridCanvas, connectorId: string): Point[] {
   const points: Point[] = []

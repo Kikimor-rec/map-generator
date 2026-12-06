@@ -1,8 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import type { ProgrammedRoom, SeededRNG } from '../../types'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import type { Rect, RoomPlacement } from '../types'
 import { canInterruptBackbone, planRoomCirculation } from '../roomCirculation'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function room(overrides: Partial<ProgrammedRoom> = {}): ProgrammedRoom {
   return {
@@ -105,7 +110,7 @@ describe('generated through rooms', () => {
         sizeTier: 'md',
         loopiness: 0.65,
       })
-      expect(result.success).toBe(true)
+      expect(result.success, result.error).toBe(true)
 
       const placements = result.placements ?? []
       const generatedThrough = placements.filter(
@@ -185,7 +190,7 @@ describe('generated through rooms', () => {
       )).size).toBeGreaterThanOrEqual(2)
       expect(result.map?.decks[0].rooms.find(
         room => room.id === placement.roomId
-      )?.interruptsBackbone).toBe(true)
+      )?.circulationRole).toBe('through')
     }
   })
 })

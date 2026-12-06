@@ -1,14 +1,299 @@
 import { describe, expect, it } from 'vitest'
 
+import { createMapDocumentV2, migrateMapDocumentV2ToV3 } from '../../../domain'
+import type { AcceptedGeneratedMapV2 } from '../../../persistence/generatedMapV2Acceptance'
+import { createBlankCanonicalDocument } from '../../../store/editorDocumentController'
+import { prepareEditorTransaction } from '../../../domain/editorCommands'
+import { formatGeneratedVerticalTag, GENERATED_VERTICAL_FEATURE } from '../../../generators/generatedVerticalTags'
+
 import {
   aggregateGalleryAttempts,
+  buildAcceptedGenerationPreview,
   buildGalleryProject,
   buildGenerationWorkerRequest,
   formatGallerySelectionSummary,
   fitViewportForEditorData,
   getGenerationProfileOptions,
   getGenerationProfilePresentation,
+  createGenerationRunStateMachine,
+  runAuthorizedGenerationApply,
+  dispatchGenerationPanelEvent,
+  parseCurrentGenerationWorkerResponse,
+  type AcceptedGenerationPreview,
+  type GenerationRunEvent,
 } from '../generationPanelModel'
+
+function makePreview(label: string): AcceptedGenerationPreview {
+  return Object.freeze({
+    payload: Object.freeze({ label }) as never,
+    document: Object.freeze({ label }) as never,
+    applyDocument: Object.freeze({ label }) as never,
+  })
+}
+
+function minimalAcceptedMap(): AcceptedGeneratedMapV2 {
+  const applyDocument = createMapDocumentV2({
+    id: 'accepted-document',
+    archetype: 'ship',
+    provenance: { source: 'test', sourceVersion: '2', stages: [] },
+    decks: [{
+      id: 'accepted-deck',
+      name: 'Accepted Deck',
+      level: 0,
+      facilityEnvelope: {
+        id: 'accepted-envelope',
+        archetype: 'ship',
+        geometry: {
+          polygons: [{
+            outer: [{ x: 0, y: 0 }, { x: 256, y: 0 }, { x: 256, y: 256 }, { x: 0, y: 256 }],
+          }],
+        },
+      },
+      rooms: [],
+      layers: [{
+        id: 'accepted-layer',
+        role: 'architecture',
+        name: 'Architecture',
+        visible: true,
+        locked: false,
+        opacity: 1,
+        order: 0,
+        elements: [{ kind: 'envelope', id: 'accepted-envelope' }],
+      }],
+    }],
+  })
+  return {
+    payload: Object.freeze({ version: '2.0.0', meta: { tags: [] }, decks: [] }) as never,
+    document: migrateMapDocumentV2ToV3(applyDocument),
+  }
+}
+
+function verticalAcceptedMap(): AcceptedGeneratedMapV2 {
+  let document = createBlankCanonicalDocument('vertical-accepted')
+  const addDeck = prepareEditorTransaction(document, { commands: [{ type: 'CreateDeck', deckId: document.decks[0].id, newDeckId: 'vertical-deck-1', name: 'Upper', level: -1 }] })
+  if (addDeck.status !== 'ready') throw new Error(addDeck.message)
+  document = addDeck.candidate
+  for (const deck of document.decks) {
+    const added = prepareEditorTransaction(document, { commands: [{ type: 'CreateRoom', deckId: deck.id, roomId: `vertical-landing-${deck.id}`, name: 'Landing', roomType: 'generic', geometry: { kind: 'rect', x: 1024, y: 1024, width: 4096, height: 4096 } }] })
+    if (added.status !== 'ready') throw new Error(added.message)
+    document = added.candidate
+  }
+  const tag = formatGeneratedVerticalTag({ shaftId: 'main', kind: 'lift', access: 'public', visibility: 'player' })
+  return {
+    payload: {
+      meta: { tags: [GENERATED_VERTICAL_FEATURE] },
+      decks: document.decks.map(deck => ({
+        id: deck.id,
+        rooms: deck.rooms.map(room => ({ id: room.id, geometry: room.geometry, tags: room.id.startsWith('vertical-landing-') ? [tag] : [] })),
+      })),
+    } as never,
+    document: migrateMapDocumentV2ToV3(document),
+  }
+}
+
+function expectDeepFrozen(value: unknown): void {
+  if (value === null || typeof value !== 'object') return
+  expect(Object.isFrozen(value)).toBe(true)
+  for (const child of Object.values(value)) expectDeepFrozen(child)
+}
+
+describe('accepted generation preview', () => {
+  it('retains the accepted pair and constructs one deeply frozen apply document', () => {
+    const accepted = minimalAcceptedMap()
+    const preview = buildAcceptedGenerationPreview(accepted)
+
+    expect(preview.payload).toBe(accepted.payload)
+    expect(preview.document).toBe(accepted.document)
+    expect(preview.applyDocument.schemaVersion).toBe(2)
+    expect(preview.applyDocument.id).toBe(accepted.document.id)
+    expectDeepFrozen(preview.applyDocument)
+  })
+
+  it('reifies marked generated vertical landings before Apply', () => {
+    const preview = buildAcceptedGenerationPreview(verticalAcceptedMap())
+    expect(preview.applyDocument.verticalConnections).toHaveLength(1)
+    expect(preview.applyDocument.verticalConnections![0].stops).toHaveLength(2)
+  })
+})
+
+describe('generation run state machine', () => {
+  it('starts from one immutable idle snapshot', () => {
+    const machine = createGenerationRunStateMachine()
+    expect(machine.snapshot()).toEqual({
+      epoch: 0,
+      active: null,
+      phase: 'idle',
+      preview: null,
+      gallery: [],
+      error: null,
+      progress: 0,
+    })
+    expectDeepFrozen(machine.snapshot())
+    expect(machine.isCurrent(0)).toBe(true)
+  })
+
+  it.each([
+    [{ type: 'PROGRESS', epoch: 0, value: 30 }, 'idle'],
+    [{ type: 'BEGIN_ACCEPTANCE', epoch: 0 }, 'idle'],
+    [{ type: 'ACCEPTED_PREVIEW', epoch: 0, preview: makePreview('ignored') }, 'idle'],
+    [{ type: 'ACCEPTED_GALLERY', epoch: 0, previews: [makePreview('ignored')] }, 'idle'],
+    [{ type: 'RUN_FAILED', epoch: 0, message: 'ignored' }, 'idle'],
+    [{ type: 'BEGIN_APPLY', accepted: makePreview('ignored') }, 'idle'],
+    [{ type: 'APPLY_FAILED', message: 'ignored' }, 'idle'],
+    [{ type: 'APPLY_SUCCEEDED' }, 'idle'],
+  ] as const)('treats invalid initial %s as a no-op', (event, phase) => {
+    const machine = createGenerationRunStateMachine()
+    const before = machine.snapshot()
+    expect(machine.dispatch(event as GenerationRunEvent)).toEqual([])
+    expect(machine.snapshot()).toBe(before)
+    expect(machine.snapshot().phase).toBe(phase)
+  })
+
+  it('tables worker progress, acceptance, preview commit, apply failure, and apply success', () => {
+    const machine = createGenerationRunStateMachine()
+    const preview = makePreview('worker')
+
+    expect(machine.dispatch({ type: 'START_WORKER', requestId: 'worker-1' })).toEqual([
+      { type: 'TERMINATE_WORKER' },
+      { type: 'CLEAR_INCOMPATIBLE_STATE' },
+    ])
+    expect(machine.snapshot()).toMatchObject({
+      epoch: 1,
+      active: { mode: 'worker', requestId: 'worker-1' },
+      phase: 'generating',
+      progress: 0,
+    })
+    expect(machine.dispatch({ type: 'PROGRESS', epoch: 1, value: 45 })).toEqual([])
+    expect(machine.snapshot().progress).toBe(45)
+    expect(machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })).toEqual([])
+    expect(machine.snapshot().phase).toBe('accepting')
+    expect(machine.dispatch({ type: 'ACCEPTED_PREVIEW', epoch: 1, preview })).toEqual([
+      { type: 'COMMIT_PREVIEW' },
+    ])
+    expect(machine.snapshot()).toMatchObject({ active: null, phase: 'ready', preview, error: null })
+    expect(machine.dispatch({ type: 'BEGIN_APPLY', accepted: preview })).toEqual([
+      { type: 'AUTHORIZE_APPLY' },
+    ])
+    expect(machine.snapshot().phase).toBe('applying')
+    expect(machine.dispatch({ type: 'APPLY_FAILED', message: 'locked' })).toEqual([])
+    expect(machine.snapshot()).toMatchObject({ phase: 'error', preview, error: 'locked' })
+    expect(machine.dispatch({ type: 'BEGIN_APPLY', accepted: preview })).toEqual([
+      { type: 'AUTHORIZE_APPLY' },
+    ])
+    expect(machine.dispatch({ type: 'APPLY_SUCCEEDED' })).toEqual([{ type: 'COMMIT_APPLY' }])
+    expect(machine.snapshot()).toMatchObject({ phase: 'ready', preview: null, gallery: [], error: null })
+  })
+
+  it('commits gallery acceptance and clears it before a same-mode rerun failure', () => {
+    const machine = createGenerationRunStateMachine()
+    const gallery = [makePreview('one'), makePreview('two')]
+    machine.dispatch({ type: 'START_GALLERY' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+    expect(machine.dispatch({ type: 'ACCEPTED_GALLERY', epoch: 1, previews: gallery })).toEqual([
+      { type: 'COMMIT_GALLERY' },
+    ])
+    expect(machine.snapshot()).toMatchObject({ phase: 'ready', gallery })
+
+    machine.dispatch({ type: 'START_GALLERY' })
+    expect(machine.snapshot().gallery).toEqual([])
+    machine.dispatch({ type: 'RUN_FAILED', epoch: 2, message: 'current failure' })
+    expect(machine.snapshot()).toMatchObject({ phase: 'error', gallery: [], error: 'current failure' })
+  })
+
+  it('increments the shared epoch and clears incompatible state on cross-mode starts', () => {
+    const machine = createGenerationRunStateMachine()
+    const preview = makePreview('worker')
+    machine.dispatch({ type: 'START_WORKER', requestId: 'worker-1' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+    machine.dispatch({ type: 'ACCEPTED_PREVIEW', epoch: 1, preview })
+
+    expect(machine.dispatch({ type: 'START_GALLERY' })).toEqual([
+      { type: 'TERMINATE_WORKER' },
+      { type: 'CLEAR_INCOMPATIBLE_STATE' },
+    ])
+    expect(machine.snapshot()).toMatchObject({ epoch: 2, active: { mode: 'gallery' }, preview: null })
+
+    expect(machine.dispatch({ type: 'START_WORKER', requestId: 'worker-2' })).toEqual([
+      { type: 'TERMINATE_WORKER' },
+      { type: 'CLEAR_INCOMPATIBLE_STATE' },
+    ])
+    expect(machine.snapshot()).toMatchObject({
+      epoch: 3,
+      active: { mode: 'worker', requestId: 'worker-2' },
+      gallery: [],
+    })
+  })
+
+  it('ignores stale parse-to-accept and accept-to-commit events', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'old' })
+    const oldEpoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: oldEpoch })
+    machine.dispatch({ type: 'START_GALLERY' })
+    const current = machine.snapshot()
+
+    for (const event of [
+      { type: 'PROGRESS', epoch: oldEpoch, value: 99 },
+      { type: 'BEGIN_ACCEPTANCE', epoch: oldEpoch },
+      { type: 'ACCEPTED_PREVIEW', epoch: oldEpoch, preview: makePreview('stale') },
+      { type: 'ACCEPTED_GALLERY', epoch: oldEpoch, previews: [makePreview('stale')] },
+      { type: 'RUN_FAILED', epoch: oldEpoch, message: 'stale' },
+    ] as const) {
+      expect(machine.dispatch(event)).toEqual([])
+      expect(machine.snapshot()).toBe(current)
+    }
+    expect(machine.isCurrent(oldEpoch)).toBe(false)
+    expect(machine.isCurrent(current.epoch)).toBe(true)
+  })
+
+  it('rejects accepted results from the wrong run mode', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'worker' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+    const workerAccepting = machine.snapshot()
+    expect(machine.dispatch({
+      type: 'ACCEPTED_GALLERY',
+      epoch: 1,
+      previews: [makePreview('wrong-gallery')],
+    })).toEqual([])
+    expect(machine.snapshot()).toBe(workerAccepting)
+
+    machine.dispatch({ type: 'START_GALLERY' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 2 })
+    const galleryAccepting = machine.snapshot()
+    expect(machine.dispatch({
+      type: 'ACCEPTED_PREVIEW',
+      epoch: 2,
+      preview: makePreview('wrong-worker'),
+    })).toEqual([])
+    expect(machine.snapshot()).toBe(galleryAccepting)
+  })
+
+  it.each([
+    ['CANCEL', 'idle'],
+    ['CLOSE', 'closed'],
+    ['UNMOUNT', 'closed'],
+  ] as const)('%s invalidates, cancels the worker, and clears only local state', (type, phase) => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'worker-1' })
+
+    expect(machine.dispatch({ type })).toEqual([
+      { type: 'POST_CANCEL', requestId: 'worker-1' },
+      { type: 'TERMINATE_WORKER' },
+      { type: 'CLEAR_INCOMPATIBLE_STATE' },
+    ])
+    expect(machine.snapshot()).toEqual({
+      epoch: 2,
+      active: null,
+      phase,
+      preview: null,
+      gallery: [],
+      error: null,
+      progress: 0,
+    })
+    expect(machine.dispatch({ type: 'APPLY_SUCCEEDED' })).toEqual([])
+  })
+})
 
 const generatedGeometry = {
   rooms: [{ bounds: { x: 100, y: 200, width: 2800, height: 1600 } }],
@@ -320,6 +605,7 @@ describe('generation panel worker request', () => {
       styleProfile: 'utilitarian',
       loopiness: 0.5,
       danger: 0.3,
+      decks: 3,
       qualityProfile: 'standard',
     })
 
@@ -334,6 +620,7 @@ describe('generation panel worker request', () => {
         styleProfile: 'utilitarian',
         loopiness: 0.5,
         danger: 0.3,
+        decks: 3,
         qualityProfile: 'standard',
       },
     })
@@ -348,6 +635,7 @@ describe('generation panel worker request', () => {
       'styleProfile',
       'loopiness',
       'danger',
+      'decks',
       'qualityProfile',
     ])
     expect(serialized).not.toContain('START_GENERATION')
@@ -357,5 +645,215 @@ describe('generation panel worker request', () => {
     expect(serialized).not.toContain('"qualityMode"')
     expect(serialized).not.toContain('"routing"')
     expect(serialized).not.toContain('"gridCandidateCount"')
+  })
+})
+
+describe('generation panel commit authorization', () => {
+  it('authorizes only the current accepted preview commit', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'old' })
+    const oldEpoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: oldEpoch })
+    machine.dispatch({ type: 'START_GALLERY' })
+
+    expect(machine.dispatch({
+      type: 'ACCEPTED_PREVIEW',
+      epoch: oldEpoch,
+      preview: makePreview('stale'),
+    })).toEqual([])
+
+    machine.dispatch({ type: 'START_WORKER', requestId: 'current' })
+    const currentEpoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: currentEpoch })
+    expect(machine.dispatch({
+      type: 'ACCEPTED_PREVIEW',
+      epoch: currentEpoch,
+      preview: makePreview('current'),
+    })).toEqual([{ type: 'COMMIT_PREVIEW' }])
+  })
+
+  it('authorizes Apply after an accepted gallery commit', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_GALLERY' })
+    const epoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch })
+    const gallery = makePreview('gallery')
+    machine.dispatch({ type: 'ACCEPTED_GALLERY', epoch, previews: [gallery] })
+
+    expect(machine.dispatch({ type: 'BEGIN_APPLY', accepted: gallery })).toEqual([
+      { type: 'AUTHORIZE_APPLY' },
+    ])
+    expect(machine.snapshot().phase).toBe('applying')
+  })
+
+  it('never mutates the editor for stale preview, stale gallery, or a newer run', () => {
+    const machine = createGenerationRunStateMachine()
+    const preview = makePreview('preview')
+    const gallery = makePreview('gallery')
+    let editorMutations = 0
+    const mutate = () => {
+      editorMutations += 1
+      return { status: 'ready' as const }
+    }
+
+    expect(runAuthorizedGenerationApply(machine, preview, mutate, () => null).status)
+      .toBe('unauthorized')
+
+    machine.dispatch({ type: 'START_WORKER', requestId: 'preview' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+    machine.dispatch({ type: 'ACCEPTED_PREVIEW', epoch: 1, preview })
+    machine.dispatch({ type: 'START_GALLERY' })
+    expect(runAuthorizedGenerationApply(machine, preview, mutate, () => null).status)
+      .toBe('unauthorized')
+
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 2 })
+    machine.dispatch({ type: 'ACCEPTED_GALLERY', epoch: 2, previews: [gallery] })
+    machine.dispatch({ type: 'START_WORKER', requestId: 'newer' })
+    expect(runAuthorizedGenerationApply(machine, gallery, mutate, () => null).status)
+      .toBe('unauthorized')
+    expect(editorMutations).toBe(0)
+  })
+
+  it.each([
+    {
+      name: 'worker rerun',
+      accept: (machine: ReturnType<typeof createGenerationRunStateMachine>, accepted: AcceptedGenerationPreview) => {
+        machine.dispatch({ type: 'START_WORKER', requestId: 'first' })
+        machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+        machine.dispatch({ type: 'ACCEPTED_PREVIEW', epoch: 1, preview: accepted })
+      },
+      restart: (machine: ReturnType<typeof createGenerationRunStateMachine>, handlers: Parameters<typeof dispatchGenerationPanelEvent>[2]) =>
+        dispatchGenerationPanelEvent(machine, { type: 'START_WORKER', requestId: 'rerun' }, handlers),
+    },
+    {
+      name: 'gallery rerun',
+      accept: (machine: ReturnType<typeof createGenerationRunStateMachine>, accepted: AcceptedGenerationPreview) => {
+        machine.dispatch({ type: 'START_GALLERY' })
+        machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+        machine.dispatch({ type: 'ACCEPTED_GALLERY', epoch: 1, previews: [accepted] })
+      },
+      restart: (machine: ReturnType<typeof createGenerationRunStateMachine>, handlers: Parameters<typeof dispatchGenerationPanelEvent>[2]) =>
+        dispatchGenerationPanelEvent(machine, { type: 'START_GALLERY' }, handlers),
+    },
+  ])('does not authorize accepted state after a failed $name', ({ accept, restart }) => {
+    const machine = createGenerationRunStateMachine()
+    const accepted = makePreview('stale')
+    let panelClears = 0
+    let editorMutations = 0
+    const handlers = {
+      terminateWorker: () => undefined,
+      postCancel: () => undefined,
+      clearIncompatibleState: () => { panelClears += 1 },
+    }
+    accept(machine, accepted)
+
+    restart(machine, handlers)
+    const rerunEpoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'RUN_FAILED', epoch: rerunEpoch, message: 'current failure' })
+    expect(machine.snapshot()).toMatchObject({
+      phase: 'error',
+      preview: null,
+      gallery: [],
+      error: 'current failure',
+    })
+    const result = runAuthorizedGenerationApply(machine, accepted, () => {
+      editorMutations += 1
+      return { status: 'ready' as const }
+    }, () => null)
+
+    expect(panelClears).toBe(1)
+    expect(result.status).toBe('unauthorized')
+    expect(editorMutations).toBe(0)
+  })
+
+  it('authorizes one current Apply mutation and commits exactly once', () => {
+    const machine = createGenerationRunStateMachine()
+    const preview = makePreview('current')
+    machine.dispatch({ type: 'START_WORKER', requestId: 'current' })
+    machine.dispatch({ type: 'BEGIN_ACCEPTANCE', epoch: 1 })
+    machine.dispatch({ type: 'ACCEPTED_PREVIEW', epoch: 1, preview })
+    let editorMutations = 0
+
+    const result = runAuthorizedGenerationApply(
+      machine,
+      preview,
+      () => {
+        editorMutations += 1
+        return { status: 'ready' as const }
+      },
+      () => null,
+    )
+
+    expect(result.status).toBe('applied')
+    expect(editorMutations).toBe(1)
+    expect(machine.snapshot().phase).toBe('ready')
+    expect(runAuthorizedGenerationApply(machine, preview, () => {
+      editorMutations += 1
+      return { status: 'ready' as const }
+    }, () => null).status).toBe('unauthorized')
+    expect(editorMutations).toBe(1)
+  })
+
+  it('correlates stale malformed worker callbacks before trust parsing', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'old' })
+    const oldEpoch = machine.snapshot().epoch
+    machine.dispatch({ type: 'START_WORKER', requestId: 'current' })
+    let parseCalls = 0
+
+    const parsed = parseCurrentGenerationWorkerResponse({
+      machine,
+      epoch: oldEpoch,
+      requestId: 'old',
+      activeRequestId: 'current',
+      value: { malformed: true },
+      parse: () => {
+        parseCalls += 1
+        throw new Error('must not parse stale callback')
+      },
+    })
+
+    expect(parsed).toBeNull()
+    expect(parseCalls).toBe(0)
+  })
+
+  it('fails and deactivates the current run when worker response parsing throws', () => {
+    const machine = createGenerationRunStateMachine()
+    machine.dispatch({ type: 'START_WORKER', requestId: 'current' })
+    const epoch = machine.snapshot().epoch
+
+    expect(() => parseCurrentGenerationWorkerResponse({
+      machine,
+      epoch,
+      requestId: 'current',
+      activeRequestId: 'current',
+      value: { malformed: true },
+      parse: () => { throw new Error('invalid worker response') },
+    })).toThrow('invalid worker response')
+
+    expect(machine.snapshot()).toMatchObject({
+      active: null,
+      phase: 'error',
+      error: 'invalid worker response',
+    })
+  })
+
+  it('drives cleanup effects into panel state and worker lifecycle', () => {
+    const machine = createGenerationRunStateMachine()
+    const calls: string[] = []
+    const handlers = {
+      terminateWorker: () => calls.push('terminate'),
+      postCancel: (requestId: string) => calls.push(`cancel:${requestId}`),
+      clearIncompatibleState: () => calls.push('clear'),
+    }
+
+    dispatchGenerationPanelEvent(machine, { type: 'START_WORKER', requestId: 'run' }, handlers)
+    dispatchGenerationPanelEvent(machine, { type: 'CANCEL' }, handlers)
+
+    expect(calls).toEqual([
+      'terminate', 'clear',
+      'cancel:run', 'terminate', 'clear',
+    ])
+    expect(machine.snapshot()).toMatchObject({ phase: 'idle', preview: null, gallery: [] })
   })
 })

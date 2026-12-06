@@ -4,11 +4,24 @@ import { createMapDocumentV2 } from '../../domain/mapDocumentV2'
 import { generateMap } from '../../generators/generator'
 import type { MapJSON } from '../../generators/types'
 import { GENERATION_CORPUS } from '../../testing/generationCorpus'
+import { createStrictTestProductionGenerationDependencies } from '../../testing/productionGenerationDependencies'
+import { acceptGeneratedMapV2 } from '../generatedMapV2Acceptance'
+import { projectEnvelopeAuthoredV3ToV2 } from '../../domain/mapDocumentProjection'
 import { stableHash } from '../../testing/stableJson'
 import mixedFixture from '../__fixtures__/legacy/mixed.json'
 import physicalFixture from '../__fixtures__/legacy/prefixed-physical.json'
 import roomRouteFixture from '../__fixtures__/legacy/room-route.json'
-import { importGeneratedMap, type GeneratedMapImportResult } from '../generatedMapImporter'
+import {
+  importGeneratedMap,
+  type GeneratedMapImportDiagnostic,
+  type GeneratedMapImportResult,
+} from '../generatedMapImporter'
+
+const _sourceCompatibleDiagnostic: GeneratedMapImportDiagnostic = {
+  path: '$',
+  message: 'source-compatible type re-export',
+}
+void _sourceCompatibleDiagnostic
 
 function documentFrom(result: GeneratedMapImportResult) {
   if (!result.success) throw new Error(JSON.stringify(result.diagnostics))
@@ -74,12 +87,18 @@ function diagnosticsFrom(result: GeneratedMapImportResult) {
 
 describe.each(GENERATION_CORPUS)('active generated import: $id', fixture => {
   it('is deterministic and survives a canonical JSON round trip', () => {
-    const generated = generateMap(fixture.request)
+    const generated = generateMap(
+      fixture.request,
+      createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z'),
+    )
     expect(generated.success).toBe(true)
     expect(generated.map).toBeDefined()
 
-    const first = documentFrom(importGeneratedMap({ format: 'map-json-v1', map: generated.map }))
-    const second = documentFrom(importGeneratedMap({ format: 'map-json-v1', map: generated.map }))
+    const firstAccepted = acceptGeneratedMapV2(generated.map)
+    const secondAccepted = acceptGeneratedMapV2(generated.map)
+    if (!firstAccepted.success || !secondAccepted.success) throw new Error('V2 acceptance failed')
+    const first = projectEnvelopeAuthoredV3ToV2(firstAccepted.accepted.document)
+    const second = projectEnvelopeAuthoredV3ToV2(secondAccepted.accepted.document)
     const reparsed = createMapDocumentV2(JSON.parse(JSON.stringify(first)))
 
     expect(first.archetype).toBe(fixture.request.archetype)
@@ -89,7 +108,7 @@ describe.each(GENERATION_CORPUS)('active generated import: $id', fixture => {
       generated.map!.decks[0].rooms.map(room => room.id)
     )
     expect(first.decks[0].routes.map(route => route.id)).toEqual(
-      generated.map!.decks[0].connectors.map(connector => connector.id)
+      generated.map!.decks[0].routes.map(route => route.id)
     )
     expect(first.decks[0].routes.flatMap(route => route.path.points).every(point => !point.locked))
       .toBe(true)

@@ -1,7 +1,14 @@
 export {
   generateLegacyMapForRegression,
+  type LegacyGenerationResult,
   type LegacyGeneratorOptions,
 } from './legacyPipeline'
+
+export {
+  convertToEditorFormat,
+  type EditorMapData,
+  type RoutingOptions,
+} from '../editorFormatCompatibility'
 
 export {
   GENERATION_PRESETS,

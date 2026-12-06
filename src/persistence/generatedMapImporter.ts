@@ -7,15 +7,13 @@ import {
 } from '../domain/mapDocumentV2'
 import { GEOMETRY_UNITS_PER_CELL } from '../domain/geometryUnits'
 import { normalizeConnectorRepresentation } from '../generators/connectorRepresentation'
+import type { GeneratedMapImportDiagnostic } from './generatedMapImportDiagnostic'
+
+export type { GeneratedMapImportDiagnostic } from './generatedMapImportDiagnostic'
 
 export type GeneratedMapInput =
   | { readonly format: 'map-json-v1'; readonly map: unknown }
   | { readonly format: 'legacy-map-json-v1'; readonly map: unknown }
-
-export interface GeneratedMapImportDiagnostic {
-  readonly path: string
-  readonly message: string
-}
 
 export type GeneratedMapImportResult =
   | { readonly success: true; readonly document: MapDocumentV2 }
@@ -482,9 +480,21 @@ function convertDeck(
   const routeIdsByPort = new Map<string, string[]>()
   const routeIdsByDoor = new Map<string, string[]>()
   const routeIdsByJunction = new Map<string, string[]>()
+  const anchorDoorByPort = new Map<string, string>()
+  for (const connector of deck.connectors) {
+    for (const anchor of [connector.startAnchor, connector.endAnchor]) {
+      if (anchor?.kind === 'roomPort' && anchor.doorId) {
+        anchorDoorByPort.set(anchor.portId, anchor.doorId)
+      }
+    }
+  }
   for (const [routeId, anchors] of routeAnchors) {
     for (const anchor of [anchors.start, anchors.end]) {
       if (anchor.anchor.kind === 'roomPort') append(routeIdsByPort, anchor.anchor.portId, routeId)
+      if (anchor.anchor.kind === 'roomPort') {
+        const doorId = anchorDoorByPort.get(anchor.anchor.portId)
+        if (doorId !== undefined) append(routeIdsByDoor, doorId, routeId)
+      }
       if (anchor.anchor.kind === 'door') {
         append(routeIdsByDoor, anchor.anchor.doorId, routeId)
         append(routeIdsByPort, anchor.portId!, routeId)
@@ -496,15 +506,6 @@ function convertDeck(
   const hatchByPort = new Map(
     (deck.pressure?.exteriorHatches ?? []).map(hatch => [hatch.portId, hatch])
   )
-  const anchorDoorByPort = new Map<string, string>()
-  for (const connector of deck.connectors) {
-    for (const anchor of [connector.startAnchor, connector.endAnchor]) {
-      if (anchor?.kind === 'roomPort' && anchor.doorId) {
-        anchorDoorByPort.set(anchor.portId, anchor.doorId)
-      }
-    }
-  }
-
   const sourceDoorIdByPort = new Map<string, string>()
   for (const room of deck.rooms) {
     for (const port of room.ports) {

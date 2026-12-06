@@ -4,13 +4,11 @@
  */
 
 // Main generator
-export { generateMap, generateMapAsync, convertToEditorFormat } from './generator'
+export { generateMap, generateMapAsync } from './generator'
 export type {
   CandidateGenerationHooks,
   GeneratorOptions,
   GenerationResult,
-  EditorMapData,
-  RoutingOptions,
 } from './generator'
 
 export { PRODUCTION_PROFILES, getCandidateCount } from './productionProfiles'
@@ -85,6 +83,10 @@ export type {
   MapJSONV2ZoneAdjacency,
   MapJSONV2ZonePolygon,
 } from './mapJsonV2'
+export type {
+  CandidateV2Acceptance,
+  ProductionGenerationDependencies,
+} from './productionGenerationDependencies'
 
 // Configuration
 export { ROOM_CONFIGS, ARCHETYPE_CONFIGS, getRoomConfigsForContext } from './roomConfigs'

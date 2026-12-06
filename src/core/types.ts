@@ -577,6 +577,9 @@ export interface Room {
   type: RoomType
   name: string
   bounds: Rect
+  /** Exact presentation footprint for canonical polygon rooms; bounds are navigation only. */
+  footprint?: MultiPolygon
+  labelBounds?: Rect
   color?: string
   borderColor?: string
   doors: Door[]
@@ -928,6 +931,7 @@ export enum EditorTool {
   Object = 'object',
   Eraser = 'eraser',
   Annotate = 'annotate',
+  Hull = 'hull',
   Text = 'text',
   Icon = 'icon',
 }
@@ -939,7 +943,7 @@ export interface Viewport {
 }
 
 export interface Selection {
-  type: 'room' | 'corridor' | 'corridor-segment' | 'object' | 'door' | null
+  type: 'room' | 'corridor' | 'corridor-segment' | 'object' | 'prop' | 'door' | 'junction' | 'annotation' | 'mixed' | null
   ids: string[]
 }
 

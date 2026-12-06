@@ -1,6 +1,5 @@
 import {
   getCandidateCount,
-  type EditorMapData,
   type Archetype,
   type GenerationQualityProfile,
   type MapSize,
@@ -16,6 +15,260 @@ import {
 } from '../../core/types'
 
 import type { GenerationWorkerRequest } from '../../workers/generationProtocol'
+import type { MapJSONV2 } from '../../generators/mapJsonV2'
+import type { MapDocumentV3 } from '../../domain/mapDocumentV3'
+import { projectEnvelopeAuthoredV3ToV2 } from '../../domain/mapDocumentProjection'
+import type { EditorDocument } from '../../domain/editorDocument'
+import { reifyGeneratedVerticalConnections } from '../../generation/generatedVerticalConnections'
+import type { AcceptedGeneratedMapV2 } from '../../persistence/generatedMapV2Acceptance'
+
+export interface AcceptedGenerationPreview {
+  readonly payload: Readonly<MapJSONV2>
+  readonly document: MapDocumentV3
+  readonly applyDocument: EditorDocument
+}
+
+export function buildAcceptedGenerationPreview(
+  accepted: AcceptedGeneratedMapV2,
+): AcceptedGenerationPreview {
+  const projected = projectEnvelopeAuthoredV3ToV2(accepted.document)
+  return Object.freeze({
+    payload: accepted.payload,
+    document: accepted.document,
+    applyDocument: reifyGeneratedVerticalConnections(accepted.payload, projected),
+  })
+}
+
+export interface GenerationRunState {
+  readonly epoch: number
+  readonly active: null | { readonly mode: 'worker' | 'gallery'; readonly requestId?: string }
+  readonly phase: 'idle' | 'generating' | 'accepting' | 'ready' | 'applying' | 'error' | 'closed'
+  readonly preview: AcceptedGenerationPreview | null
+  readonly gallery: readonly AcceptedGenerationPreview[]
+  readonly error: string | null
+  readonly progress: number
+}
+
+export type GenerationRunEvent =
+  | { readonly type: 'START_WORKER'; readonly requestId: string }
+  | { readonly type: 'START_GALLERY' }
+  | { readonly type: 'PROGRESS'; readonly epoch: number; readonly value: number }
+  | { readonly type: 'BEGIN_ACCEPTANCE'; readonly epoch: number }
+  | { readonly type: 'ACCEPTED_PREVIEW'; readonly epoch: number; readonly preview: AcceptedGenerationPreview }
+  | { readonly type: 'ACCEPTED_GALLERY'; readonly epoch: number; readonly previews: readonly AcceptedGenerationPreview[] }
+  | { readonly type: 'RUN_FAILED'; readonly epoch: number; readonly message: string }
+  | { readonly type: 'BEGIN_APPLY'; readonly accepted: AcceptedGenerationPreview }
+  | { readonly type: 'APPLY_FAILED'; readonly message: string }
+  | { readonly type: 'APPLY_SUCCEEDED' }
+  | { readonly type: 'CANCEL' | 'CLOSE' | 'UNMOUNT' }
+
+export type GenerationRunEffect =
+  | { readonly type: 'TERMINATE_WORKER' }
+  | { readonly type: 'POST_CANCEL'; readonly requestId: string }
+  | { readonly type: 'CLEAR_INCOMPATIBLE_STATE' }
+  | { readonly type: 'AUTHORIZE_APPLY' }
+  | { readonly type: 'COMMIT_PREVIEW' | 'COMMIT_GALLERY' | 'COMMIT_APPLY' }
+
+export interface GenerationRunStateMachine {
+  snapshot(): GenerationRunState
+  dispatch(event: GenerationRunEvent): readonly GenerationRunEffect[]
+  isCurrent(epoch: number): boolean
+}
+
+const EMPTY_GALLERY: readonly AcceptedGenerationPreview[] = Object.freeze([])
+const NO_EFFECTS: readonly GenerationRunEffect[] = Object.freeze([])
+
+function freezeRunState(state: GenerationRunState): GenerationRunState {
+  if (state.active !== null && !Object.isFrozen(state.active)) Object.freeze(state.active)
+  if (!Object.isFrozen(state.gallery)) Object.freeze(state.gallery)
+  return Object.freeze(state)
+}
+
+export function createGenerationRunStateMachine(): GenerationRunStateMachine {
+  let state = freezeRunState({
+    epoch: 0,
+    active: null,
+    phase: 'idle',
+    preview: null,
+    gallery: EMPTY_GALLERY,
+    error: null,
+    progress: 0,
+  })
+  const update = (next: GenerationRunState): void => { state = freezeRunState(next) }
+  const currentRun = (epoch: number): boolean =>
+    epoch === state.epoch && state.active !== null
+
+  return {
+    snapshot: () => state,
+    isCurrent: epoch => epoch === state.epoch,
+    dispatch(event) {
+      switch (event.type) {
+        case 'START_WORKER':
+          update({
+            ...state,
+            epoch: state.epoch + 1,
+            active: { mode: 'worker', requestId: event.requestId },
+            phase: 'generating',
+            preview: null,
+            gallery: EMPTY_GALLERY,
+            error: null,
+            progress: 0,
+          })
+          return Object.freeze([{ type: 'TERMINATE_WORKER' }, { type: 'CLEAR_INCOMPATIBLE_STATE' }])
+        case 'START_GALLERY':
+          update({
+            ...state,
+            epoch: state.epoch + 1,
+            active: { mode: 'gallery' },
+            phase: 'generating',
+            preview: null,
+            gallery: EMPTY_GALLERY,
+            error: null,
+            progress: 0,
+          })
+          return Object.freeze([{ type: 'TERMINATE_WORKER' }, { type: 'CLEAR_INCOMPATIBLE_STATE' }])
+        case 'PROGRESS':
+          if (!currentRun(event.epoch) || state.phase !== 'generating') return NO_EFFECTS
+          update({ ...state, progress: event.value })
+          return NO_EFFECTS
+        case 'BEGIN_ACCEPTANCE':
+          if (!currentRun(event.epoch) || state.phase !== 'generating') return NO_EFFECTS
+          update({ ...state, phase: 'accepting' })
+          return NO_EFFECTS
+        case 'ACCEPTED_PREVIEW':
+          if (
+            !currentRun(event.epoch)
+            || state.phase !== 'accepting'
+            || state.active?.mode !== 'worker'
+          ) return NO_EFFECTS
+          update({ ...state, active: null, phase: 'ready', preview: event.preview, error: null })
+          return Object.freeze([{ type: 'COMMIT_PREVIEW' }])
+        case 'ACCEPTED_GALLERY':
+          if (
+            !currentRun(event.epoch)
+            || state.phase !== 'accepting'
+            || state.active?.mode !== 'gallery'
+          ) return NO_EFFECTS
+          update({
+            ...state,
+            active: null,
+            phase: 'ready',
+            gallery: [...event.previews],
+            error: null,
+          })
+          return Object.freeze([{ type: 'COMMIT_GALLERY' }])
+        case 'RUN_FAILED':
+          if (!currentRun(event.epoch)) return NO_EFFECTS
+          update({ ...state, active: null, phase: 'error', error: event.message })
+          return NO_EFFECTS
+        case 'BEGIN_APPLY':
+          if (
+            (state.preview !== event.accepted && !state.gallery.includes(event.accepted))
+            || (state.phase !== 'ready' && state.phase !== 'error')
+          ) {
+            return NO_EFFECTS
+          }
+          update({ ...state, phase: 'applying', error: null })
+          return Object.freeze([{ type: 'AUTHORIZE_APPLY' }])
+        case 'APPLY_FAILED':
+          if (state.phase !== 'applying') return NO_EFFECTS
+          update({ ...state, phase: 'error', error: event.message })
+          return NO_EFFECTS
+        case 'APPLY_SUCCEEDED':
+          if (state.phase !== 'applying') return NO_EFFECTS
+          update({ ...state, phase: 'ready', preview: null, gallery: EMPTY_GALLERY, error: null })
+          return Object.freeze([{ type: 'COMMIT_APPLY' }])
+        case 'CANCEL':
+        case 'CLOSE':
+        case 'UNMOUNT': {
+          const effects: GenerationRunEffect[] = []
+          if (state.active?.mode === 'worker' && state.active.requestId !== undefined) {
+            effects.push({ type: 'POST_CANCEL', requestId: state.active.requestId })
+          }
+          effects.push({ type: 'TERMINATE_WORKER' }, { type: 'CLEAR_INCOMPATIBLE_STATE' })
+          update({
+            epoch: state.epoch + 1,
+            active: null,
+            phase: event.type === 'CANCEL' ? 'idle' : 'closed',
+            preview: null,
+            gallery: EMPTY_GALLERY,
+            error: null,
+            progress: 0,
+          })
+          return Object.freeze(effects)
+        }
+      }
+    },
+  }
+}
+
+export interface GenerationPanelEffectHandlers {
+  readonly terminateWorker: () => void
+  readonly postCancel: (requestId: string) => void
+  readonly clearIncompatibleState: () => void
+}
+
+export function dispatchGenerationPanelEvent(
+  machine: GenerationRunStateMachine,
+  event: GenerationRunEvent,
+  handlers: GenerationPanelEffectHandlers,
+): readonly GenerationRunEffect[] {
+  const effects = machine.dispatch(event)
+  for (const effect of effects) {
+    if (effect.type === 'TERMINATE_WORKER') handlers.terminateWorker()
+    if (effect.type === 'POST_CANCEL') handlers.postCancel(effect.requestId)
+    if (effect.type === 'CLEAR_INCOMPATIBLE_STATE') handlers.clearIncompatibleState()
+  }
+  return effects
+}
+
+export function runAuthorizedGenerationApply<T>(
+  machine: GenerationRunStateMachine,
+  accepted: AcceptedGenerationPreview,
+  apply: () => T,
+  getError: (result: T) => string | null,
+): { readonly status: 'unauthorized' | 'failed' | 'applied'; readonly result?: T; readonly error?: string } {
+  const authorization = machine.dispatch({ type: 'BEGIN_APPLY', accepted })
+  if (!authorization.some(effect => effect.type === 'AUTHORIZE_APPLY')) {
+    return { status: 'unauthorized' }
+  }
+  const result = apply()
+  const error = getError(result)
+  if (error !== null) {
+    machine.dispatch({ type: 'APPLY_FAILED', message: error })
+    return { status: 'failed', result, error }
+  }
+  const committed = machine.dispatch({ type: 'APPLY_SUCCEEDED' })
+  if (!committed.some(effect => effect.type === 'COMMIT_APPLY')) {
+    return { status: 'unauthorized', result }
+  }
+  return { status: 'applied', result }
+}
+
+export function parseCurrentGenerationWorkerResponse<T>(input: {
+  readonly machine: GenerationRunStateMachine
+  readonly epoch: number
+  readonly requestId: string
+  readonly activeRequestId: string | null
+  readonly value: unknown
+  readonly parse: (value: unknown) => T
+}): T | null {
+  if (
+    input.activeRequestId !== input.requestId
+    || !input.machine.isCurrent(input.epoch)
+    || input.machine.snapshot().active?.requestId !== input.requestId
+  ) return null
+  try {
+    return input.parse(input.value)
+  } catch (error) {
+    input.machine.dispatch({
+      type: 'RUN_FAILED',
+      epoch: input.epoch,
+      message: error instanceof Error ? error.message : 'Invalid worker response',
+    })
+    throw error
+  }
+}
 
 export interface GenerationProfileOption {
   id: GenerationQualityProfile
@@ -42,6 +295,7 @@ export interface GenerationFormState {
   styleProfile: StyleProfile
   loopiness: number
   danger: number
+  decks: number | 'auto'
   qualityProfile: GenerationQualityProfile
 }
 
@@ -259,7 +513,13 @@ export interface GalleryProjectInput {
   timestamp: string
   seed: string
   score: number
-  editorData: EditorMapData
+  editorData: {
+    rooms: MapProject['decks'][number]['rooms']
+    corridors: MapProject['decks'][number]['corridors']
+    junctions?: MapProject['decks'][number]['junctions']
+    geometry?: MapProject['decks'][number]['geometry']
+    pressure?: MapProject['decks'][number]['pressure']
+  }
 }
 
 export function buildGalleryProject(input: GalleryProjectInput): MapProject {
@@ -310,6 +570,7 @@ export function buildGenerationWorkerRequest(
       styleProfile: form.styleProfile,
       loopiness: form.loopiness,
       danger: form.danger,
+      decks: form.decks,
       qualityProfile: form.qualityProfile,
     },
   }

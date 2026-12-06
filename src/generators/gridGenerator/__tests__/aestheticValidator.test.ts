@@ -1,9 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { ProgrammedRoom } from '../../types'
 import { createCanvasCustom, setTile } from '../canvas'
-import { generateGridMap } from '../index'
+import { generateGridMap as generateGridMapProduction } from '../index'
+import { createStrictTestProductionGenerationDependencies } from '../../../testing/productionGenerationDependencies'
 import { validateMapAesthetics } from '../aestheticValidator'
 import { TileType, type GridCanvas, type Point, type RoomPlacement } from '../types'
+
+const dependencies = createStrictTestProductionGenerationDependencies('2026-08-03T00:00:00.000Z')
+const generateGridMap = (options: Parameters<typeof generateGridMapProduction>[0]) =>
+  generateGridMapProduction(options, dependencies)
 
 function roomProgram(id: string): ProgrammedRoom {
   return {

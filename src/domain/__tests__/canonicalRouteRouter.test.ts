@@ -1959,8 +1959,36 @@ describe('dirty canonical room rerouting', () => {
       .toBe(candidate.routes.find(route => route.id === 'route-collision-only'))
   })
 
-  it.each(['incoming', 'outgoing', 'transitive'] as const)(
-    'rejects %s corridorPoint topology before changing any route',
+  it('reroutes a moved room whose route terminates on an unchanged corridor point', () => {
+    const original = createDirectRerouteFixture({ corridorPointTopology: 'incoming' })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    const direct = result.deck.routes.find(route => route.id === 'route-direct')!
+    expect(direct.endAnchor).toEqual({
+      kind: 'corridorPoint',
+      corridorId: 'route-topology-source',
+      segmentId: 'topology-source-segment',
+      offset: 0.5,
+    })
+    expect(direct.path.points[0].position).toEqual({ x: 4 * U, y: 6 * U })
+    expect(direct.path.points.at(-1)?.position).toEqual({ x: 10 * U, y: 5 * U })
+    expect(result.deck.routes.find(route => route.id === 'route-topology-source'))
+      .toBe(candidate.routes.find(route => route.id === 'route-topology-source'))
+    expect(() => normalizeMapDocumentV2({ ...original, decks: [result.deck] })).not.toThrow()
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
+
+  it.each(['outgoing', 'transitive'] as const)(
+    'atomically rejects %s topology when an interior corridor attachment leaves its source path',
     corridorPointTopology => {
       const original = createDirectRerouteFixture({ corridorPointTopology })
       const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
@@ -1971,11 +1999,127 @@ describe('dirty canonical room rerouting', () => {
       )).toEqual({
         ok: false,
         code: 'route-reconciliation-required',
-        message: 'Route route-direct requires corridor-point reconciliation',
+        message: 'Route route-topology-dependent corridor-point attachment no longer lies on route-direct',
       })
       expect(JSON.stringify(candidate)).toBe(candidateJson)
     },
   )
+
+  it.each(['route-topology-dependent', 'route-direct'] as const)(
+    'rejects corridor anchor remap when connections are locked on %s',
+    lockedRouteId => {
+      const base = createDirectRerouteFixture({
+        corridorPointTopology: 'outgoing',
+        internalLockedPoint: true,
+      })
+      const original = normalizeMapDocumentV2({
+        ...base,
+        locks: [...base.locks, {
+          id: stableId(`connections-lock-${lockedRouteId}`),
+          scope: 'connections',
+          target: {
+            kind: 'entity',
+            deckId: stableId('deck-main'),
+            entityKind: 'route',
+            entityId: stableId(lockedRouteId),
+          },
+        }],
+      })
+      const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+      const originalJson = JSON.stringify(original)
+      const candidateJson = JSON.stringify(candidate)
+
+      expect(rerouteCanonicalRoomRoutes(
+        original, candidate, stableId('room-left'), isolatedCache(),
+      )).toEqual({
+        ok: false,
+        code: 'document-locked',
+        message: 'Entity is locked',
+      })
+      expect(JSON.stringify(original)).toBe(originalJson)
+      expect(JSON.stringify(candidate)).toBe(candidateJson)
+    },
+  )
+
+  it('rejects a corridor offset that cannot reconstruct its integer attachment exactly', () => {
+    const base = createDirectRerouteFixture({ corridorPointTopology: 'outgoing' })
+    const deck = base.decks[0]
+    const direct = deck.routes.find(route => route.id === 'route-direct')!
+    const dependent = deck.routes.find(route => route.id === 'route-topology-dependent')!
+    const original = normalizeMapDocumentV2({
+      ...base,
+      decks: [{
+        ...deck,
+        facilityEnvelope: {
+          ...deck.facilityEnvelope,
+          geometry: canonicalRectangle(-2048, 0, 14336, 6144),
+        },
+        rooms: deck.rooms.map(room => room.id === 'room-left'
+          ? {
+              ...room,
+              geometry: { kind: 'rect', x: -1280, y: 512, width: 1024, height: 2048 },
+            }
+          : {
+              ...room,
+              geometry: { kind: 'rect', x: 12544, y: 512, width: 1024, height: 2048 },
+            }),
+        routes: deck.routes.map(route => route.id === direct.id
+          ? {
+              ...direct,
+              path: {
+                kind: 'orthogonal',
+                points: [
+                  { ...direct.path.points[0], position: { x: -256, y: 1536 } },
+                  { id: stableId('direct-middle'), position: { x: 256, y: 1536 }, locked: false },
+                  { ...direct.path.points.at(-1)!, position: { x: 12544, y: 1536 } },
+                ],
+                segmentIds: [stableId('direct-segment-a'), stableId('direct-segment-b')],
+              },
+            }
+          : route.id === dependent.id
+            ? {
+                ...dependent,
+                width: 1,
+                startAnchor: {
+                  kind: 'corridorPoint',
+                  corridorId: direct.id,
+                  segmentId: stableId('direct-segment-a'),
+                  offset: 1,
+                },
+                path: {
+                  kind: 'orthogonal',
+                  points: [
+                    { ...dependent.path.points[0], position: { x: 256, y: 1536 } },
+                    {
+                      id: stableId('dependent-middle'),
+                      position: { x: 256, y: 4096 },
+                      locked: false,
+                    },
+                    { ...dependent.path.points.at(-1)!, position: { x: 4096, y: 4096 } },
+                  ],
+                  segmentIds: [
+                    stableId('dependent-segment-a'),
+                    stableId('dependent-segment-b'),
+                  ],
+                },
+              }
+            : route),
+      }],
+    })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 256, y: 0 })
+    const originalJson = JSON.stringify(original)
+    const candidateJson = JSON.stringify(candidate)
+
+    expect(rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )).toEqual({
+      ok: false,
+      code: 'route-reconciliation-required',
+      message: 'Route route-topology-dependent corridor-point attachment cannot be represented safely',
+    })
+    expect(JSON.stringify(original)).toBe(originalJson)
+    expect(JSON.stringify(candidate)).toBe(candidateJson)
+  })
 
   it('rejects a displaced locked endpoint before routing', () => {
     const original = createDirectRerouteFixture({ attachedLockedEndpoint: true })
@@ -2008,6 +2152,27 @@ describe('dirty canonical room rerouting', () => {
     expect(JSON.stringify(after)).toBe(JSON.stringify(before))
     expect(JSON.stringify(result.deck.routes[0].path))
       .not.toBe(JSON.stringify(original.decks[0].routes[0].path))
+  })
+
+  it('allows path-only rerouting under a document connections lock', () => {
+    const base = createDirectRerouteFixture()
+    const original = normalizeMapDocumentV2({
+      ...base,
+      locks: [{
+        id: stableId('connections-lock-document'),
+        scope: 'connections',
+        target: { kind: 'document' },
+      }],
+    })
+    const candidate = movedRoomDeck(original, 'room-left', { x: 0, y: U })
+    const result = rerouteCanonicalRoomRoutes(
+      original, candidate, stableId('room-left'), isolatedCache(),
+    )
+
+    expect(result.ok).toBe(true)
+    if (!result.ok) throw new Error(result.message)
+    expect(result.deck.routes.map(route => [route.startAnchor, route.endAnchor]))
+      .toEqual(candidate.routes.map(route => [route.startAnchor, route.endAnchor]))
   })
 
   it.each([

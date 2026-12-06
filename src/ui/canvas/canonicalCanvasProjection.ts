@@ -1,3 +1,6 @@
+import { getRoomPortPosition } from '../../domain/mapDocumentV2'
+import { verticalConnectionForRoom } from '../../domain/editorVerticalConnections'
+import { supportsRoomPorts } from '../../domain/roomPortGeometry'
 import {
   CorridorStyle,
   DEFAULT_LAYERS,
@@ -14,9 +17,10 @@ import {
 import type {
   MapDeck as CanonicalDeck,
   MapDocumentV2,
-  Room as CanonicalRoom,
   RouteAnchor,
-} from '../../domain'
+} from '../../domain/mapDocumentV2'
+import { createGeometryWorkBudget } from '../../domain/editorHullGeometry'
+import { roomLabelBox } from '../../domain/editorRoomGeometry'
 
 export const CANONICAL_UNITS_PER_CELL = 1024
 export const CANONICAL_CANVAS_GRID_SIZE = 40
@@ -40,18 +44,6 @@ function projectSide(side: 'north' | 'east' | 'south' | 'west') {
   }
 }
 
-function pointOnRoomWall(room: CanonicalRoom, side: 'north' | 'east' | 'south' | 'west', offset: number): Point {
-  if (room.geometry.kind !== 'rect') {
-    throw new Error(`Legacy canvas projection does not support polygon room ${room.id}`)
-  }
-  const { x, y, width, height } = room.geometry
-  switch (side) {
-    case 'north': return { x: x + width * offset, y }
-    case 'east': return { x: x + width, y: y + height * offset }
-    case 'south': return { x: x + width * offset, y: y + height }
-    case 'west': return { x, y: y + height * offset }
-  }
-}
 
 function projectDoorType(semantic: string, exterior: boolean): DoorType {
   if (exterior || semantic.includes('airlock')) return DoorType.Airlock
@@ -72,7 +64,7 @@ function projectDoor(deck: CanonicalDeck, doorId: string, scale: number): Door {
   return {
     id: door.id,
     type: projectDoorType(door.semantic, door.exterior),
-    position: scalePoint(pointOnRoomWall(room, port.side, port.offset), scale),
+    position: scalePoint(getRoomPortPosition(room.geometry, port), scale),
     rotation: side === 'left' || side === 'right' ? 90 : 0,
     width: CANONICAL_UNITS_PER_CELL * 0.75 * scale,
     isOpen: false,
@@ -113,7 +105,7 @@ function anchorPosition(deck: CanonicalDeck, anchor: RouteAnchor): Point {
     : anchor.portId
   const port = room.ports.find(candidate => candidate.id === portId)
   if (!port) throw new Error(`Room anchor on ${room.id} has no projectable port`)
-  return pointOnRoomWall(room, port.side, port.offset)
+  return getRoomPortPosition(room.geometry, port)
 }
 
 function projectAnchor(deck: CanonicalDeck, anchor: RouteAnchor, scale: number): CorridorEndpointAnchor {
@@ -149,6 +141,7 @@ export function projectCanonicalDocumentForCanvas(
     throw new TypeError('Canvas grid size must be finite and positive')
   }
   const scale = gridSize / CANONICAL_UNITS_PER_CELL
+  const labelBudget = createGeometryWorkBudget()
   const generatedAt = document.provenance.generatedAt ?? ''
   return {
     id: document.id,
@@ -163,8 +156,14 @@ export function projectCanonicalDocumentForCanvas(
       name: deck.name,
       level: deck.level,
       rooms: deck.rooms.map(room => {
-        if (room.geometry.kind !== 'rect') {
-          throw new Error(`Legacy canvas projection does not support polygon room ${room.id}`)
+        if (!supportsRoomPorts(room)) throw new Error(`Polygon room ${room.id} ports require explicit wall placement support`)
+        const footprint=room.geometry.kind==='polygon'?{polygons:room.geometry.geometry.polygons.map(polygon=>({outer:polygon.outer.map(point=>scalePoint(point,scale)),holes:(polygon.holes??[]).map(hole=>hole.map(point=>scalePoint(point,scale)))}))}:undefined
+        let bounds: {x:number;y:number;width:number;height:number}
+        if(room.geometry.kind==='rect') bounds={x:room.geometry.x*scale,y:room.geometry.y*scale,width:room.geometry.width*scale,height:room.geometry.height*scale}
+        else {
+          let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity
+          for(const polygon of footprint!.polygons) for(const point of polygon.outer) {minX=Math.min(minX,point.x);minY=Math.min(minY,point.y);maxX=Math.max(maxX,point.x);maxY=Math.max(maxY,point.y)}
+          bounds={x:minX,y:minY,width:maxX-minX,height:maxY-minY}
         }
         const type = projectRoomType(room.type)
         const config = ROOM_TYPE_CONFIGS[type]
@@ -172,18 +171,15 @@ export function projectCanonicalDocumentForCanvas(
           id: room.id,
           type,
           name: room.name,
-          bounds: {
-            x: room.geometry.x * scale,
-            y: room.geometry.y * scale,
-            width: room.geometry.width * scale,
-            height: room.geometry.height * scale,
-          },
+          bounds,
+          ...(footprint?{footprint,labelBounds:(()=>{const box=roomLabelBox(room.geometry,labelBudget);return{x:box.x*scale,y:box.y*scale,width:box.width*scale,height:box.height*scale}})()}:{}),
           color: config.defaultColor,
           borderColor: config.borderColor,
           doors: room.ports.flatMap(port => port.doorId ? [projectDoor(deck, port.doorId, scale)] : []),
           objects: [],
           metadata: {
             canonicalType: room.type,
+            verticalConnection: Boolean(verticalConnectionForRoom(document,deck.id,room.id)),
             tags: [...room.tags],
             ...(room.pressureCompartmentId
               ? { pressureCompartmentId: room.pressureCompartmentId }
@@ -240,7 +236,7 @@ export function projectCanonicalDocumentForCanvas(
               roomId: door.roomId,
               portId: door.portId,
               wall: projectSide(port.side),
-              position: scalePoint(pointOnRoomWall(room, port.side, port.offset), scale),
+              position: scalePoint(getRoomPortPosition(room.geometry, port), scale),
               doorType: 'airlock' as const,
               pressureRole: 'outer-hatch' as const,
               pressureBoundary: true as const,

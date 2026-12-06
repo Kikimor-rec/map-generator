@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   rankFunctionalRoomSlots,
+  selectFunctionalRoomSlot,
   scoreFunctionalRoomSlot,
   type FunctionalPlacementContext,
   type FunctionalRoomSlotCandidate,
@@ -42,6 +43,36 @@ function slot(
 }
 
 describe('functional room placement grammar', () => {
+  it('uses programmed area instead of shrinking rooms toward a preferred location', () => {
+    const room = { roomType: 'bridge', zone: 'command', isExterior: false, estimatedTiles: 20 }
+    const tiny = slot('tiny', 17, 8, { rect: { x: 17, y: 8, width: 3, height: 3 }, zoneId: 'command' })
+    const suitable = slot('suitable', 17, 8, { rect: { x: 17, y: 8, width: 5, height: 4 }, zoneId: 'command' })
+
+    expect(rankFunctionalRoomSlots(room, [tiny, suitable], shipContext)[0].slot.id)
+      .toBe('suitable')
+  })
+
+  it('reserves a small footprint for a small room without sacrificing exterior access', () => {
+    const room = { roomType: 'airlock', zone: 'operations', isExterior: true, estimatedTiles: 4 }
+    const small = slot('small', 6, 58, { rect: { x: 6, y: 58, width: 2, height: 2 }, touchesExterior: true })
+    const large = slot('large', 6, 58, { rect: { x: 6, y: 58, width: 5, height: 5 }, touchesExterior: true })
+    const interior = { ...small, id: 'interior', touchesExterior: false }
+
+    expect(rankFunctionalRoomSlots(room, [large, small], shipContext)[0].slot.id).toBe('small')
+    expect(rankFunctionalRoomSlots(room, [interior, large], shipContext)[0].slot.id).toBe('large')
+  })
+
+  it('selects the same best usable slot as full ranking, including geometric ties', () => {
+    const slots = [slot('far', 17, 70), slot('right', 20, 8), slot('left', 10, 8)]
+    const ranked = rankFunctionalRoomSlots('bridge', slots, shipContext)
+    const usable = (candidate: FunctionalRoomSlotCandidate) => candidate.id !== ranked[0].slot.id
+    expect(selectFunctionalRoomSlot('bridge', slots, shipContext, usable))
+      .toEqual(ranked.find(candidate => usable(candidate.slot))!.slot)
+    expect(selectFunctionalRoomSlot('bridge', [...slots].reverse(), shipContext, usable))
+      .toEqual(ranked.find(candidate => usable(candidate.slot))!.slot)
+    expect(selectFunctionalRoomSlot('bridge', slots, shipContext, () => false)).toBeUndefined()
+  })
+
   it('places ship command at the bow and engineering at the stern', () => {
     const bow = slot('bow', 17, 8, { zoneId: 'command' })
     const stern = slot('stern', 17, 84, { zoneId: 'engineering' })

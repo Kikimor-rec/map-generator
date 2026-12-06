@@ -4,6 +4,8 @@ import {
   type GenerationResult,
   type GeneratorOptions,
 } from '../generators'
+import type { ProductionGenerationDependencies } from '../generators/productionGenerationDependencies'
+import type { AcceptedGeneratedMapV2 } from '../persistence/generatedMapV2Acceptance'
 import type {
   GenerationWorkerRequest,
   GenerationWorkerResponse,
@@ -13,8 +15,14 @@ export type GenerationPostMessage = (message: GenerationWorkerResponse) => void
 
 export type ProductionGenerator = (
   options: GeneratorOptions,
-  hooks?: CandidateGenerationHooks,
+  hooks: CandidateGenerationHooks,
+  dependencies: ProductionGenerationDependencies,
 ) => Promise<GenerationResult>
+
+export interface GenerationRuntimeRunDependencies {
+  readonly dependencies: ProductionGenerationDependencies
+  readonly resolve: (payload: NonNullable<GenerationResult['map']>) => AcceptedGeneratedMapV2
+}
 
 export interface GenerationRuntime {
   handleRequest(request: GenerationWorkerRequest): Promise<void>
@@ -27,6 +35,7 @@ interface ActiveGeneration {
 export function createGenerationRuntime(
   postMessage: GenerationPostMessage,
   generate: ProductionGenerator = generateMapAsync,
+  createRunDependencies: () => GenerationRuntimeRunDependencies,
 ): GenerationRuntime {
   const activeGenerations = new Map<string, ActiveGeneration>()
 
@@ -54,6 +63,7 @@ export function createGenerationRuntime(
       activeGenerations.set(request.requestId, active)
 
       try {
+        const run = createRunDependencies()
         const result = await generate(request.options, {
           signal: active.controller.signal,
           onCandidate: (completed, total) => {
@@ -67,7 +77,7 @@ export function createGenerationRuntime(
               stage: 'candidate-selection',
             })
           },
-        })
+        }, run.dependencies)
 
         if (!isCurrentGeneration(activeGenerations, request.requestId, active)) {
           return
@@ -81,11 +91,12 @@ export function createGenerationRuntime(
           return
         }
 
+        const accepted = run.resolve(result.map)
         postMessage({
           type: 'COMPLETE',
           requestId: request.requestId,
-          format: 'map-json-v1',
-          map: result.map,
+          format: 'map-json-v2',
+          map: accepted.payload,
         })
       } catch (error: unknown) {
         if (!isCurrentGeneration(activeGenerations, request.requestId, active)) {

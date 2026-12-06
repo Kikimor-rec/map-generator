@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { convertToEditorFormat } from '../../generator'
+import { convertToEditorFormat } from '../../compatibility'
 import type {
   LayoutConnectorEndpointAnchor,
   MapJSON,
   ProgrammedRoom,
 } from '../../types'
 import { createCanvasCustom } from '../canvas'
-import { convertToDeckLayout } from '../convert'
+import { convertToDeckLayout } from '../mapJsonV1CompatibilityWriter'
+import type { GridMaterializationSnapshot } from '../occupancyMaterialization'
+import {
+  materializeGridV2Routes,
+  type GridV2StaticMaterialization,
+} from '../mapJsonV2Writer'
 import {
   TileType,
   type RoomPlacement,
@@ -182,5 +187,86 @@ describe('generated corridor endpoint anchors', () => {
       expect.objectContaining({ kind: 'junction', junctionId: 'junction-5-3' }),
       expect.objectContaining({ kind: 'corridorPoint' }),
     ]))
+  })
+
+  it('materializes V2 graph endpoints from exact ports and fail-closed hubs', () => {
+    const snapshot = {
+      geometry: {
+        canvas: { tileSize: 40 },
+        placements: [{
+          roomId: 'room-a',
+          bounds: { x: 1, y: 2, width: 2, height: 3 },
+          doorPositions: [{ x: 2, y: 3 }],
+        }],
+        authoredFreeTerminals: [],
+        corridorGraph: {
+          nodes: [
+            { id: 'port-node', x: 3, y: 3, degree: 1, kind: 'endpoint', connectorIds: [] },
+            { id: 'hub-node', x: 5, y: 3, degree: 1, kind: 'endpoint', connectorIds: [] },
+          ],
+          edges: [{
+            id: 'edge-source',
+            fromNodeId: 'port-node',
+            toNodeId: 'hub-node',
+            path: [{ x: 3, y: 3 }, { x: 5, y: 3 }],
+            connectorIds: ['room-a__network'],
+          }],
+          junctions: [],
+        },
+      },
+    } as unknown as GridMaterializationSnapshot
+    const staticEntities = {
+      documentId: 'document-v2-route-fixture',
+      deckId: 'deck-v2-route-fixture',
+      sourceOrdinal: 0,
+      level: 0,
+      layerId: 'layer-deck-architecture',
+      facilityEnvelope: {
+        id: 'envelope-v2-route-fixture',
+        archetype: 'ship',
+        geometry: { polygons: [{ outer: [
+          { x: 0, y: 0 }, { x: 8192, y: 0 },
+          { x: 8192, y: 8192 }, { x: 0, y: 8192 },
+        ] }] },
+      },
+      structuralVoids: [],
+      zonePolygons: [],
+      rooms: [{
+        id: 'room-a',
+        geometry: { kind: 'rect', x: 1024, y: 2048, width: 2048, height: 3072 },
+        ports: [{
+          id: 'port-room-a-0', side: 'east', offset: 0.5, mode: 'fixed',
+          routeIds: [], doorId: 'door-port-room-a-0',
+        }],
+      }],
+      doors: [{
+        id: 'door-port-room-a-0', roomId: 'room-a', portId: 'port-room-a-0',
+        routeIds: [], exterior: false,
+      }],
+      portPositions: [{
+        portId: 'port-room-a-0', position: { x: 3072, y: 3584 },
+      }],
+      pressureSource: {
+        version: 1,
+        outsideCompartmentId: 'outside',
+        externalEnvironment: 'vacuum',
+        compartments: [],
+        exteriorHatches: [],
+        interlockGroups: [],
+      },
+    } as unknown as GridV2StaticMaterialization
+    const result = materializeGridV2Routes(snapshot, staticEntities)
+
+    expect(result.routes).toHaveLength(1)
+    expect([result.routes[0].startAnchor, result.routes[0].endAnchor]).toEqual(
+      expect.arrayContaining([
+        { kind: 'roomPort', roomId: 'room-a', portId: 'port-room-a-0' },
+        expect.objectContaining({ kind: 'junction' }),
+      ]),
+    )
+    expect(result.routes.flatMap(route => [route.startAnchor, route.endAnchor]))
+      .not.toContainEqual(expect.objectContaining({ kind: 'free' }))
+    expect(result.rooms[0].ports[0].routeIds).toEqual([result.routes[0].id])
+    expect(result.doors[0].routeIds).toEqual([result.routes[0].id])
   })
 })

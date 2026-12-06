@@ -11,6 +11,8 @@ import type { GridCanvas, Point, RoomPlacement } from './types'
 const OUTSIDE_COMPARTMENT_ID = 'pressure:vacuum'
 const MAIN_COMPARTMENT_ID = 'pressure:facility-main'
 
+type HatchRoomGeometry = Pick<RoomPlacement, 'bounds' | 'tiles' | 'doorPositions'>
+
 interface ExteriorFace {
   tile: Point
   wall: Port['wall']
@@ -148,10 +150,11 @@ export function getExteriorHatchPortId(roomId: string): string {
 
 export function findExteriorHatchFace(
   canvas: GridCanvas,
-  room: RoomPlacement
+  room: HatchRoomGeometry
 ): ExteriorFace | undefined {
   const candidates: Array<ExteriorFace & { preference: number; centerDistance: number }> = []
   const exteriorVoidMask = buildExteriorVoidMask(canvas)
+  const interiorDoorTiles = new Set(room.doorPositions.map(point => `${point.x},${point.y}`))
   const oppositeWall = getOppositeWallOfPrimaryDoor(room)
   const roomCenter = {
     x: room.bounds.x + room.bounds.width / 2,
@@ -159,6 +162,7 @@ export function findExteriorHatchFace(
   }
 
   for (const tile of room.tiles) {
+    if (interiorDoorTiles.has(`${tile.x},${tile.y}`)) continue
     for (const side of EXTERIOR_SIDES) {
       const neighbor = {
         x: tile.x + side.delta.x,
@@ -197,7 +201,7 @@ export function findExteriorHatchFace(
 
 function projectTileFaceToWorld(
   canvas: GridCanvas,
-  room: RoomPlacement,
+  room: HatchRoomGeometry,
   tile: Point,
   wall: Port['wall']
 ): WorldPoint {
@@ -222,7 +226,7 @@ function projectTileFaceToWorld(
 }
 
 function getOppositeWallOfPrimaryDoor(
-  room: RoomPlacement
+  room: HatchRoomGeometry
 ): Port['wall'] | undefined {
   const door = room.doorPositions[0]
   if (!door) return undefined

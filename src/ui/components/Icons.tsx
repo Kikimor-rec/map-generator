@@ -352,3 +352,9 @@ export const ROOM_ICONS: Record<string, React.FC<IconProps>> = {
   Maintenance: ToolIcon,
   Generic: GenericRoomIcon,
 }
+
+export const HullIcon: React.FC<IconProps> = ({ size = 20, className = '', color = 'currentColor' }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="none" className={className} stroke={color} strokeWidth="2">
+    <path d="M4 4h10v4h6v12H4z" /><path d="M1 4h6M4 1v6M17 20h6M20 17v6" />
+  </svg>
+)

@@ -8,29 +8,11 @@
  * 6. Place doors → 7. Convert to MapJSON
  */
 
-import type {
-  GenerationRequest,
-  RoomProgram,
-  MapJSON,
-  SeededRNG,
-} from '../types'
-import { createRNG } from '../rng'
-import { generateRoomProgram } from '../roomProgram'
+import type { MapJSONV2 } from '../mapJsonV2'
+import type { ProductionGenerationDependencies } from '../productionGenerationDependencies'
 import { generateGridMapV2 } from './occupancyGenerator'
 
-import {
-  TileType,
-  type GridCanvas,
-  type RoomPlacement,
-  type ZoneDefinition,
-} from './types'
-
-import { createCanvas } from './canvas'
-import { carveHull, getDefaultHullConfig } from './hull'
-import { partitionZones, getDefaultZones } from './zones'
-import { placeRoomsGraphFirst } from './roomPlacer'
-import { routeCorridors, placeDoors, ensureConnectivity } from './corridorRouter'
-import { convertToMapJSON, generateDebugOutput } from './convert'
+import type { GridCanvas, RoomPlacement } from './types'
 
 // ============================================================================
 // MAIN GENERATOR
@@ -41,6 +23,7 @@ export interface GridGeneratorOptions {
   archetype?: 'ship' | 'station' | 'outpost'
   subtype?: string
   sizeTier?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+  decks?: number | 'auto'
   styleProfile?: string
   loopiness?: number
   danger?: number
@@ -49,9 +32,10 @@ export interface GridGeneratorOptions {
 
 export interface GridGeneratorResult {
   success: boolean
-  map?: MapJSON
+  map?: Readonly<MapJSONV2>
   canvas?: GridCanvas
   placements?: RoomPlacement[]
+  plannedRoomIds?: readonly string[]
   debugOutput?: string
   error?: string
   timing: {
@@ -68,118 +52,11 @@ export interface GridGeneratorResult {
 /**
  * Generate a map using the grid-first approach
  */
-export function generateGridMap(options: GridGeneratorOptions = {}): GridGeneratorResult {
-  return generateGridMapV2(options)
-
-  const startTime = performance.now()
-  const timing = {
-    total: 0,
-    hull: 0,
-    zones: 0,
-    spine: 0,
-    rooms: 0,
-    doors: 0,
-    convert: 0,
-  }
-
-  try {
-    // Normalize options
-    const seed = options.seed ?? Date.now().toString()
-    const archetype = options.archetype ?? 'ship'
-    const subtype = options.subtype ?? 'explorer'
-    const sizeTier = options.sizeTier ?? 'md'
-    const styleProfile = options.styleProfile ?? 'utilitarian'
-    const loopiness = options.loopiness ?? 0.5
-    const danger = options.danger ?? 0.3
-
-    // Create RNG
-    const rng = createRNG(seed)
-
-    // Build request for room program
-    const request: GenerationRequest = {
-      seed: String(seed),
-      archetype,
-      subtype,
-      styleProfile: styleProfile as any,
-      sizeTier,
-      loopiness,
-      danger,
-    }
-
-    // Generate room program
-    const roomProgram = generateRoomProgram({ request })
-
-    // Create canvas
-    const canvas = createCanvas(archetype, sizeTier)
-
-    // Stage 1: Carve hull shape
-    const hullStart = performance.now()
-    const hullConfig = getDefaultHullConfig(archetype, subtype)
-    carveHull(canvas, hullConfig, rng)
-    timing.hull = performance.now() - hullStart
-
-    // Stage 2: Partition zones
-    const zonesStart = performance.now()
-    const zones = getDefaultZones(archetype, subtype)
-    partitionZones(canvas, zones, rng)
-    timing.zones = performance.now() - zonesStart
-
-    // Stage 3: Place rooms (graph-first — rooms before corridors)
-    const roomsStart = performance.now()
-    const placements = placeRoomsGraphFirst(canvas, roomProgram, zones, rng)
-    timing.rooms = performance.now() - roomsStart
-
-    // Stage 4: Route corridors between rooms (MST + loop edges)
-    const spineStart = performance.now()
-    const junctions = routeCorridors(canvas, placements, loopiness, rng)
-    timing.spine = performance.now() - spineStart
-
-    // Stage 5: Ensure all rooms are connected
-    const corridorTiles = new Set<string>()
-    for (let y = 0; y < canvas.height; y++) {
-      for (let x = 0; x < canvas.width; x++) {
-        const tile = canvas.tiles[y][x]
-        if (tile.type === TileType.CORRIDOR || tile.type === TileType.JUNCTION) {
-          corridorTiles.add(`${x},${y}`)
-        }
-      }
-    }
-    ensureConnectivity(canvas, placements, corridorTiles)
-
-    // Stage 6: Place doors at room-corridor boundaries
-    const doorsStart = performance.now()
-    placeDoors(canvas, placements)
-    ensureConnectivity(canvas, placements, corridorTiles)
-    placeDoors(canvas, placements)
-    timing.doors = performance.now() - doorsStart
-
-    // Stage 7: Convert to MapJSON
-    const convertStart = performance.now()
-    const map = convertToMapJSON(canvas, placements, zones, request, roomProgram)
-    timing.convert = performance.now() - convertStart
-
-    timing.total = performance.now() - startTime
-
-    // Generate debug output if requested
-    const debugOutput = options.debug ? generateDebugOutput(canvas) : undefined
-
-    return {
-      success: true,
-      map,
-      canvas,
-      placements,
-      debugOutput,
-      timing,
-    }
-
-  } catch (error: any) {
-    timing.total = performance.now() - startTime
-    return {
-      success: false,
-      error: error instanceof Error ? error.message : String(error as unknown),
-      timing,
-    }
-  }
+export function generateGridMap(
+  options: GridGeneratorOptions,
+  dependencies: ProductionGenerationDependencies,
+): GridGeneratorResult {
+  return generateGridMapV2(options, dependencies)
 }
 
 // ============================================================================
@@ -202,7 +79,22 @@ export { carveHull, getDefaultHullConfig } from './hull'
 export { partitionZones, getDefaultZones } from './zones'
 export { placeRoomsGraphFirst } from './roomPlacer'
 export { routeCorridors, placeDoors } from './corridorRouter'
-export { convertToMapJSON, generateDebugOutput } from './convert'
+export { generateGridDebugOutput } from './gridDebugOutput'
+export {
+  captureGridGeometrySnapshot,
+  generateGridMaterialization,
+} from './occupancyMaterialization'
+export type {
+  AuthoredFreeTerminalSource,
+  FrozenCorridorGraph,
+  FrozenGeneratedPressureTopologyV1,
+  FrozenOccupancySnapshot,
+  FrozenRoomPlacement,
+  FrozenTileSnapshot,
+  GridGeometrySnapshot,
+  GridMaterializationResult,
+  GridMaterializationSnapshot,
+} from './occupancyMaterialization'
 export { getAdjacencyWeight, mustBeExterior } from './adjacency'
 export { buildCorridorGraph } from './corridorGraph'
 export { analyzeConnectivity, calculateGridMetrics } from './metrics'
