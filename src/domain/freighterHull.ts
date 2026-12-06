@@ -1,3 +1,5 @@
+import type { HullSectionRectangle } from './hullSectionOutline'
+
 export const FREIGHTER_SECTIONS = [
   { kind: 'command', label: 'Command' },
   { kind: 'crew', label: 'Crew' },
@@ -13,12 +15,8 @@ export interface FreighterHullPlan {
   readonly dockingSide: 'port' | 'starboard'
 }
 
-export interface FreighterHullSection {
+export interface FreighterHullSection extends HullSectionRectangle {
   readonly kind: FreighterSectionKind
-  readonly x: number
-  readonly y: number
-  readonly width: number
-  readonly height: number
 }
 
 export const DEFAULT_FREIGHTER_HULL: FreighterHullPlan = {

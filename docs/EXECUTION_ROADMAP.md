@@ -25,6 +25,17 @@ result as a technical plan and the section controls as an assembly workflow.
 4. Run the repository checks and GitHub CI against the release candidate and
    record any release limitations with the corresponding evidence.
 
+## Progress — 2026-12-06: silhouettes by subtype
+
+The role of each of the fourteen subtypes now shapes the envelope and key rooms.
+Passenger ships have wider forward quarters, carriers have broad hangars, and
+explorers have elongated command sections. Trading stations have broad docks,
+mining stations have longer refinery sectors, and habitat stations have a larger
+central void. The grid generator, composer and exports use the same stepped
+section boundaries. A saved composition without `contour` still opens and
+regenerates with its original geometry. In the composer, **Use subtype contour**
+applies the new preset to the draft for the next generation.
+
 ## Progress — 2026-12-06: ship and station release candidate
 
 The composed generator supports all fourteen catalogue subtypes. Each has a

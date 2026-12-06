@@ -1,5 +1,6 @@
 import { getFacilityHullLayout, parseFacilityHullPlan, type FacilityHullPlan } from '../../domain/facilityHullPlan'
 import { FREIGHTER_SECTIONS } from '../../domain/freighterHull'
+import { hullSectionRing } from '../../domain/hullSectionOutline'
 import { shipPayloadLabel } from '../../domain/shipHull'
 import { STATION_SECTIONS } from '../../domain/stationHull'
 import { ARCHETYPE_CONFIGS } from '../../generators/roomConfigs'
@@ -68,14 +69,20 @@ export function FacilityHullComposer({
       </label>
     </fieldset>
 
+    {!plan.plan.contour && <button type="button" className="btn btn-secondary text-xs" disabled={disabled}
+      onClick={() => onPlanChange(parseFacilityHullPlan({ kind: plan.kind, plan: { ...plan.plan, contour: 'profiled' } }))}>
+      Use subtype contour
+    </button>}
+
     <div className="rounded border border-space-700 bg-space-950 p-2">
       <svg className="mx-auto block h-[min(33vh,270px)] w-full" viewBox={`0 0 ${layout.width} ${layout.height}`} role="img" aria-label="Hull section layout">
         <rect x="0" y="0" width={layout.width} height={layout.height} fill="#09111d" />
         {layout.sections.map(section => {
           const color = FACILITY_SECTION_COLORS[section.kind]
           const present = selected.has(section.kind)
+          const path = 'M ' + hullSectionRing(section).map(({ x, y }) => `${x} ${y}`).join(' L ') + ' Z'
           return <g key={section.kind} opacity={present ? 1 : 0.2}>
-            <rect x={section.x} y={section.y} width={section.width} height={section.height} rx="0.7" fill={color.fill} stroke={color.stroke} strokeWidth="0.35" />
+            <path d={path} fill={color.fill} stroke={color.stroke} strokeWidth="0.35" />
             <text x={section.x + section.width / 2} y={section.y + 2.5} fill="white" fontSize="1.4" textAnchor="middle" dominantBaseline="middle">{label(section.kind)}</text>
           </g>
         })}

@@ -3,6 +3,7 @@ import { hullContainsGeometry, validateHullTopology } from './editorHullGeometry
 import { compileFacilityEnvelopeV1 } from './facilityEnvelopeCompiler'
 import { getFacilityHullLayout, parseFacilityHullPlan, type EditorHullPlan } from './facilityHullPlan'
 import { parseFreighterHullPlan } from './freighterHull'
+import { hullSectionRing } from './hullSectionOutline'
 import { cellsToGeometryUnits } from './geometryUnits'
 import { stableId, type MapDocumentV2, type StableId } from './mapDocumentV2'
 
@@ -22,10 +23,8 @@ export function parseEditorFacilityComposition({ deckId, kind, plan }: {
 
 const envelopes = new Map<string, MultiPolygon>()
 
-type SectionRectangle = Pick<ReturnType<typeof getFacilityHullLayout>['sections'][number], 'x' | 'y' | 'width' | 'height'>
-function rectangleRing({ x, y, width, height }: SectionRectangle): Ring {
-  return [[x, y], [x + width, y], [x + width, y + height], [x, y + height]]
-    .map(([px, py]) => ({ x: cellsToGeometryUnits(px), y: cellsToGeometryUnits(py) }))
+function sectionRing(section: Parameters<typeof hullSectionRing>[0]): Ring {
+  return hullSectionRing(section).map(({ x, y }) => ({ x: cellsToGeometryUnits(x), y: cellsToGeometryUnits(y) }))
 }
 
 export function getCompositionSections(draft: EditorHullPlan) {
@@ -35,10 +34,10 @@ export function getCompositionSections(draft: EditorHullPlan) {
     id: section.kind,
     geometry: {
       polygons: [{
-        outer: rectangleRing(section),
+        outer: sectionRing(section),
         holes: gaps.filter(gap => gap.x >= section.x && gap.y >= section.y &&
           gap.x + gap.width <= section.x + section.width && gap.y + gap.height <= section.y + section.height)
-          .map(rectangleRing),
+          .map(sectionRing),
       }],
     },
   }))

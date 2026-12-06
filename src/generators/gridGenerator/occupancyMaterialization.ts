@@ -48,6 +48,7 @@ import { getFreighterHullLayout, parseFreighterHullPlan } from '../../domain/fre
 import { getShipHullLayout } from '../../domain/shipHull'
 import { getStationHullLayout } from '../../domain/stationHull'
 import { parseFacilityHullPlan, type EditorHullPlan } from '../../domain/facilityHullPlan'
+import { hullSectionBands } from '../../domain/hullSectionOutline'
 import { planFreighterOccupancy } from './freighterOccupancy'
 import { planStationOccupancy } from './stationOccupancy'
 
@@ -279,7 +280,9 @@ function materializeGrid(
     let hullLayout: HullLayout | undefined
     if (plan.kind === 'composed') {
       for (const section of plan.layout.sections) {
-        fillRect(canvas, section, TileType.HULL, { zoneId: section.kind })
+        for (const band of hullSectionBands(section)) {
+          fillRect(canvas, band, TileType.HULL, { zoneId: section.kind })
+        }
       }
       for (const gap of plan.voids) fillRect(canvas, gap, TileType.VOID)
       if (plan.runs.some(run => !canPlaceRoom(canvas, run.rect))) {

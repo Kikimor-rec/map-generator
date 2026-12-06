@@ -61,7 +61,8 @@ export function planFreighterOccupancy({ sections, spineX }: Layout, rng: Seeded
     { id: 'service-aft', rect: lateral(spineX, serviceX, serviceEndY) },
   ]
 
-  const freightWidth = rng.randomInt(8, 9) + Math.min(cargo.width - 25, 2)
+  const profiled = shipHull?.contour === 'profiled'
+  const freightWidth = rng.randomInt(8, 9) + Math.min(cargo.width - 25, profiled ? 5 : 2)
   const cargoX = port ? cargo.x + 1 : cargo.x + cargo.width - 1 - freightWidth
   const cargoDoorX = cargoX + Math.floor(freightWidth / 2)
   const engineX = port ? spineX + 2 : spineX - 7
@@ -69,11 +70,11 @@ export function planFreighterOccupancy({ sections, spineX }: Layout, rng: Seeded
   const payload = PAYLOAD[shipHull?.subtype ?? 'freighter']
   const rooms = [
     makeBay('bridge', 'Bridge', 'command',
-      { x: command.x + 1, y: command.y + 1, width: spineX - command.x - 2, height: 5 }, { x: spineX - 2, y: command.y + 3 }),
+      { x: command.x + 1, y: command.y + (profiled ? 2 : 1), width: spineX - command.x - 2, height: 5 }, { x: spineX - 2, y: command.y + 3 }),
     makeBay('comms', 'Comms', 'command',
       { x: spineX + 2, y: command.y + 2, width: 4, height: 5 }, { x: spineX + 2, y: command.y + 5 }),
     makeBay(shipHull ? 'quarters' : 'crewQuarters', 'Crew Quarters', 'crew',
-      { x: crew.x + 1, y: crew.y + 1, width: 7, height: 6 }, { x: spineX - 2, y: crew.y + 3 }),
+      { x: profiled ? spineX - 8 : crew.x + 1, y: crew.y + 1, width: 7, height: 6 }, { x: spineX - 2, y: crew.y + 3 }),
     makeBay('messhall', 'Mess Hall', 'crew',
       { x: spineX + 2, y: crew.y + 2, width: 7, height: 6 }, { x: spineX + 2, y: crew.y + 5 }),
     makeBay('airlock', 'Dock Airlock', 'docking',

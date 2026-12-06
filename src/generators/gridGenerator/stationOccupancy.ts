@@ -39,8 +39,12 @@ export function planStationOccupancy(layout: Layout, plan: StationHullPlan, rng:
   const port = plan.dockingSide === 'port'
   const airlockX = port ? dock.x : dock.x + dock.width - 4
   const airlockDoorX = port ? airlockX + 3 : airlockX
-  const scienceWidth = rng.randomInt(7, 8)
-  const specialtyRoomX = port ? specialty.x + 1 : specialty.x + specialty.width - scienceWidth - 1
+  const profiled = plan.contour === 'profiled'
+  const specialtyRoomWidth = rng.randomInt(7, 8) + (profiled && specialty.width >= 19 ? 4 : 0)
+  const specialtyRoomX = port ? specialty.x + 1 : specialty.x + specialty.width - specialtyRoomWidth - 1
+  const dockRoomWidth = profiled && dock.width >= 18 ? 10 : 6
+  const dockRoomX = port ? dock.x + 5 : dock.x + dock.width - dockRoomWidth - 5
+  const quartersWidth = profiled && living.width >= 21 ? 9 : 5
   const cross = (id: string, a: number, b: number, y: number) => ({
     id, rect: { x: Math.min(a, b), y, width: Math.abs(a - b) + 1, height: 1 },
   })
@@ -64,10 +68,9 @@ export function planStationOccupancy(layout: Layout, plan: StationHullPlan, rng:
     makeBay('airlock', 'Dock Airlock', 'docking',
       { x: airlockX, y: cy - 2, width: 4, height: 5 }, { x: airlockDoorX, y: cy }),
     makeBay('dockingBay', 'Dock Operations', 'docking',
-      { x: port ? dock.x + 5 : dock.x + dock.width - 11, y: cy + 1, width: 6, height: 4 },
-      { x: port ? dock.x + 7 : dock.x + dock.width - 9, y: cy + 1 }),
+      { x: dockRoomX, y: cy + 1, width: dockRoomWidth, height: 4 }, { x: dockRoomX + 2, y: cy + 1 }),
     makeBay('quarters', 'Living Quarters', 'living',
-      { x: cx - 6, y: living.y + 1, width: 5, height: 7 }, { x: cx - 2, y: living.y + 4 }),
+      { x: cx - 1 - quartersWidth, y: living.y + 1, width: quartersWidth, height: 7 }, { x: cx - 2, y: living.y + 4 }),
     makeBay('reactor', 'Reactor', 'power',
       { x: cx - 7, y: power.y + 2, width: 6, height: 6 },
       { x: cx - 5, y: power.y + 2 }, { x: cx - 2, y: power.y + 5 }),
@@ -77,7 +80,7 @@ export function planStationOccupancy(layout: Layout, plan: StationHullPlan, rng:
   for (const [index, room] of SPECIALTY[plan.subtype].entries()) {
     const y = index === 0 ? cy - 5 : cy + 1
     rooms.push(makeBay(room.type, room.label, 'specialty',
-      { x: specialtyRoomX, y, width: scienceWidth, height: 5 },
+      { x: specialtyRoomX, y, width: specialtyRoomWidth, height: 5 },
       { x: specialtyRoomX + 3, y: index === 0 ? cy - 1 : y }))
   }
   return { runs, rooms }
