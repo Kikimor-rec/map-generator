@@ -89,9 +89,9 @@
 
 ### P0: не замкнут цикл редактирования
 
-Toolbar канонической карты разрешает только Select и Pan: [Toolbar.tsx:55](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/panels/Toolbar.tsx:55). Свойства комнаты находятся в disabled fieldset: [RightPanel.tsx:72](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/panels/RightPanel.tsx:72).
+Toolbar канонической карты разрешает только Select и Pan: [Toolbar.tsx:55](../../src/ui/panels/Toolbar.tsx). Свойства комнаты находятся в disabled fieldset: [RightPanel.tsx:72](../../src/ui/panels/RightPanel.tsx).
 
-Канонический набор команд содержит ApplyGeneratedMap, MoveRoom, ResizeRoom, AttachRouteEndpoint и DetachRouteEndpoint. Создание/удаление комнат, редактирование дверей, подписей и маршрутов ещё не составляют полный набор: [editorCommands.ts:24](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/domain/editorCommands.ts:24).
+Канонический набор команд содержит ApplyGeneratedMap, MoveRoom, ResizeRoom, AttachRouteEndpoint и DetachRouteEndpoint. Создание/удаление комнат, редактирование дверей, подписей и маршрутов ещё не составляют полный набор: [editorCommands.ts:24](../../src/domain/editorCommands.ts).
 
 **Следствие:** улучшение генератора пока не превращается в удобный редактор. Первая задача — основные операции над одним документом, с Undo и реальной browser-проверкой.
 
@@ -106,7 +106,7 @@ Generator → MapJSONV2 → strict acceptance → MapDocumentV3
     → retained MapDocumentV2 для Apply → legacy MapProject для canvas
 ```
 
-Номера transport и domain-документа относятся к разным контрактам. Переход к V2 выполняется в [generationPanelModel.ts:30](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/panels/generationPanelModel.ts:30). Preflight отклоняет polygon rooms, section-graph и другие непредставимые возможности: [mapDocumentProjection.ts:53](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/domain/mapDocumentProjection.ts:53). Canvas projection принимает прямоугольники, создаёт `objects: []` и нормализует типы: [canonicalCanvasProjection.ts:165](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/canvas/canonicalCanvasProjection.ts:165).
+Номера transport и domain-документа относятся к разным контрактам. Переход к V2 выполняется в [generationPanelModel.ts:30](../../src/ui/panels/generationPanelModel.ts). Preflight отклоняет polygon rooms, section-graph и другие непредставимые возможности: [mapDocumentProjection.ts:53](../../src/domain/mapDocumentProjection.ts). Canvas projection принимает прямоугольники, создаёт `objects: []` и нормализует типы: [canonicalCanvasProjection.ts:165](../../src/ui/canvas/canonicalCanvasProjection.ts).
 
 Это защитные ограничения временных мостов, не доказанная порча поддерживаемого импорта. Но через такой путь трудно добавлять сложные комнаты, модульную компоновку и мебель.
 
@@ -122,15 +122,15 @@ Generator → MapJSONV2 → strict acceptance → MapDocumentV3
 
 ### P1: canvas объединяет слишком много обязанностей
 
-`MapCanvas.tsx` feature содержит 3135 строк: Pixi lifecycle, построение сцены, подписи, hit testing, жесты и старые действия. Слои комнат/коридоров пересоздаются при изменении зависимостей, включая hover/selection: [MapCanvas.tsx:708](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/canvas/MapCanvas.tsx:708).
+`MapCanvas.tsx` feature содержит 3135 строк: Pixi lifecycle, построение сцены, подписи, hit testing, жесты и старые действия. Слои комнат/коридоров пересоздаются при изменении зависимостей, включая hover/selection: [MapCanvas.tsx:708](../../src/ui/canvas/MapCanvas.tsx).
 
 Размер файла сам по себе не доказывает неисправность. Проблема — смешение документа, взаимодействия и отрисовки. Нужны отдельные scene builder, gesture controllers и адаптер Pixi. Профилирование определит необходимость кешей и инкрементальных обновлений; FPS и утечка памяти здесь не измерялись.
 
 ### P1: вывод результата и сохранение
 
-PNG копирует текущий canvas через `drawImage` с его текущими размерами: [TopBar.tsx:84](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/ui/panels/TopBar.tsx:84). Он зависит от pan/zoom и вида, а не строит whole-map export.
+PNG копирует текущий canvas через `drawImage` с его текущими размерами: [TopBar.tsx:84](../../src/ui/panels/TopBar.tsx). Он зависит от pan/zoom и вида, а не строит whole-map export.
 
-Автосохранение использует localStorage; ошибка записи уходит в console.warn без уведомления: [EditorContext.tsx:855](/var/mnt/bazzite-data/repo/maptool/.worktrees/map-json-v2-production-cutover/src/store/EditorContext.tsx:855). Исчерпание квоты не симулировалось; риск установлен по обработке ошибки, не по факту потери карты.
+Автосохранение использует localStorage; ошибка записи уходит в console.warn без уведомления: [EditorContext.tsx:855](../../src/store/EditorContext.tsx). Исчерпание квоты не симулировалось; риск установлен по обработке ошибки, не по факту потери карты.
 
 Нужны whole-map export, понятный статус сохранения и восстановление последней корректной ревизии. SVG подходит для схем/печати; PNG должен строиться из той же карты в заданном масштабе независимо от окна.
 
@@ -158,6 +158,8 @@ Hard-gate selection, Pareto и migration tooltips полезны разрабо�
 | [Station Blueprint Designer](https://stationdesigner.app/) | Конструктор частей с выбором, поворотом и порядком | Источник для будущего силуэта/модулей; не замена внутреннего плана. Детальный предыдущий разбор уже есть в reference matrix |
 
 Один drag в Mothership создал комнату; сразу появились подпись, видимость и контекстные действия. Это ориентир для первого ощущения от нашего редактора, не требование копировать чужой интерфейс.
+
+![Исходный экран Mothership Map Creator](assets/audit-2026-09-27/07-mothership-start.jpg)
 
 ![Комната и контекстные свойства Mothership](assets/audit-2026-09-27/08-mothership-room.jpg)
 

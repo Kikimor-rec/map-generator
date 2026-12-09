@@ -129,7 +129,10 @@ npm run dev
 
 - [Техническое задание](docs/TECHNICAL_SPECIFICATION.md)
 - [План разработки](docs/DEVELOPMENT_PLAN.md)
-- [Спецификация генератора](docs/generator/)
+- [Спецификация генератора](docs/generator/00_overview.md)
+- [Локации и обязательные помещения](docs/generator/13_archetypes_subtypes.md)
+- [Визуальная спецификация кораблей, станций и аванпостов](docs/specs/ARCHETYPE_MAP_VISUAL_SPEC.md)
+- [Исследования и аудит](docs/research/README.md)
 - [Спецификация коридоров](docs/editor/16_corridor_editor_spec.md)
 - [UX backlog редактора](docs/EDITOR_UX_BACKLOG.md)
 
